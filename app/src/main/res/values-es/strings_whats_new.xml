@@ -6,7 +6,7 @@
     <string name="whats_new_earlier">Antes</string>
     <string name="whats_new_badge">Nuevo</string>
     <string name="whats_new_density_title">Ajusta cuántos artículos caben</string>
-    <string name="whats_new_density_body">Elige entre cinco niveles de espaciado en el menú de la lista. Finalizar compra queda a mano al marcar el primer artículo.</string>
+    <string name="whats_new_density_body">Elige entre cuatro niveles de espaciado en el menú de la lista. Finalizar compra queda a mano al marcar el primer artículo.</string>
     <string name="whats_new_density_action">Buscar Densidad de la lista</string>
     <string name="whats_new_notifications_title">Recibe avisos sobre listas compartidas</string>
     <string name="whats_new_notifications_body">Activa las notificaciones para saber cuándo alguien añade artículos o termina una compra.</string>

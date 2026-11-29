@@ -7,20 +7,30 @@ import io.theficos.usuals.smart.Category
 import io.theficos.usuals.model.*
 
 class ShoppingToolsTest {
-    @Test fun `density preserves old defaults and legacy compact mode until a choice is saved`() {
+    @Test fun `density uses tighter defaults and preserves legacy compact mode until a choice is saved`() {
         var disk = """{"version":2,"mode":true}"""
-        assertThat(ShoppingToolsStore().state.value.effectiveListDensity).isEqualTo(ListDensity.STANDARD)
-        assertThat(ShoppingToolsStore(read = { disk }).state.value.effectiveListDensity).isEqualTo(ListDensity.SPACIOUS)
+        assertThat(ShoppingToolsStore().state.value.effectiveListDensity).isEqualTo(ListDensity.SNUG)
+        assertThat(ShoppingToolsStore(read = { disk }).state.value.effectiveListDensity).isEqualTo(ListDensity.ROOMY)
 
         disk = """{"version":2,"mode":true,"compactMode":true}"""
         val store = ShoppingToolsStore(read = { disk }, write = { disk = it })
         assertThat(store.state.value.effectiveListDensity).isEqualTo(ListDensity.DENSE)
-        store.listDensity(ListDensity.SNUG)
+        store.listDensity(ListDensity.STANDARD)
         val restored = ShoppingToolsStore(read = { disk }, write = { disk = it })
-        assertThat(restored.state.value.effectiveListDensity).isEqualTo(ListDensity.SNUG)
+        assertThat(restored.state.value.effectiveListDensity).isEqualTo(ListDensity.STANDARD)
         assertThat(restored.state.value.mode).isTrue()
         restored.mode(false)
-        assertThat(restored.state.value.effectiveListDensity).isEqualTo(ListDensity.SNUG)
+        assertThat(restored.state.value.effectiveListDensity).isEqualTo(ListDensity.STANDARD)
+    }
+
+    @Test fun `removed spacious density loads as roomy without losing other preferences`() {
+        var disk = """{"version":2,"listDensity":"SPACIOUS","keepAwake":true}"""
+        val store = ShoppingToolsStore(read = { disk }, write = { disk = it })
+        assertThat(store.state.value.effectiveListDensity).isEqualTo(ListDensity.ROOMY)
+        assertThat(store.state.value.keepAwake).isTrue()
+        store.haptics(true)
+        assertThat(disk).contains(""""listDensity":"ROOMY"""")
+        assertThat(disk).doesNotContain("SPACIOUS")
     }
 
     @Test fun `favourites already open follow canonical identity while checked items can be added again`() {

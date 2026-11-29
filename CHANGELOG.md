@@ -1,5 +1,10 @@
 # Changelog
 
+## Android list spacing
+
+- Use tighter default spacing in both list modes and offer four density levels.
+  Saved choices using the removed largest setting move to the next size down.
+
 ## Android list density and shop completion
 
 - Choose from five list densities with a live preview. Existing Compact mode

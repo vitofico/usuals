@@ -1,1 +1,1 @@
-Choose from five list densities. Finish shop stays within reach after you check your first item.
+Tighter default list spacing and four density levels.
