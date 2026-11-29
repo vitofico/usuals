@@ -7,16 +7,20 @@ import io.theficos.usuals.smart.Category
 import io.theficos.usuals.model.*
 
 class ShoppingToolsTest {
-    @Test fun `compact mode defaults off in existing preferences and survives restart`() {
+    @Test fun `density preserves old defaults and legacy compact mode until a choice is saved`() {
         var disk = """{"version":2,"mode":true}"""
+        assertThat(ShoppingToolsStore().state.value.effectiveListDensity).isEqualTo(ListDensity.STANDARD)
+        assertThat(ShoppingToolsStore(read = { disk }).state.value.effectiveListDensity).isEqualTo(ListDensity.SPACIOUS)
+
+        disk = """{"version":2,"mode":true,"compactMode":true}"""
         val store = ShoppingToolsStore(read = { disk }, write = { disk = it })
-        assertThat(store.state.value.compactMode).isFalse()
-        store.toggleCompactMode()
+        assertThat(store.state.value.effectiveListDensity).isEqualTo(ListDensity.DENSE)
+        store.listDensity(ListDensity.SNUG)
         val restored = ShoppingToolsStore(read = { disk }, write = { disk = it })
-        assertThat(restored.state.value.compactMode).isTrue()
+        assertThat(restored.state.value.effectiveListDensity).isEqualTo(ListDensity.SNUG)
         assertThat(restored.state.value.mode).isTrue()
-        restored.toggleCompactMode()
-        assertThat(ShoppingToolsStore(read = { disk }).state.value.compactMode).isFalse()
+        restored.mode(false)
+        assertThat(restored.state.value.effectiveListDensity).isEqualTo(ListDensity.SNUG)
     }
 
     @Test fun `favourites already open follow canonical identity while checked items can be added again`() {

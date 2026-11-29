@@ -25,10 +25,9 @@
         <item quantity="many">%1$d artículos</item>
     </plurals>
     <string name="history_purchase">%1$s %2$s</string>
-    <string name="finish_shop">Terminar compra</string>
+    <string name="finish_shop">Finalizar compra</string>
     <string name="finish_shop_question">¿Terminar esta compra?</string>
-    <string name="finish_shop_all_checked">Todo está marcado. ¿Guardar estos artículos como una compra?</string>
-    <string name="finish_shop_keep_open">Mantener lista abierta</string>
+    <string name="finish_shop_count">Finalizar compra (%1$d)</string>
     <plurals name="finish_shop_saved">
         <item quantity="one">Se guardó %1$d artículo como una compra.</item>
         <item quantity="other">Se guardaron %1$d artículos como una compra.</item>

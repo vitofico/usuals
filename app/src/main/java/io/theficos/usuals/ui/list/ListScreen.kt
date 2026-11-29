@@ -83,6 +83,8 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -128,6 +130,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.theficos.usuals.ui.shopping.ListDensity
 import io.theficos.usuals.ui.shopping.categoryOrder
 import io.theficos.usuals.R
 import io.theficos.usuals.model.Quantity
@@ -153,10 +156,11 @@ data class ListActions(
     val onRestoreDeferred: (ListRow) -> Unit = {},
     val onShoppingTools: () -> Unit = {},
     val onShoppingMode: () -> Unit = {},
-    val onToggleCompactMode: () -> Unit = {},
-    val openCompactModeMenu: Boolean = false,
-    val onCompactModeMenuOpened: () -> Unit = {},
-    val compactModeIsNew: Boolean = false,
+    val onListDensity: (ListDensity) -> Unit = {},
+    val onListDensityOpened: () -> Unit = {},
+    val openListDensityMenu: Boolean = false,
+    val onListDensityMenuOpened: () -> Unit = {},
+    val listDensityIsNew: Boolean = false,
     val onCaptureStart: () -> Unit = {},
     val onCaptureEnd: () -> Unit = {},
     val onType: () -> Unit = {},
@@ -270,10 +274,10 @@ fun ListScreen(
     onOpenWallet: () -> Unit = {},
     onChooseWallet: () -> Unit = {},
     onOpenReceipt: (String) -> Unit = {},
-    openCompactModeMenu: Boolean = false,
-    onCompactModeMenuOpened: () -> Unit = {},
-    compactModeIsNew: Boolean = false,
-    onCompactModeDiscovered: () -> Unit = {},
+    openListDensityMenu: Boolean = false,
+    onListDensityMenuOpened: () -> Unit = {},
+    listDensityIsNew: Boolean = false,
+    onListDensityDiscovered: () -> Unit = {},
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -330,13 +334,11 @@ fun ListScreen(
             shoppingMode = state.personal.mode,
             onShoppingTools = { toolsOpen = true },
             onShoppingMode = { vm.updateShoppingTools { it.mode(!it.state.value.mode) } },
-            onToggleCompactMode = {
-                vm.updateShoppingTools { it.toggleCompactMode() }
-                onCompactModeDiscovered()
-            },
-            openCompactModeMenu = openCompactModeMenu,
-            onCompactModeMenuOpened = onCompactModeMenuOpened,
-            compactModeIsNew = compactModeIsNew,
+            onListDensity = { density -> vm.updateShoppingTools { it.listDensity(density) } },
+            onListDensityOpened = onListDensityDiscovered,
+            openListDensityMenu = openListDensityMenu,
+            onListDensityMenuOpened = onListDensityMenuOpened,
+            listDensityIsNew = listDensityIsNew,
             onPin = vm::onPin, onDefer = vm::onDefer, onRestoreDeferred = vm::onRestoreDeferred,
             onCaptureStart = {
                 val granted = ContextCompat.checkSelfPermission(
@@ -533,6 +535,24 @@ fun ListContent(
     state.review?.let { ReviewSheet(it, actions.onCloseReview, actions.onAddReview, actions.onSkipReview,
         actions.onUndoReview, actions.onMoreReview, actions.onMuteReview) }
     val typing = state.capture as? CaptureState.Typing
+    var showDensity by rememberSaveable { mutableStateOf(false) }
+    var previewDensity by rememberSaveable { mutableStateOf<ListDensity?>(null) }
+    val density = previewDensity ?: state.personal.effectiveListDensity
+    val listState = rememberLazyListState()
+    if (showDensity) {
+        ListDensitySheet(
+            density = density,
+            onPreview = {
+                if (it != density) listState.requestScrollToItem(listState.firstVisibleItemIndex)
+                previewDensity = it
+            },
+            onDismiss = {
+                previewDensity?.let(actions.onListDensity)
+                previewDensity = null
+                showDensity = false
+            },
+        )
+    }
     BackHandler(enabled = typing != null) { actions.onDraftDismiss() }
 
     Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -547,12 +567,9 @@ fun ListContent(
                 busy = state.busy || state.matchingBusy || state.capture != CaptureState.Idle,
                 actions = actions,
                 compact = typing != null || state.personal.mode,
-                compactMode = state.personal.compactMode,
                 typing = typing != null,
                 showReview = !state.personal.mode && state.reviewCandidates.isNotEmpty(),
-                onFinish = state.checked.takeIf { it.isNotEmpty() }?.let { rows ->
-                    { actions.onFinishRows?.invoke(rows, null) ?: actions.onFinishShop(null) }
-                },
+                onOpenDensity = { showDensity = true; actions.onListDensityOpened() },
             )
             if (typing == null) {
                 if (state.personal.mode) ShoppingModeBar(actions.onShoppingMode)
@@ -569,7 +586,7 @@ fun ListContent(
                         }
                     }
                 } else {
-                    ItemList(state = state, partial = partial, actions = actions)
+                    ItemList(state = state, partial = partial, actions = actions, density = density, listState = listState)
                 }
             }
 
@@ -577,15 +594,24 @@ fun ListContent(
 
           }
             SnackbarHost(removalSnackbar, Modifier.fillMaxWidth().testTag("swipe_removal_snackbar"))
-            if (state.personal.mode && state.checked.isNotEmpty()) {
-                Surface(color = MaterialTheme.colorScheme.surface) {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
-                        Text(stringResource(R.string.finish_explained), style = MaterialTheme.typography.bodySmall)
-                        Button(onClick = { actions.onFinishRows?.invoke(state.checked, null) ?: actions.onFinishShop(null) }, enabled = !state.busy,
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("shopping_finish")) { Text(stringResource(R.string.finish_shop)) }
+            if (typing == null && state.checked.isNotEmpty()) {
+                Button(
+                    onClick = {
+                        val ids = state.checked.map { it.id }.toSet()
+                        actions.onFinishRows?.invoke(state.checked, ids) ?: actions.onFinishShop(ids)
+                    },
+                    enabled = !state.busy && !state.matchingBusy && state.capture == CaptureState.Idle,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).heightIn(min = 48.dp)
+                        .testTag("shopping_finish"),
+                ) {
+                    if (state.pending.isEmpty() && state.deferred.isEmpty()) {
+                        Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
                     }
+                    Text(stringResource(R.string.finish_shop_count, state.checked.size))
                 }
-            } else CaptureBand(capture = state.capture, actions = actions.copy(onMuteAutocomplete = { memory ->
+            }
+            CaptureBand(capture = state.capture, actions = actions.copy(onMuteAutocomplete = { memory ->
                 if (memory.key in state.repeatSuggestionKeys) repeatToMute = memory
                 else actions.onMuteAutocomplete(memory)
             }), autocomplete = state.autocomplete)
@@ -618,7 +644,7 @@ private fun ShoppingModeBar(onStop: () -> Unit) {
 }
 
 @Composable
-private fun ListHeaderBar(header: ListHeader, directory: ListDirectory, busy: Boolean, actions: ListActions, compact: Boolean, compactMode: Boolean, typing: Boolean, showReview: Boolean, onFinish: (() -> Unit)?) {
+private fun ListHeaderBar(header: ListHeader, directory: ListDirectory, busy: Boolean, actions: ListActions, compact: Boolean, typing: Boolean, showReview: Boolean, onOpenDensity: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
         .clip(RoundedCornerShape(20.dp))) {
@@ -649,7 +675,7 @@ private fun ListHeaderBar(header: ListHeader, directory: ListDirectory, busy: Bo
                     Icon(Icons.Outlined.History, stringResource(R.string.history_title), Modifier.size(22.dp))
                 }
                 Box(Modifier.background(colors.surface, CircleShape)) {
-                    ListMenu(header, directory, busy, actions, compactMode, onFinish)
+                    ListMenu(header, directory, busy, actions, onOpenDensity)
                 }
             }
         }
@@ -677,14 +703,14 @@ private fun StoreFilter(stores: List<String>, selected: String?, onSelect: (Stri
 
 /** Secondary list actions stay available without competing with capture and grocery rows. */
 @Composable
-private fun ListMenu(header: ListHeader, directory: ListDirectory, busy: Boolean, actions: ListActions, compactMode: Boolean, onFinish: (() -> Unit)?) {
+private fun ListMenu(header: ListHeader, directory: ListDirectory, busy: Boolean, actions: ListActions, onOpenDensity: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     var managing by remember { mutableStateOf(false) }
-    LaunchedEffect(actions.openCompactModeMenu, busy) {
-        if (actions.openCompactModeMenu && !busy) {
+    LaunchedEffect(actions.openListDensityMenu, busy) {
+        if (actions.openListDensityMenu && !busy) {
             managing = false
             open = true
-            actions.onCompactModeMenuOpened()
+            actions.onListDensityMenuOpened()
         }
     }
     // Each dialog keeps the list it was opened for: sync can change the selection while it is open.
@@ -709,21 +735,15 @@ private fun ListMenu(header: ListHeader, directory: ListDirectory, busy: Boolean
             DropdownMenuItem(
                 text = {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(R.string.compact_mode))
-                        if (actions.compactModeIsNew && !compactMode) {
+                        Text(stringResource(R.string.list_density))
+                        if (actions.listDensityIsNew) {
                             Text(stringResource(R.string.whats_new_badge), style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary)
                         }
                     }
                 },
-                trailingIcon = if (compactMode) ({ Icon(Icons.Rounded.Check, null) }) else null,
-                modifier = Modifier.semantics {
-                    role = Role.Checkbox
-                    toggleableState = if (compactMode) ToggleableState.On else ToggleableState.Off
-                },
-                onClick = { open = false; actions.onToggleCompactMode() },
+                onClick = { open = false; onOpenDensity() },
             )
-            onFinish?.let { finish -> DropdownMenuItem(text = { Text(stringResource(R.string.finish_shop)) }, onClick = { open = false; finish() }) }
             HorizontalDivider()
             DropdownMenuItem(text = { Text(stringResource(R.string.list_share)) }, onClick = { open = false; actions.onShareList() })
             DropdownMenuItem(text = { Text(stringResource(R.string.share_list)) }, enabled = header.itemCount > 0, onClick = { open = false; actions.onShareText() })
@@ -836,10 +856,12 @@ private fun ItemList(
     state: ListUiState,
     partial: String,
     actions: ListActions,
+    density: ListDensity,
+    listState: LazyListState,
 ) {
-    val compactMode = state.personal.compactMode
     LazyColumn(
         modifier = Modifier.fillMaxSize().testTag(ShoppingListTag),
+        state = listState,
         contentPadding = PaddingValues(top = 6.dp, bottom = 18.dp),
     ) {
         if (state.captureMatches.isNotEmpty()) {
@@ -852,10 +874,10 @@ private fun ItemList(
         state.pending.groupBy { it.category }.toSortedMap(compareBy { state.personal.portable.categoryOrder(state.selectedStore).indexOf(it) }).forEach { (category, rows) ->
             item(key = "category:${category.name}") {
                 CategoryHeader(category, rows.size,
-                    state.directory.lists.firstOrNull { it.id == state.directory.selected }?.color, compactMode)
+                    state.directory.lists.firstOrNull { it.id == state.directory.selected }?.color, density == ListDensity.DENSE)
             }
             itemsIndexed(rows, key = { _, row -> "item:${row.id.value}" }) { index, row ->
-                RemovableItemRow(row, actions, compactMode, RoundedCornerShape(
+                RemovableItemRow(row, actions, density, RoundedCornerShape(
                     topStart = if (index == 0) 16.dp else 0.dp, topEnd = if (index == 0) 16.dp else 0.dp,
                     bottomStart = if (index == rows.lastIndex) 16.dp else 0.dp,
                     bottomEnd = if (index == rows.lastIndex) 16.dp else 0.dp), divider = index < rows.lastIndex)
@@ -892,21 +914,12 @@ private fun ItemList(
                     onClick = actions.onToggleCheckedSection,
                 )
             }
-            if (!state.personal.mode) item(key = "finish-shop") {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
-                    Text(stringResource(R.string.finish_explained), style = MaterialTheme.typography.bodyMedium)
-                    TextButton(onClick = { actions.onFinishRows?.invoke(state.checked, null) ?: actions.onFinishShop(null) },
-                        enabled = !state.busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                        Text(stringResource(R.string.finish_shop))
-                    }
-                }
-            }
             if (state.checkedExpanded) {
                 items(state.checked, key = { "item:${it.id.value}" }) { row ->
                     RemovableItemRow(
                         row = row,
                         actions = actions,
-                        compactMode = compactMode,
+                        density = density,
                     )
                 }
             }
@@ -916,7 +929,7 @@ private fun ItemList(
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-private fun RemovableItemRow(row: ListRow, actions: ListActions, compactMode: Boolean, shape: Shape = RoundedCornerShape(16.dp), divider: Boolean = false) {
+private fun RemovableItemRow(row: ListRow, actions: ListActions, density: ListDensity, shape: Shape = RoundedCornerShape(16.dp), divider: Boolean = false) {
     key(row.id, row.version ?: row) {
         val current by rememberUpdatedState(actions)
         val dismiss = rememberSwipeToDismissBoxState(confirmValueChange = { value ->
@@ -931,7 +944,7 @@ private fun RemovableItemRow(row: ListRow, actions: ListActions, compactMode: Bo
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.errorContainer))
         }) {
             Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
-                ItemRow(row, actions, divider, compactMode)
+                ItemRow(row, actions, divider, density)
             }
         }
     }
@@ -944,7 +957,7 @@ private fun ItemRow(
     row: ListRow,
     actions: ListActions,
     divider: Boolean,
-    compactMode: Boolean,
+    density: ListDensity,
 ) {
     val checkLabel = stringResource(
         if (row.checked) R.string.item_uncheck else R.string.item_check,
@@ -954,7 +967,7 @@ private fun ItemRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = when { compactMode -> 48.dp; actions.shoppingMode -> 84.dp; else -> 64.dp })
+            .heightIn(min = density.rowHeight.dp)
             .semantics { toggleableState = if (row.checked) ToggleableState.On else ToggleableState.Off }
             .combinedClickable(
                 role = Role.Checkbox,
@@ -969,7 +982,7 @@ private fun ItemRow(
                     end = androidx.compose.ui.geometry.Offset(size.width - 16.dp.toPx(), size.height),
                     strokeWidth = 1.dp.toPx())
             }
-            .padding(horizontal = 18.dp, vertical = if (compactMode) 4.dp else 15.dp),
+            .padding(horizontal = 18.dp, vertical = density.rowPadding.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.padding(end = 14.dp).size(24.dp)
@@ -1281,26 +1294,19 @@ private fun HistoryCompletion(choice: ItemMemory, actions: ListActions) {
 
 @Composable
 private fun ListHistoryDialogs(state: ListUiState, actions: ListActions) {
-    val prompt = state.prompt
-    if (prompt != null) {
-        val onlyIds = (prompt as? ListPrompt.Stale)?.ids
+    state.prompt?.let { prompt ->
         AlertDialog(
             onDismissRequest = actions.onDismissPrompt,
             title = { Text(stringResource(R.string.finish_shop_question)) },
-            text = { Text(when (prompt) {
-                ListPrompt.AllChecked -> stringResource(R.string.finish_shop_all_checked)
-                is ListPrompt.Stale -> pluralStringResource(R.plurals.history_stale_question, prompt.ids.size, prompt.ids.size)
-            }) },
+            text = { Text(pluralStringResource(R.plurals.history_stale_question, prompt.ids.size, prompt.ids.size)) },
             confirmButton = {
                 TextButton(onClick = {
-                    actions.onFinishRows?.invoke(state.checked, onlyIds) ?: actions.onFinishShop(onlyIds)
+                    actions.onFinishRows?.invoke(state.checked, prompt.ids)
+                        ?: actions.onFinishShop(prompt.ids)
                 }) { Text(stringResource(R.string.finish_shop)) }
             },
             dismissButton = {
-                TextButton(onClick = actions.onDismissPrompt) { Text(stringResource(when (prompt) {
-                    is ListPrompt.Stale -> R.string.history_not_now
-                    ListPrompt.AllChecked -> R.string.finish_shop_keep_open
-                })) }
+                TextButton(onClick = actions.onDismissPrompt) { Text(stringResource(R.string.history_not_now)) }
             },
         )
     }

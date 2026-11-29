@@ -45,7 +45,7 @@ class ListHistoryViewModelTest {
         val history = FakeHistoryStore()
         val memory = InMemoryPromptMemory()
         val first = vm(items, history, memory)
-        assertThat((first.state.value.prompt as ListPrompt.Stale).ids).containsExactly(old.id)
+        assertThat(first.state.value.prompt!!.ids).containsExactly(old.id)
         first.onDismissPrompt()
         first.onOpened()
         assertThat(first.state.value.prompt).isNull()
@@ -55,11 +55,12 @@ class ListHistoryViewModelTest {
         assertThat(reopened.state.value.prompt).isNull()
     }
 
-    @Test fun `checking every row offers Finish shop`() = runTest(main.dispatcher) {
+    @Test fun `checking every row leaves the checked batch available without a dialog`() = runTest(main.dispatcher) {
         val items = FakeItemStore(listOf(item("milk", "milk")))
         val viewModel = vm(items, FakeHistoryStore())
         viewModel.onCheckedChange(ItemId("milk"), true)
-        assertThat(viewModel.state.value.prompt).isEqualTo(ListPrompt.AllChecked)
+        assertThat(viewModel.state.value.prompt).isNull()
+        assertThat(viewModel.state.value.checked.map { it.id }).containsExactly(ItemId("milk"))
     }
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)

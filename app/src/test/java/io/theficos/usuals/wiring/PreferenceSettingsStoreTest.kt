@@ -92,13 +92,13 @@ class PreferenceSettingsStoreTest {
     fun release_notes_read_state_and_feature_discovery_persist_independently() = runTest {
         val store = PreferenceSettingsStore(context)
         assertThat(store.whatsNewSeen.value).isNull()
-        store.markWhatsNewSeen("compact-list-mode")
-        assertThat(store.compactModeDiscovered.value).isFalse()
-        store.markCompactModeDiscovered()
+        store.markWhatsNewSeen("list-density-and-finish")
+        assertThat(store.listDensityDiscovered.value).isFalse()
+        store.markListDensityDiscovered()
         store.save(AppSettings())
 
         val reopened = PreferenceSettingsStore(context)
-        assertThat(reopened.whatsNewSeen.value).isEqualTo("compact-list-mode")
-        assertThat(reopened.compactModeDiscovered.value).isTrue()
+        assertThat(reopened.whatsNewSeen.value).isEqualTo("list-density-and-finish")
+        assertThat(reopened.listDensityDiscovered.value).isTrue()
     }
 }

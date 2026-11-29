@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="compact_mode">Modo compacto</string>
+    <string name="list_density">Densidad de la lista</string>
+    <string name="list_density_more_items">Más artículos</string>
+    <string name="list_density_more_space">Más espacio</string>
     <string name="shopping_start">Empezar compra</string>
     <string name="shopping_stop">Salir del modo compra</string>
     <string name="shopping_mode">Modo compra</string>

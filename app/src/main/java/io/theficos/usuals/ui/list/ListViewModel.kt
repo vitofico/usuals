@@ -759,16 +759,10 @@ class ListViewModel(
         val purchasedIds = history.purchases.map { it.id }.toSet()
         val current = rows.filterNot { it.id in purchasedIds }
         val stale = current.filter { it.checked && it.checkedAt?.let { at -> at <= clock() - 12 * 60 * 60 * 1000L } == true }
-        val batch = current.filter { it.checked }.sortedBy { it.id.value }
-            .joinToString("|") { "${it.id.value}:${it.checkedAt}" }
         val staleBatch = stale.sortedBy { it.id.value }.joinToString("|") { "${it.id.value}:${it.checkedAt}" }
-        val next = when {
-            stale.isNotEmpty() && claimPrompt("stale", staleBatch) -> ListPrompt.Stale(stale.map { it.id }.toSet())
-            stale.isNotEmpty() -> null
-            current.isNotEmpty() && current.all { it.checked } && claimPrompt("all_checked", batch) -> ListPrompt.AllChecked
-            else -> null
+        if (stale.isNotEmpty() && claimPrompt("stale", staleBatch)) {
+            screen.update { it.copy(prompt = ListPrompt(stale.map { row -> row.id }.toSet())) }
         }
-        if (next != null) screen.update { it.copy(prompt = next) }
     }
 
     fun onDismissPrompt() { screen.update { it.copy(prompt = null) } }

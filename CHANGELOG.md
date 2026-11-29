@@ -1,5 +1,12 @@
 # Changelog
 
+## Android list density and shop completion
+
+- Choose from five list densities with a live preview. Existing Compact mode
+  users keep their tighter layout until they change it.
+- Finish a shop from a pinned action after checking the first item. The button
+  shows how many checked items it will save, and capture stays available.
+
 ## Android notifications
 
 - Enlarge the Usuals symbol in the status bar for shopping reminders and shared-list activity.

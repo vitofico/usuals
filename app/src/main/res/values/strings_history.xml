@@ -26,8 +26,7 @@
     <string name="history_purchase">%1$s %2$s</string>
     <string name="finish_shop">Finish shop</string>
     <string name="finish_shop_question">Finish this shop?</string>
-    <string name="finish_shop_all_checked">Everything is checked off. File these items as a shop?</string>
-    <string name="finish_shop_keep_open">Keep list open</string>
+    <string name="finish_shop_count">Finish shop (%1$d)</string>
     <plurals name="finish_shop_saved">
         <item quantity="one">Saved %1$d item as a shop.</item>
         <item quantity="other">Saved %1$d items as a shop.</item>

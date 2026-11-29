@@ -4,9 +4,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.Density
@@ -18,6 +20,7 @@ import io.theficos.usuals.data.local.UsualsDatabase
 import io.theficos.usuals.model.*
 import io.theficos.usuals.parse.ParsedItem
 import io.theficos.usuals.ui.list.*
+import io.theficos.usuals.ui.shopping.ListDensity
 import io.theficos.usuals.ui.shopping.ShoppingPreferences
 import io.theficos.usuals.ui.theme.UsualsTheme
 import kotlinx.coroutines.runBlocking
@@ -37,6 +40,32 @@ class ShoppingFinishDeviceTest {
             compose.apply(test, description).evaluate()
         }
     } }
+
+    @Test fun densitySheetPreviewsAndSavesChoice() {
+        val context = compose.activity
+        val selected = mutableStateOf<ListDensity?>(null)
+        val milk = ListRow(ItemId("milk"), "Milk")
+        compose.runOnUiThread {
+            context.setContent {
+                UsualsTheme {
+                    ListContent(ListUiState(pending = listOf(milk), personal = ShoppingPreferences(listDensity = selected.value)),
+                        ListActions(onListDensity = { selected.value = it }))
+                }
+            }
+        }
+        val row = compose.onNodeWithText("Milk")
+        fun rowHeight() = row.getUnclippedBoundsInRoot().let { it.bottom - it.top }
+        val initial = rowHeight()
+        compose.onNodeWithContentDescription(context.getString(R.string.list_more)).performClick()
+        compose.onNodeWithText(context.getString(R.string.list_density), substring = true).performScrollTo().performClick()
+        val slider = compose.onNodeWithTag("list_density_slider")
+        slider.assertIsDisplayed().performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
+        assertTrue(rowHeight() < initial)
+        androidx.test.espresso.Espresso.pressBack()
+        slider.assertDoesNotExist()
+        assertEquals(ListDensity.DENSE, selected.value)
+        row.assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+    }
 
     @Test fun footerPreservesConcurrentEditsAndFilteredRowsWithUndo() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(compose.activity, UsualsDatabase::class.java).build()
@@ -78,7 +107,7 @@ class ShoppingFinishDeviceTest {
             compose.runOnIdle {
                 assertEquals(displayed.map { it.version }, received)
                 assertEquals(displayed.map { it.id.value }.toSet(), received!!.map { it.id }.toSet())
-                assertNull(receivedIds)
+                assertEquals(displayed.map { it.id }.toSet(), receivedIds)
             }
             val finish = requireNotNull(history.finish(receivedIds, requireNotNull(received)))
             assertEquals(1, finish.count)

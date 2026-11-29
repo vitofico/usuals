@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.dp
 import com.google.common.truth.Truth.assertThat
 import io.theficos.usuals.model.ItemId
 import io.theficos.usuals.smart.ItemMemory
+import io.theficos.usuals.ui.shopping.ListDensity
 import io.theficos.usuals.ui.shopping.ShoppingPreferences
 import io.theficos.usuals.ui.theme.UsualsTheme
 import org.junit.Rule
@@ -46,29 +47,43 @@ class QuietListScreenTest {
         }
     }
 
-    @Test fun compact_mode_reduces_row_height_and_keeps_rows_actionable() {
-        val compactMode = mutableStateOf(false)
+    @Test fun increased_density_keeps_tappable_rows_and_their_notes() {
+        val density = mutableStateOf(ListDensity.STANDARD)
         var checked = false
         compose.setContent { UsualsTheme {
             ListContent(ListUiState(pending = listOf(row.copy(note = "Whole milk")),
-                personal = ShoppingPreferences(compactMode = compactMode.value)), ListActions(
-                onToggleCompactMode = { compactMode.value = !compactMode.value },
+                personal = ShoppingPreferences(listDensity = density.value)), ListActions(
                 onCheckedChange = { _, value -> checked = value }))
         } }
         val milk = compose.onNodeWithText("Milk")
         fun rowHeight() = milk.getUnclippedBoundsInRoot().let { it.bottom - it.top }
         val standardHeight = rowHeight()
-        compose.onNodeWithContentDescription("More options").performClick()
-        compose.onNodeWithText("Compact mode").performScrollTo().assertIsOff().performClick()
-        val compactHeight = rowHeight()
-        assertThat(compactHeight.value).isLessThan(standardHeight.value)
+        compose.runOnIdle { density.value = ListDensity.DENSE }
+        assertThat(rowHeight().value).isLessThan(standardHeight.value)
         milk.assertHeightIsAtLeast(48.dp)
         compose.onNodeWithText("Whole milk").assertIsDisplayed()
         milk.performClick()
         assertThat(checked).isTrue()
-        compose.onNodeWithContentDescription("More options").performClick()
-        compose.onNodeWithText("Compact mode").performScrollTo().assertIsOn().performClick()
-        assertThat(rowHeight()).isEqualTo(standardHeight)
+        compose.runOnIdle { density.value = ListDensity.SPACIOUS }
+        assertThat(rowHeight().value).isGreaterThan(standardHeight.value)
+    }
+
+    @Test fun finish_stays_visible_after_the_first_check_without_replacing_capture() {
+        val checked = mutableStateOf(emptyList<ListRow>())
+        val rows = List(25) { ListRow(ItemId("row-$it"), "Grocery $it") }
+        compose.setContent { UsualsTheme {
+            ListContent(ListUiState(pending = rows, checked = checked.value), ListActions(
+                onCheckedChange = { _, _ -> checked.value = listOf(row.copy(checked = true)) }))
+        } }
+        val finish = compose.onNodeWithTag("shopping_finish")
+        finish.assertDoesNotExist()
+        compose.onNodeWithText("Grocery 0").performClick()
+        finish.assertIsDisplayed()
+        compose.onNodeWithTag(ShoppingListTag).performScrollToIndex(22)
+        finish.assertIsDisplayed().assertTextEquals("Finish shop (1)")
+        compose.onNodeWithTag(CaptureBandTag).assertIsDisplayed()
+        compose.runOnIdle { checked.value = emptyList() }
+        finish.assertDoesNotExist()
     }
 
     @Test fun review_is_a_quiet_single_action() {
@@ -137,26 +152,26 @@ class QuietListScreenTest {
         } }
         compose.onNodeWithText("Shopping mode").assertIsDisplayed()
         compose.onNodeWithContentDescription("Review your usuals").assertDoesNotExist()
-        compose.onAllNodesWithText("Finish shop").assertCountEquals(1)
-        compose.onNodeWithText("Finish shop").assertIsDisplayed().performClick()
+        compose.onAllNodesWithText("Finish shop (1)").assertCountEquals(1)
+        compose.onNodeWithText("Finish shop (1)").assertIsDisplayed().performClick()
         assertThat(finished).isEqualTo(1)
         compose.onNodeWithText("Leave shopping mode").performClick()
         assertThat(left).isEqualTo(1)
     }
 
-    @Test fun normal_mode_keeps_one_inline_finish_with_the_displayed_snapshot() {
+    @Test fun normal_mode_keeps_one_pinned_finish_with_the_displayed_snapshot() {
         val checked = listOf(ListRow(ItemId("bread"), "Bread", checked = true))
         var finished: List<ListRow>? = null
+        var finishedIds: Set<ItemId>? = null
         compose.setContent { UsualsTheme {
             ListContent(ListUiState(pending = listOf(row), checked = checked),
                 ListActions(onFinishShop = { error("Snapshot callback bypassed") },
-                    onFinishRows = { rows, _ -> finished = rows }))
+                    onFinishRows = { rows, ids -> finished = rows; finishedIds = ids }))
         } }
-        compose.onNodeWithTag("shopping_finish").assertDoesNotExist()
-        compose.onNodeWithTag(ShoppingListTag).performScrollToNode(hasText("Finish shop"))
-        compose.onAllNodesWithText("Finish shop").assertCountEquals(1)
-        compose.onNodeWithText("Finish shop").performClick()
+        compose.onAllNodesWithText("Finish shop (1)").assertCountEquals(1)
+        compose.onNodeWithTag("shopping_finish").assertIsDisplayed().performClick()
         assertThat(finished).isEqualTo(checked)
+        assertThat(finishedIds).containsExactly(checked.single().id)
     }
 
     @Config(sdk = [33], qualifiers = "en-w320dp-h640dp")
@@ -175,8 +190,8 @@ class QuietListScreenTest {
         compose.onNodeWithText("Shopping mode").assertIsDisplayed()
         compose.onNodeWithTag(ShoppingListTag).performScrollToNode(hasText("Milk"))
         compose.onNodeWithText("Milk").assertIsDisplayed()
-        compose.onAllNodesWithText("Finish shop").assertCountEquals(1)
-        compose.onNodeWithText("Finish shop").assertIsDisplayed().performClick()
+        compose.onAllNodesWithText("Finish shop (1)").assertCountEquals(1)
+        compose.onNodeWithText("Finish shop (1)").assertIsDisplayed().performClick()
         assertThat(finished).isEqualTo(checked)
         compose.onNodeWithText("Leave shopping mode").assertIsDisplayed().performClick()
         assertThat(left).isTrue()
