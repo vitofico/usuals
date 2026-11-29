@@ -8,7 +8,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.Density
@@ -59,7 +61,9 @@ class ShoppingFinishDeviceTest {
         compose.onNodeWithContentDescription(context.getString(R.string.list_more)).performClick()
         compose.onNodeWithText(context.getString(R.string.list_density), substring = true).performScrollTo().performClick()
         val slider = compose.onNodeWithTag("list_density_slider")
-        slider.assertIsDisplayed().performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
+        slider.assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo(1f, 0f..3f, 2)))
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
         assertTrue(rowHeight() < initial)
         androidx.test.espresso.Espresso.pressBack()
         slider.assertDoesNotExist()

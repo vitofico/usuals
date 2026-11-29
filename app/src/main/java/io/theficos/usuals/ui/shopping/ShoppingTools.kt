@@ -10,9 +10,11 @@ import io.theficos.usuals.parse.Normalizer
 import io.theficos.usuals.smart.Category
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNames
 
 @Serializable
 data class SavedShoppingItem(
@@ -80,13 +82,14 @@ data class PortableShoppingPreferences(
     }
 }
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 enum class ListDensity(val rowHeight: Int, val rowPadding: Int) {
     DENSE(48, 4),
     SNUG(56, 8),
     STANDARD(64, 15),
+    @JsonNames("SPACIOUS")
     ROOMY(74, 15),
-    SPACIOUS(84, 15),
 }
 
 @Serializable
@@ -109,8 +112,8 @@ data class ShoppingPreferences(
     val effectiveListDensity: ListDensity
         get() = listDensity ?: when {
             compactMode -> ListDensity.DENSE
-            mode -> ListDensity.SPACIOUS
-            else -> ListDensity.STANDARD
+            mode -> ListDensity.ROOMY
+            else -> ListDensity.SNUG
         }
 }
 

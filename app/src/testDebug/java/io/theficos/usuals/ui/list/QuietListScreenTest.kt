@@ -64,7 +64,7 @@ class QuietListScreenTest {
         compose.onNodeWithText("Whole milk").assertIsDisplayed()
         milk.performClick()
         assertThat(checked).isTrue()
-        compose.runOnIdle { density.value = ListDensity.SPACIOUS }
+        compose.runOnIdle { density.value = ListDensity.ROOMY }
         assertThat(rowHeight().value).isGreaterThan(standardHeight.value)
     }
 

@@ -6,7 +6,7 @@
     <string name="whats_new_earlier">Früher</string>
     <string name="whats_new_badge">Neu</string>
     <string name="whats_new_density_title">Anpassen, wie viele Artikel auf den Bildschirm passen</string>
-    <string name="whats_new_density_body">Wähle im Listenmenü aus fünf Abständen. Einkauf abschließen bleibt nach dem ersten abgehakten Artikel griffbereit.</string>
+    <string name="whats_new_density_body">Wähle im Listenmenü aus vier Abständen. Einkauf abschließen bleibt nach dem ersten abgehakten Artikel griffbereit.</string>
     <string name="whats_new_density_action">Listendichte finden</string>
     <string name="whats_new_notifications_title">Über geteilte Listen auf dem Laufenden bleiben</string>
     <string name="whats_new_notifications_body">Aktiviere Benachrichtigungen, um zu erfahren, wenn jemand Artikel hinzufügt oder einen Einkauf abschließt.</string>

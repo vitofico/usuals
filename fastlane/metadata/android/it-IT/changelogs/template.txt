@@ -1,1 +1,1 @@
-Scegli tra cinque densità per la lista. Termina spesa resta a portata di mano dopo la prima spunta.
+Spaziatura predefinita più compatta e quattro livelli di densità.
