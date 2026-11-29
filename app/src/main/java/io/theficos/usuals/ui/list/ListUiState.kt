@@ -132,10 +132,7 @@ sealed interface CaptureState {
     ) : CaptureState
 }
 
-sealed interface ListPrompt {
-    data object AllChecked : ListPrompt
-    data class Stale(val ids: Set<ItemId>) : ListPrompt
-}
+data class ListPrompt(val ids: Set<ItemId>)
 
 data class CaptureMatchChoice(val incoming: Item, val usual: ItemMemory)
 data class CaptureMatchReview(

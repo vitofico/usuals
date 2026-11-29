@@ -81,13 +81,13 @@ class PreferenceSettingsStore(
         whatsNewSeenState.value = update
     }
 
-    private val compactModeDiscoveredState = MutableStateFlow(prefs.getBoolean("compact_mode_discovered", false))
-    val compactModeDiscovered = compactModeDiscoveredState.asStateFlow()
+    private val listDensityDiscoveredState = MutableStateFlow(prefs.getBoolean("list_density_discovered", false))
+    val listDensityDiscovered = listDensityDiscoveredState.asStateFlow()
 
-    fun markCompactModeDiscovered() {
-        if (compactModeDiscoveredState.value) return
-        prefs.edit().putBoolean("compact_mode_discovered", true).apply()
-        compactModeDiscoveredState.value = true
+    fun markListDensityDiscovered() {
+        if (listDensityDiscoveredState.value) return
+        prefs.edit().putBoolean("list_density_discovered", true).apply()
+        listDensityDiscoveredState.value = true
     }
 
     fun dailyCallCeiling(): Int = prefs.getInt(KEY_DAILY_CALL_CEILING, AppSettings.DEFAULT_DAILY_CALL_CEILING).coerceAtLeast(0)

@@ -34,7 +34,6 @@ import io.theficos.usuals.ui.scan.rememberBarcodeCamera
 import io.theficos.usuals.ui.settings.SettingsScreen
 import io.theficos.usuals.ui.settings.SettingsViewModel
 import io.theficos.usuals.ui.settings.WhatsNewScreen
-import io.theficos.usuals.ui.settings.COMPACT_MODE_UPDATE
 import io.theficos.usuals.ui.settings.LATEST_UPDATE
 import io.theficos.usuals.ui.theme.AppPalette
 import io.theficos.usuals.ui.theme.BackgroundStyle
@@ -113,7 +112,7 @@ fun UsualsApp(
     var receiptScope by rememberSaveable { mutableStateOf<String?>(null) }
     var receiptTrip by rememberSaveable { mutableStateOf<String?>(null) }
     var sharing by rememberSaveable { mutableStateOf<String?>(null) }
-    var openCompactModeMenu by rememberSaveable { mutableStateOf(false) }
+    var openListDensityMenu by rememberSaveable { mutableStateOf(false) }
     // A camera refusal, remembered above the scan destination. Design section
     // 12 says to fall back to typed entry and not to re-prompt, and the scan
     // screen cannot keep that promise on its own: pressing back pops its entry
@@ -141,7 +140,7 @@ fun UsualsApp(
 
         composable(Routes.LIST) {
             val settings = ServiceLocator.settingsStore
-            val compactModeDiscovered by settings.compactModeDiscovered.collectAsStateWithLifecycle()
+            val listDensityDiscovered by settings.listDensityDiscovered.collectAsStateWithLifecycle()
             ListScreen(
                 vm = listViewModel,
                 onOpenScan = { navController.navigate(Routes.SCAN) },
@@ -154,10 +153,10 @@ fun UsualsApp(
                 onOpenAccount = { navController.navigate(Routes.ACCOUNT) },
                 sharedText = sharedText?.takeIf { accountLink == null },
                 onSharedTextConsumed = onSharedTextConsumed,
-                openCompactModeMenu = openCompactModeMenu,
-                onCompactModeMenuOpened = { openCompactModeMenu = false },
-                compactModeIsNew = LATEST_UPDATE == COMPACT_MODE_UPDATE && !compactModeDiscovered,
-                onCompactModeDiscovered = settings::markCompactModeDiscovered,
+                openListDensityMenu = openListDensityMenu,
+                onListDensityMenuOpened = { openListDensityMenu = false },
+                listDensityIsNew = !listDensityDiscovered,
+                onListDensityDiscovered = settings::markListDensityDiscovered,
             )
         }
 
@@ -180,8 +179,8 @@ fun UsualsApp(
             LaunchedEffect(Unit) { ServiceLocator.settingsStore.markWhatsNewSeen(LATEST_UPDATE) }
             WhatsNewScreen(
                 onBack = { navController.popBackStack() },
-                onFindCompactMode = {
-                    openCompactModeMenu = true
+                onFindListDensity = {
+                    openListDensityMenu = true
                     navController.popBackStack(Routes.LIST, inclusive = false)
                 },
             )

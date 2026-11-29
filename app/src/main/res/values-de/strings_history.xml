@@ -26,8 +26,7 @@
     <string name="history_purchase">%1$s %2$s</string>
     <string name="finish_shop">Einkauf abschließen</string>
     <string name="finish_shop_question">Diesen Einkauf abschließen?</string>
-    <string name="finish_shop_all_checked">Alles ist abgehakt. Diese Artikel als Einkauf speichern?</string>
-    <string name="finish_shop_keep_open">Liste offen lassen</string>
+    <string name="finish_shop_count">Einkauf abschließen (%1$d)</string>
     <plurals name="finish_shop_saved">
         <item quantity="one">%1$d Artikel als Einkauf gespeichert.</item>
         <item quantity="other">%1$d Artikel als Einkauf gespeichert.</item>

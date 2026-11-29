@@ -5,9 +5,9 @@
     <string name="whats_new_latest">Ultime novità</string>
     <string name="whats_new_earlier">In precedenza</string>
     <string name="whats_new_badge">Nuovo</string>
-    <string name="whats_new_compact_title">Visualizza più articoli sullo schermo</string>
-    <string name="whats_new_compact_body">La modalità compatta riduce lo spazio tra gli articoli delle liste. La trovi nel menu della lista.</string>
-    <string name="whats_new_compact_action">Trova la modalità compatta</string>
+    <string name="whats_new_density_title">Scegli quanti articoli visualizzare</string>
+    <string name="whats_new_density_body">Scegli tra cinque livelli di spaziatura nel menu della lista. Termina spesa resta a portata di mano dopo la prima spunta.</string>
+    <string name="whats_new_density_action">Trova Densità elenco</string>
     <string name="whats_new_notifications_title">Ricevi aggiornamenti sulle liste condivise</string>
     <string name="whats_new_notifications_body">Attiva le notifiche per sapere quando qualcuno aggiunge articoli o termina la spesa.</string>
 </resources>

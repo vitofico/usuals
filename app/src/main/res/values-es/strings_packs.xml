@@ -27,7 +27,6 @@
     <string name="pack_import">Importar packs</string>
     <string name="receipt_compare">Compara cada línea con la foto original.</string>
     <string name="receipt_correct_line">Corregir línea</string>
-    <string name="finish_explained">Finalizar la compra registra los artículos marcados como compras. Después puedes deshacerlo.</string>
     <string name="pack_add_failed">No se pudieron añadir estos artículos. Las listas compartidas necesitan un servidor compatible con packs. Comprueba la conexión y la versión del servidor. La revisión se conserva.</string>
     <string name="pack_use_named">Revisar y añadir %1$s</string>
     <string name="pack_edit_named">Editar %1$s</string>

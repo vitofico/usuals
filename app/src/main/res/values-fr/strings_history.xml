@@ -27,8 +27,7 @@
     <string name="history_purchase">%1$s %2$s</string>
     <string name="finish_shop">Terminer les courses</string>
     <string name="finish_shop_question">Terminer ces courses ?</string>
-    <string name="finish_shop_all_checked">Tout est coché. Enregistrer ces articles comme des courses terminées ?</string>
-    <string name="finish_shop_keep_open">Garder la liste ouverte</string>
+    <string name="finish_shop_count">Terminer les courses (%1$d)</string>
     <plurals name="finish_shop_saved">
         <item quantity="one">%1$d article enregistré comme courses terminées.</item>
         <item quantity="other">%1$d articles enregistrés comme courses terminées.</item>

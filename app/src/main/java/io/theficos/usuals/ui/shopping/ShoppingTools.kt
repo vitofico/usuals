@@ -81,6 +81,15 @@ data class PortableShoppingPreferences(
 }
 
 @Serializable
+enum class ListDensity(val rowHeight: Int, val rowPadding: Int) {
+    DENSE(48, 4),
+    SNUG(56, 8),
+    STANDARD(64, 15),
+    ROOMY(74, 15),
+    SPACIOUS(84, 15),
+}
+
+@Serializable
 data class ShoppingPreferences(
     val version: Int = 2,
     val packOwner: String = "local",
@@ -93,8 +102,17 @@ data class ShoppingPreferences(
     val emojiQuantities: Boolean = false,
     val portable: PortableShoppingPreferences = PortableShoppingPreferences(),
     val deferred: Map<String, DeferredShoppingRows> = emptyMap(),
+    // Older installations stored only the Compact mode switch.
     val compactMode: Boolean = false,
-)
+    val listDensity: ListDensity? = null,
+) {
+    val effectiveListDensity: ListDensity
+        get() = listDensity ?: when {
+            compactMode -> ListDensity.DENSE
+            mode -> ListDensity.SPACIOUS
+            else -> ListDensity.STANDARD
+        }
+}
 
 /** Personal view choices never alter shared facts or purchase history. */
 class ShoppingToolsStore(
@@ -137,7 +155,7 @@ class ShoppingToolsStore(
           mutable.value = mutable.value.copy(unavailable = true, portable = mutable.value.portable.copy(packs = emptyList()))
       }
     }
-    fun toggleCompactMode() = change { it.copy(compactMode = !it.compactMode) }
+    fun listDensity(density: ListDensity) = change { it.copy(listDensity = density, compactMode = false) }
     fun mode(enabled: Boolean) = change { it.copy(mode = enabled) }
     fun keepAwake(enabled: Boolean) = change { it.copy(keepAwake = enabled) }
     fun haptics(enabled: Boolean) = change { it.copy(haptics = enabled) }

@@ -1,1 +1,1 @@
-Das Usuals-Symbol in der Statusleiste ist jetzt bei Einkaufserinnerungen und Aktivitäten in geteilten Listen größer.
+Wähle aus fünf Listendichten. Einkauf abschließen bleibt nach dem ersten abgehakten Artikel griffbereit.

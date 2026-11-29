@@ -31,12 +31,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.theficos.usuals.R
 
-internal const val COMPACT_MODE_UPDATE = "compact-list-mode"
-internal const val LATEST_UPDATE = COMPACT_MODE_UPDATE
+internal const val LATEST_UPDATE = "list-density-and-finish"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun WhatsNewScreen(onBack: () -> Unit, onFindCompactMode: () -> Unit) {
+internal fun WhatsNewScreen(onBack: () -> Unit, onFindListDensity: () -> Unit) {
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,
         containerColor = MaterialTheme.colorScheme.background,
@@ -59,8 +58,8 @@ internal fun WhatsNewScreen(onBack: () -> Unit, onFindCompactMode: () -> Unit) {
                 Modifier.widthIn(max = 640.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
-                UpdateEntry(R.string.whats_new_latest, R.string.whats_new_compact_title, R.string.whats_new_compact_body) {
-                    TextButton(onClick = onFindCompactMode) { Text(stringResource(R.string.whats_new_compact_action)) }
+                UpdateEntry(R.string.whats_new_latest, R.string.whats_new_density_title, R.string.whats_new_density_body) {
+                    TextButton(onClick = onFindListDensity) { Text(stringResource(R.string.whats_new_density_action)) }
                 }
                 HorizontalDivider()
                 UpdateEntry(R.string.whats_new_earlier, R.string.whats_new_notifications_title, R.string.whats_new_notifications_body)
