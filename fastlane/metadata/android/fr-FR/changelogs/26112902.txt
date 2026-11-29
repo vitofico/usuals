@@ -1,0 +1,1 @@
+Un espacement par défaut plus compact et quatre niveaux de densité.
