@@ -1,5 +1,10 @@
 # Changelog
 
+## Android list text size
+
+- List density now adjusts the text size of item names, quantities and notes in
+  the live preview, while respecting the Android font size setting.
+
 ## Android list spacing
 
 - Use tighter default spacing in both list modes and offer four density levels.

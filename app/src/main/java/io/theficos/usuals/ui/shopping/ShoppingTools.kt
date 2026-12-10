@@ -84,12 +84,17 @@ data class PortableShoppingPreferences(
 
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
-enum class ListDensity(val rowHeight: Int, val rowPadding: Int) {
-    DENSE(48, 4),
-    SNUG(56, 8),
-    STANDARD(64, 15),
+enum class ListDensity(
+    val rowHeight: Int,
+    val rowPadding: Int,
+    val itemFontSize: Int,
+    val detailFontSize: Int,
+) {
+    DENSE(48, 4, itemFontSize = 14, detailFontSize = 11),
+    SNUG(56, 8, itemFontSize = 16, detailFontSize = 12),
+    STANDARD(64, 15, itemFontSize = 18, detailFontSize = 14),
     @JsonNames("SPACIOUS")
-    ROOMY(74, 15),
+    ROOMY(74, 15, itemFontSize = 22, detailFontSize = 16),
 }
 
 @Serializable

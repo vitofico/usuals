@@ -1,1 +1,1 @@
-Un espacement par défaut plus compact et quatre niveaux de densité.
+La densité de la liste ajuste aussi la taille du texte des noms d’articles, des quantités et des notes, avec un aperçu en direct.

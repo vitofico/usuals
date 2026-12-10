@@ -1,1 +1,1 @@
-Tighter default list spacing and four density levels.
+List density now also adjusts the text size for item names, quantities and notes, with a live preview.
