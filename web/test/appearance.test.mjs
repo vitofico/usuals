@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { runInNewContext } from "node:vm";
 import { palettes, paletteId, readPalette, writePalette, backgroundStyleId, readBackgroundStyle, writeBackgroundStyle, readCompactMode, writeCompactMode } from "../src/appearance.mjs";
 
 test("preferences round trip independently and tolerate unavailable storage", () => {
@@ -50,6 +51,25 @@ test("saved Plum is rendered without appearing as a new choice", () => {
   const storage = { getItem: (key) => saved.get(key), setItem: (key, value) => saved.set(key, value) };
   assert.equal(readPalette(storage), "plum");
   assert.equal(saved.get("usuals-palette"), "plum");
+});
+
+test("the blocking script applies the same saved appearance as the main module", async () => {
+  const bootstrap = await readFile(new URL("../src/appearance-bootstrap.mjs", import.meta.url), "utf8");
+  const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
+  const script = '<script src="/src/appearance-bootstrap.mjs"></script>';
+  assert.ok(html.includes(script) && html.indexOf(script) < html.indexOf('rel="stylesheet"'));
+  const storages = [
+    { getItem() { throw Error("unavailable"); } },
+    ...[null, ...palettes, "plum", "future"].flatMap((palette) =>
+      [null, "plain", "artwork", "future"].map((background) => ({
+        getItem: (key) => key === "usuals-palette" ? palette : background,
+      }))),
+  ];
+  for (const storage of storages) {
+    const dataset = {};
+    runInNewContext(bootstrap, { document: { documentElement: { dataset } }, localStorage: storage });
+    assert.deepEqual(dataset, { palette: readPalette(storage), backgroundStyle: readBackgroundStyle(storage) });
+  }
 });
 
 const css = await readFile(new URL("../assets/theme.css", import.meta.url), "utf8");
