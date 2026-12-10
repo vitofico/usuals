@@ -1,0 +1,1 @@
+La densidad de la lista ahora también ajusta el tamaño del texto de los nombres, las cantidades y las notas, con una vista previa en directo.
