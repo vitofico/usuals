@@ -1,5 +1,6 @@
 .brand-collage {
   --collage-detail: 16%;
+  --collage-grain: url("./paper-grain.svg");
   position: relative;
   display: block;
   aspect-ratio: 460 / 320;
@@ -12,7 +13,7 @@
   inset: 0;
   display: block;
   mask: var(--collage-mask) center / contain no-repeat;
-  mask-image: var(--collage-mask), url("./paper-grain.svg");
+  mask-image: var(--collage-mask), var(--collage-grain);
   mask-position: center, 0 0;
   mask-size: contain, 192px 192px;
   mask-repeat: no-repeat, repeat;
@@ -114,4 +115,56 @@ main > :not(.ambient-artwork) { position: relative; z-index: 1; }
 }
 @media (max-width: 900px) {
   .ambient-collage { width: 700px; top: -30px; right: -220px; opacity: 0.26; }
+}
+
+:root:is(:not([data-palette]), [data-palette="aubergine"]) {
+  --print-plum: #622743;
+  --print-rose: #cf879b;
+  --print-overlap: #8b4564;
+}
+:root:is(:not([data-palette]), [data-palette="aubergine"]) .brand-collage {
+  --collage-grain: url("./aubergine-print-grain.svg");
+  aspect-ratio: 4;
+}
+:root:is(:not([data-palette]), [data-palette="aubergine"]) .collage-primary {
+  --collage-mask: url("./aubergine-print-plum.svg");
+  background: var(--print-plum);
+  z-index: 1;
+}
+:root:is(:not([data-palette]), [data-palette="aubergine"]) .collage-tertiary {
+  --collage-mask: url("./aubergine-print-rose.svg");
+  background: var(--print-rose);
+  z-index: 2;
+}
+:root:is(:not([data-palette]), [data-palette="aubergine"]) .collage-secondary {
+  --collage-mask: url("./aubergine-print-overlap.svg");
+  background: var(--print-overlap);
+  z-index: 3;
+}
+:root:is(:not([data-palette]), [data-palette="aubergine"]) :is(.collage-paper, .ambient-artwork, .rail-collage) {
+  display: none;
+}
+@media (min-width: 901px) {
+  :root:is(:not([data-palette]), [data-palette="aubergine"]) .rail-bottom { margin-top: auto; }
+}
+:root[data-palette="aubergine"][data-background-style="artwork"] .list-heading { padding-bottom: 68px; }
+:root[data-palette="aubergine"] .list-heading-collage {
+  width: clamp(156px, 42%, 272px);
+  right: -8px;
+  top: auto;
+  bottom: 0;
+  transform: none;
+  opacity: 0.82;
+  mask-image: none;
+}
+@media (max-width: 600px) {
+  :root[data-palette="aubergine"][data-background-style="artwork"] .list-heading { padding-bottom: 46px; }
+  :root[data-palette="aubergine"] .list-heading-collage { width: min(45%, 184px); }
+}
+@media (prefers-color-scheme: dark) {
+  :root:is(:not([data-palette]), [data-palette="aubergine"]) {
+    --print-plum: #874a70;
+    --print-rose: #c38699;
+    --print-overlap: #6a3756;
+  }
 }

@@ -68,25 +68,28 @@ cover, count = re.subn(r'<!-- brand-mark:start -->.*?<!-- brand-mark:end -->', f
 if count != 1:
     sys.exit('Missing unique README brand-mark export markers')
 outputs['docs/assets/readme-cover.svg'] = cover.encode()
-collage = ET.parse(ROOT / 'web/assets/collage.svg').getroot()
-if collage.get('viewBox') != '-230 -160 460 320':
-    sys.exit('Expected the approved 460 by 320 collage canvas')
-if [part.get('id') for part in collage] != ['secondary', 'tertiary', 'paper', 'primary']:
-    sys.exit('Expected four semantic collage layers')
-for part in collage:
-    role, geometry = part.get('id'), part.get('d')
-    outputs[f'web/assets/collage-{role}.svg'] = (
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="-230 -160 460 320">'
-        f'<path fill="white" d="{geometry}"/></svg>\n').encode()
-    outputs[f'app/src/main/res/drawable/brand_collage_{role}.xml'] = f'''<?xml version="1.0" encoding="utf-8"?>
-<!-- Generated from web/assets/collage.svg by scripts/sync-brand-assets. -->
+def artwork_masks(source_name, resource_name, view_box, roles):
+    source_path = f'web/assets/{source_name}.svg'
+    artwork = ET.parse(ROOT / source_path).getroot()
+    if artwork.get('viewBox') != view_box or [part.get('id') for part in artwork] != roles:
+        sys.exit(f'Unexpected canvas or layers in {source_path}')
+    x, y, width, height = (int(value) for value in view_box.split())
+    for part in artwork:
+        role, geometry = part.get('id'), part.get('d')
+        outputs[f'web/assets/{source_name}-{role}.svg'] = (
+            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{view_box}">'
+            f'<path fill="white" d="{geometry}"/></svg>\n').encode()
+        outputs[f'app/src/main/res/drawable/{resource_name}_{role}.xml'] = f'''<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated from {source_path} by scripts/sync-brand-assets. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="460dp" android:height="320dp" android:viewportWidth="460" android:viewportHeight="320">
-    <group android:translateX="230" android:translateY="160">
+    android:width="{width}dp" android:height="{height}dp" android:viewportWidth="{width}" android:viewportHeight="{height}">
+    <group android:translateX="{-x}" android:translateY="{-y}">
         <path android:pathData="{geometry}" android:fillColor="#FFFFFFFF" />
     </group>
 </vector>
 '''.encode()
+artwork_masks('collage', 'brand_collage', '-230 -160 460 320', ['secondary', 'tertiary', 'paper', 'primary'])
+artwork_masks('aubergine-print', 'aubergine_print', '0 0 828 207', ['plum', 'rose', 'overlap'])
 renderer = shutil.which('rsvg-convert')
 if renderer is None:
     sys.exit('Install librsvg (rsvg-convert) to export the store icon')
