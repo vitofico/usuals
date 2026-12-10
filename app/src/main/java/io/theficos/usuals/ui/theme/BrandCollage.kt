@@ -41,8 +41,9 @@ import kotlin.math.roundToInt
 
 internal const val AmbientCollageOpacity = 0.22f
 internal const val AmbientPigmentStrength = 0.78f
-internal const val CutLetterHeaderOpacity = 0.62f
+private const val CutLetterHeaderOpacity = 0.62f
 internal const val CutLetterBackdropOpacity = 0.26f
+private const val CutLetterContinuationOpacity = 0.16f
 
 /** One small, repeating alpha tile; pigment only fades, preserving its contrast bounds. */
 private val PaperGrain: ImageBitmap by lazy {
@@ -152,23 +153,23 @@ internal fun ListHeaderArtwork(modifier: Modifier, compact: Boolean) {
 fun BrandBackdrop(modifier: Modifier = Modifier, compact: Boolean = false) {
     val style = LocalBackgroundStyle.current
     if (style == BackgroundStyle.PLAIN) return
+    val screenprint = style == BackgroundStyle.CUT_LETTER
     Box(modifier.fillMaxSize().clipToBounds().graphicsLayer {
         compositingStrategy = CompositingStrategy.Offscreen
+        // Keep the combined print within the same contrast bound if the impressions meet.
+        if (screenprint) alpha = if (compact) 0.12f else CutLetterBackdropOpacity
     }.drawWithContent {
         drawContent()
         drawRect(Brush.horizontalGradient(0f to Color.Transparent, 0.35f to Color.Transparent,
             0.82f to Color.Black, 1f to Color.Black), blendMode = BlendMode.DstIn)
     }) {
-        if (style == BackgroundStyle.CUT_LETTER) {
+        if (screenprint) {
             BrandCollage(Modifier.align(Alignment.TopEnd).offset(x = 103.dp, y = if (compact) 168.dp else 257.dp)
-                .requiredSize(width = 520.dp, height = 130.dp).graphicsLayer {
-                    rotationZ = -31f
-                    alpha = if (compact) 0.12f else CutLetterBackdropOpacity
-                })
+                .requiredSize(width = 520.dp, height = 130.dp).graphicsLayer { rotationZ = -31f })
             if (!compact) BrandCollage(Modifier.align(Alignment.BottomEnd).offset(x = 132.dp, y = (-111).dp)
                 .requiredSize(width = 480.dp, height = 120.dp).graphicsLayer {
                     rotationZ = 147f
-                    alpha = 0.16f
+                    alpha = CutLetterContinuationOpacity / CutLetterBackdropOpacity
                 })
         } else {
             BrandCollage(Modifier.align(Alignment.TopEnd).offset(x = 100.dp, y = if (compact) (-110).dp else 65.dp)
