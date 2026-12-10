@@ -89,25 +89,25 @@ main > :not(.ambient-artwork) { position: relative; z-index: 1; }
 .loading-collage { width: 84px; opacity: 0.6; }
 .loading-appearance .helper { margin: 0; }
 /* Keep the stronger crop in the gaps while exposed metadata has an opaque ground. */
-:root[data-background-style="artwork"] :is(.list-summary > span, .page-footer > span, .page-footer > a,
+:root:is([data-background-style="artwork"], [data-background-style="cut-letter"]) :is(.list-summary > span, .page-footer > span, .page-footer > a,
   .welcome p, .hero .lede, .hero .helper, .loading-appearance .helper, .list-paper .empty p) {
   background: var(--ground);
   border-radius: 3px;
 }
-:root[data-background-style="artwork"] .list-paper { background: transparent; border-color: transparent; }
-:root[data-background-style="artwork"] .list-paper > .items {
+:root:is([data-background-style="artwork"], [data-background-style="cut-letter"]) .list-paper { background: transparent; border-color: transparent; }
+:root:is([data-background-style="artwork"], [data-background-style="cut-letter"]) .list-paper > .items {
   background: var(--paper);
   border: 1px solid var(--line);
   border-radius: 18px;
   margin-block: 0 8px;
   padding-bottom: 0;
 }
-:root[data-background-style="artwork"] .list-paper > .capture,
-:root[data-background-style="artwork"] .list-paper .picked-section {
+:root:is([data-background-style="artwork"], [data-background-style="cut-letter"]) .list-paper > .capture,
+:root:is([data-background-style="artwork"], [data-background-style="cut-letter"]) .list-paper .picked-section {
   background: var(--paper);
   border-radius: 18px;
 }
-:root[data-background-style="artwork"] .list-paper > .capture { margin: 0 0 12px; }
+:root:is([data-background-style="artwork"], [data-background-style="cut-letter"]) .list-paper > .capture { margin: 0 0 12px; }
 /* A faint crop like Android's header: unbacked title and icons keep the ambient contrast bound, and the edges fade out. */
 .list-heading-collage {
   opacity: 0.24;
@@ -117,38 +117,39 @@ main > :not(.ambient-artwork) { position: relative; z-index: 1; }
   .ambient-collage { width: 700px; top: -30px; right: -220px; opacity: 0.26; }
 }
 
-:root:is(:not([data-palette]), [data-palette="aubergine"]) {
+.cut-letter-lower { display: none; }
+
+:root {
   --print-plum: #622743;
   --print-rose: #cf879b;
   --print-overlap: #8b4564;
 }
-:root:is(:not([data-palette]), [data-palette="aubergine"]) .brand-collage {
+:is(:root[data-background-style="cut-letter"] .brand-collage:not([data-artwork]), .brand-collage[data-artwork="cut-letter"]) {
   --collage-grain: url("./aubergine-print-grain.svg");
   aspect-ratio: 4;
 }
-:root:is(:not([data-palette]), [data-palette="aubergine"]) .collage-primary {
+:is(:root[data-background-style="cut-letter"] .brand-collage:not([data-artwork]), .brand-collage[data-artwork="cut-letter"]) > .collage-primary {
   --collage-mask: url("./aubergine-print-plum.svg");
   background: var(--print-plum);
   z-index: 1;
 }
-:root:is(:not([data-palette]), [data-palette="aubergine"]) .collage-tertiary {
+:is(:root[data-background-style="cut-letter"] .brand-collage:not([data-artwork]), .brand-collage[data-artwork="cut-letter"]) > .collage-tertiary {
   --collage-mask: url("./aubergine-print-rose.svg");
   background: var(--print-rose);
   z-index: 2;
 }
-:root:is(:not([data-palette]), [data-palette="aubergine"]) .collage-secondary {
+:is(:root[data-background-style="cut-letter"] .brand-collage:not([data-artwork]), .brand-collage[data-artwork="cut-letter"]) > .collage-secondary {
   --collage-mask: url("./aubergine-print-overlap.svg");
   background: var(--print-overlap);
   z-index: 3;
 }
-:root:is(:not([data-palette]), [data-palette="aubergine"]) :is(.collage-paper, .ambient-artwork, .rail-collage) {
-  display: none;
-}
+:is(:root[data-background-style="cut-letter"] .brand-collage:not([data-artwork]), .brand-collage[data-artwork="cut-letter"]) > .collage-paper,
+:root[data-background-style="cut-letter"] .rail-collage { display: none; }
 @media (min-width: 901px) {
-  :root:is(:not([data-palette]), [data-palette="aubergine"]) .rail-bottom { margin-top: auto; }
+  :root[data-background-style="cut-letter"] .rail-bottom { margin-top: auto; }
 }
-:root[data-palette="aubergine"][data-background-style="artwork"] .list-heading { padding-bottom: 68px; }
-:root[data-palette="aubergine"] .list-heading-collage {
+:root[data-background-style="cut-letter"] .list-heading { padding-bottom: 68px; }
+:root[data-background-style="cut-letter"] .list-heading-collage {
   width: clamp(156px, 42%, 272px);
   right: -8px;
   top: auto;
@@ -157,12 +158,41 @@ main > :not(.ambient-artwork) { position: relative; z-index: 1; }
   opacity: 0.82;
   mask-image: none;
 }
+/* Keep the two impressions in the exposed margin as a long list scrolls. */
+:root[data-background-style="cut-letter"] .ambient-artwork {
+  overflow: clip;
+  mask-image: linear-gradient(90deg, transparent 22%, #000 82%);
+}
+:root[data-background-style="cut-letter"] .ambient-artwork-sheet {
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  overflow: clip;
+}
+:root[data-background-style="cut-letter"] .ambient-collage {
+  width: clamp(510px, 56vw, 880px);
+  top: 33%;
+  right: clamp(-240px, -15vw, -88px);
+  transform: rotate(-31deg);
+  opacity: 0.30;
+}
+:root[data-background-style="cut-letter"] .cut-letter-lower {
+  display: block;
+  width: clamp(420px, 46vw, 720px);
+  top: auto;
+  bottom: 8%;
+  right: clamp(-230px, -14vw, -110px);
+  transform: rotate(147deg);
+  opacity: 0.18;
+}
 @media (max-width: 600px) {
-  :root[data-palette="aubergine"][data-background-style="artwork"] .list-heading { padding-bottom: 46px; }
-  :root[data-palette="aubergine"] .list-heading-collage { width: min(45%, 184px); }
+  :root[data-background-style="cut-letter"] .list-heading { padding-bottom: 46px; }
+  :root[data-background-style="cut-letter"] .list-heading-collage { width: min(45%, 184px); }
+  :root[data-background-style="cut-letter"] .ambient-collage { top: 27%; right: -154px; }
+  :root[data-background-style="cut-letter"] .cut-letter-lower { top: auto; bottom: 13%; right: -142px; }
 }
 @media (prefers-color-scheme: dark) {
-  :root:is(:not([data-palette]), [data-palette="aubergine"]) {
+  :root {
     --print-plum: #874a70;
     --print-rose: #c38699;
     --print-overlap: #6a3756;

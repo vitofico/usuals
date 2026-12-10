@@ -44,9 +44,7 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.luminance
 import io.theficos.usuals.ui.theme.ListHeaderArtwork
-import io.theficos.usuals.ui.theme.AppPalette
 import io.theficos.usuals.ui.theme.BackgroundStyle
-import io.theficos.usuals.ui.theme.LocalAppPalette
 import io.theficos.usuals.ui.theme.LocalBackgroundStyle
 import io.theficos.usuals.ui.theme.categoryAccent
 import io.theficos.usuals.ui.theme.ambientLabelBacking
@@ -651,13 +649,12 @@ private fun ShoppingModeBar(onStop: () -> Unit) {
 @Composable
 private fun ListHeaderBar(header: ListHeader, directory: ListDirectory, busy: Boolean, actions: ListActions, compact: Boolean, typing: Boolean, showReview: Boolean, onOpenDensity: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val aubergineArtwork = LocalAppPalette.current == AppPalette.AUBERGINE &&
-        LocalBackgroundStyle.current == BackgroundStyle.ARTWORK
+    val cutLetterArtwork = LocalBackgroundStyle.current == BackgroundStyle.CUT_LETTER
     Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
         .clip(RoundedCornerShape(20.dp))) {
         ListHeaderArtwork(Modifier.matchParentSize(), compact)
         Row(verticalAlignment = Alignment.Top, modifier = Modifier.fillMaxWidth()
-            .heightIn(min = when { typing -> 56.dp; compact -> 72.dp; aubergineArtwork -> 108.dp; else -> 80.dp })
+            .heightIn(min = when { typing -> 56.dp; compact -> 72.dp; cutLetterArtwork -> 108.dp; else -> 80.dp })
             .padding(horizontal = 12.dp, vertical = if (compact) 2.dp else 6.dp)) {
             Column(Modifier.weight(1f)) {
                 NamedListPicker(header.name, directory, busy, actions, compact)

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
-import { palettes, paletteId, readPalette, writePalette, backgroundStyleId, readBackgroundStyle, writeBackgroundStyle, readCompactMode, writeCompactMode } from "../src/appearance.mjs";
+import { palettes, paletteId, readPalette, writePalette, backgroundStyles, backgroundStyleId, readBackgroundStyle, writeBackgroundStyle, readCompactMode, writeCompactMode } from "../src/appearance.mjs";
 
 test("preferences round trip independently and tolerate unavailable storage", () => {
   const values = new Map();
@@ -11,7 +11,7 @@ test("preferences round trip independently and tolerate unavailable storage", ()
   for (const [read, write, initial, choices] of [
     [readPalette, writePalette, "aubergine", palettes],
     [readCompactMode, writeCompactMode, false, [true, false]],
-    [readBackgroundStyle, writeBackgroundStyle, "artwork", ["plain", "artwork"]],
+    [readBackgroundStyle, writeBackgroundStyle, "artwork", ["plain", "artwork", "cut-letter"]],
   ]) {
     assert.equal(read(storage), initial);
     for (const choice of choices) {
@@ -61,7 +61,7 @@ test("the blocking script applies the same saved appearance as the main module",
   const storages = [
     { getItem() { throw Error("unavailable"); } },
     ...[null, ...palettes, "plum", "future"].flatMap((palette) =>
-      [null, "plain", "artwork", "future"].map((background) => ({
+      [null, ...backgroundStyles, "future"].map((background) => ({
         getItem: (key) => key === "usuals-palette" ? palette : background,
       }))),
   ];
@@ -77,6 +77,9 @@ const artworkCss = await readFile(new URL("../assets/collage.css", import.meta.u
 const ambientOpacity = Math.max(...[...artworkCss.matchAll(/^\s*\.(?:ambient|list-heading)-collage\s*\{([^}]+)\}/gm)]
   .flatMap((m) => [...m[1].matchAll(/opacity:\s*([\d.]+)/g)].map((v) => Number(v[1]))));
 assert.ok(ambientOpacity > 0 && ambientOpacity <= 1);
+const printOpacity = Number(artworkCss.match(/\[data-background-style="cut-letter"\] \.ambient-collage \{[^}]*opacity:\s*([\d.]+)/)[1]);
+const printPigments = [...artworkCss.matchAll(/--print-(?:plum|rose|overlap):\s*(#[a-f0-9]{6})/g)].map((match) => match[1]);
+assert.equal(printPigments.length, 6);
 const darkStart = css.indexOf("@media (prefers-color-scheme: dark)");
 assert.ok(darkStart > 0);
 const blocks = (text) => [...text.matchAll(/:root(?:\[data-palette="(\w+)"\])?\s*\{([^}]+)\}/g)]
@@ -103,22 +106,23 @@ for (const palette of [...palettes, "plum"]) for (const night of [false, true]) 
     }
     assert.ok(contrast(values["--outline"], values["--paper"]) >= 3);
     assert.ok(contrast(values["--primary"], values["--paper"]) >= 3, "checked control fill");
-    // Aubergine confines its print to the spare space below the header controls.
-    if (palette === "aubergine") return;
     const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
     const blend = (a, b, amount) => a.map((v, i) => Math.round(v * (1 - amount) + b[i] * amount));
     const hex = (channels) => "#" + channels.map((v) => v.toString(16).padStart(2, "0")).join("");
-    const layers = [
+    const paperLayers = [
       blend(rgb(values["--champagne"]), rgb(values["--gold"]), night ? 0.45 : 0.16),
       blend(rgb(values["--collage-tertiary"]), rgb(values["--collage-on-tertiary"]), 0.35),
       rgb(values["--paper"]), rgb(values["--primary"]),
     ];
     // Muted captions keep opaque ground backings; the title and header icons sit directly on the artwork.
-    for (const layer of layers) {
-      const paintedGround = hex(blend(rgb(values["--ground"]), layer, ambientOpacity));
-      assert.ok(contrast(values["--ink"], paintedGround) >= 4.5, "main text over the strongest ambient layer");
-      for (const icon of ["--primary", "--muted"]) {
-        assert.ok(contrast(values[icon], paintedGround) >= 3, "unbacked header icons over ambient artwork");
+    const printLayers = (night ? printPigments.slice(3) : printPigments.slice(0, 3)).map(rgb);
+    for (const [layers, opacity] of [[paperLayers, ambientOpacity], [printLayers, printOpacity]]) {
+      for (const layer of layers) {
+        const paintedGround = hex(blend(rgb(values["--ground"]), layer, opacity));
+        assert.ok(contrast(values["--ink"], paintedGround) >= 4.5, "main text over the strongest ambient layer");
+        for (const icon of ["--primary", "--muted"]) {
+          assert.ok(contrast(values[icon], paintedGround) >= 3, "unbacked header icons over ambient artwork");
+        }
       }
     }
   });

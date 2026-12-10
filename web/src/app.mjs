@@ -120,7 +120,9 @@ const button = (label, action, kind = "secondary", attributes = {}) =>
   el("button", { type: "button", class: kind, onclick: action, ...attributes }, label);
 const replace = (node, ...children) => node.replaceChildren(...children.flat().filter((child) => child != null));
 const paragraph = (key, kind = "lede", values = {}) => el("p", { class: kind }, t(key, values));
-const brandCollage = (kind = "") => el("div", { class: `brand-collage ${kind}`, "aria-hidden": "true" },
+const brandCollage = (kind = "", artwork = null) => el("div", {
+  class: `brand-collage ${kind}`, "data-artwork": artwork, "aria-hidden": "true",
+},
   ...["secondary", "tertiary", "paper", "primary"].map((role) => el("span", { class: `collage-${role}` })));
 const loadingAppearance = () => el("div", { class: "loading-appearance", role: "status" },
   brandCollage("loading-collage"), paragraph("loading", "helper"));
@@ -355,8 +357,9 @@ function renderWhatsNew() {
     group ? el("h2", { class: "eyebrow" }, t(group)) : null, el("h3", {}, t(titleKey)), paragraph(body, "helper"), action);
   $("content").replaceChildren(el("div", { class: "whats-new-page" },
     back, el("h1", { id: "whats-new-heading", tabindex: "-1" }, t("whatsNewTitle")),
-    entry("whatsNewLatest", "whatsNewAubergineTitle", "whatsNewAubergineBody"),
-    entry("whatsNewEarlier", "whatsNewCompactTitle", "whatsNewCompactBody", findCompact),
+    entry("whatsNewLatest", "whatsNewArtworkTitle", "whatsNewArtworkBody"),
+    entry("whatsNewEarlier", "whatsNewAubergineTitle", "whatsNewAubergineBody"),
+    entry(null, "whatsNewCompactTitle", "whatsNewCompactBody", findCompact),
     entry(null, "whatsNewNotificationsTitle", "whatsNewNotificationsBody")));
   updateWhatsNewCompactAction();
 }
@@ -435,18 +438,21 @@ function appearanceDialog() {
     el("span", { class: "theme-swatches", "data-preview-palette": id, "aria-hidden": "true" },
       el("i"), el("i"), el("i")),
   ));
-  const backgrounds = backgroundStyles.map((id) => el("label", { class: "theme-choice" },
-    el("input", { type: "radio", name: "background-style", value: id, checked: id === backgroundStyle,
-      onchange: () => {
-        backgroundStyle = writeBackgroundStyle(id, localStore());
-        applyAppearance();
-      },
-    }),
-    el("span", { class: "theme-copy" }, el("strong", {}, t(`background_${id}`)),
-      el("span", {}, t(`background_${id}_description`))),
-    el("span", { class: "background-preview", "data-preview-background": id, "aria-hidden": "true" },
-      id === "artwork" ? brandCollage() : null, el("i"), el("i"), el("i")),
-  ));
+  const backgrounds = backgroundStyles.map((id) => {
+    const key = `background_${id.replace("-", "_")}`;
+    return el("label", { class: "theme-choice" },
+      el("input", { type: "radio", name: "background-style", value: id, checked: id === backgroundStyle,
+        onchange: () => {
+          backgroundStyle = writeBackgroundStyle(id, localStore());
+          applyAppearance();
+        },
+      }),
+      el("span", { class: "theme-copy" }, el("strong", {}, t(key)),
+        el("span", {}, t(`${key}_description`))),
+      el("span", { class: "background-preview", "data-preview-background": id, "aria-hidden": "true" },
+        id === "plain" ? null : brandCollage("", id), el("i"), el("i"), el("i")),
+    );
+  });
   openDialog(el("div", {},
     el("h2", {}, t("appearance")),
     el("fieldset", { class: "theme-options" },

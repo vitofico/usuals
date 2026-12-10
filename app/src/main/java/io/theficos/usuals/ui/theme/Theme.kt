@@ -8,7 +8,6 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
@@ -53,8 +52,6 @@ private val UsualsShapes = Shapes(
     extraLarge = RoundedCornerShape(28.dp),
 )
 
-internal val LocalAppPalette = staticCompositionLocalOf { AppPalette.AUBERGINE }
-
 @Composable
 fun UsualsTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
@@ -62,7 +59,7 @@ fun UsualsTheme(
     backgroundStyle: BackgroundStyle = BackgroundStyle.ARTWORK,
     content: @Composable () -> Unit,
 ) {
-    CompositionLocalProvider(LocalBackgroundStyle provides backgroundStyle, LocalAppPalette provides palette) {
+    CompositionLocalProvider(LocalBackgroundStyle provides backgroundStyle) {
         MaterialTheme(colorScheme = paletteScheme(palette, darkTheme),
             typography = UsualsTypography, shapes = UsualsShapes, content = content)
     }

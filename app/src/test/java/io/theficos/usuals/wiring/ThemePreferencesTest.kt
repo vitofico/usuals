@@ -47,7 +47,7 @@ class ThemePreferencesTest {
 
     @Test fun `light widget surfaces match their application palettes`() = widgetSurfaces(false)
 
-    @Test fun `background defaults to artwork and preserves a deliberate plain choice independently`() {
+    @Test fun `paper collage defaults and each background persists independently of the palette`() {
         context.getSharedPreferences("appearance", Context.MODE_PRIVATE).edit().clear().commit()
         val themes = ThemePreferences(context)
         assertThat(themes.backgroundStyle.value).isEqualTo(BackgroundStyle.ARTWORK)
@@ -57,9 +57,11 @@ class ThemePreferencesTest {
         val reopened = ThemePreferences(context)
         assertThat(reopened.backgroundStyle.value).isEqualTo(BackgroundStyle.PLAIN)
         assertThat(reopened.palette.value).isEqualTo(AppPalette.TIDE)
-        reopened.selectBackground(BackgroundStyle.ARTWORK)
-        assertThat(ThemePreferences(context).backgroundStyle.value).isEqualTo(BackgroundStyle.ARTWORK)
-        assertThat(ThemePreferences(context).palette.value).isEqualTo(AppPalette.TIDE)
+        for (style in listOf(BackgroundStyle.CUT_LETTER, BackgroundStyle.ARTWORK)) {
+            reopened.selectBackground(style)
+            assertThat(ThemePreferences(context).backgroundStyle.value).isEqualTo(style)
+            assertThat(ThemePreferences(context).palette.value).isEqualTo(AppPalette.TIDE)
+        }
     }
 
     @Test fun `unknown background preferences fall back to artwork`() {

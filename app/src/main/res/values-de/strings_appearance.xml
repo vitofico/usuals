@@ -13,6 +13,8 @@
     <string name="appearance_background_hint">Wähle den Hintergrund unabhängig von der Farbpalette.</string>
     <string name="appearance_plain">Schlicht</string>
     <string name="appearance_plain_description">Ruhige Flächen ohne Hintergrundgrafik.</string>
-    <string name="appearance_artwork">Grafik</string>
+    <string name="appearance_artwork">Papiercollage</string>
     <string name="appearance_artwork_description">Papierschichten an den Rändern deiner Listen.</string>
+    <string name="appearance_cut_letter">Lettern-Druck</string>
+    <string name="appearance_cut_letter_description">Überlagerte Formen in Pflaume und Rosé.</string>
 </resources>

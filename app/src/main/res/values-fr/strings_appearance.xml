@@ -13,6 +13,8 @@
     <string name="appearance_background_hint">Choisissez le fond indépendamment de la palette.</string>
     <string name="appearance_plain">Uni</string>
     <string name="appearance_plain_description">Des surfaces sobres sans illustration de fond.</string>
-    <string name="appearance_artwork">Illustrations</string>
+    <string name="appearance_artwork">Collage de papier</string>
     <string name="appearance_artwork_description">Des couches de papier sur les bords de vos listes.</string>
+    <string name="appearance_cut_letter">Impression de lettres découpées</string>
+    <string name="appearance_cut_letter_description">Formes prune et rose superposées.</string>
 </resources>

@@ -41,7 +41,8 @@ import kotlin.math.roundToInt
 
 internal const val AmbientCollageOpacity = 0.22f
 internal const val AmbientPigmentStrength = 0.78f
-internal const val AubergineHeaderOpacity = 0.62f
+internal const val CutLetterHeaderOpacity = 0.62f
+internal const val CutLetterBackdropOpacity = 0.26f
 
 /** One small, repeating alpha tile; pigment only fades, preserving its contrast bounds. */
 private val PaperGrain: ImageBitmap by lazy {
@@ -77,16 +78,19 @@ private val ScreenprintGrain: ImageBitmap by lazy {
 /** Metadata keeps its tested contrast even where an ink layer passes behind it. */
 @Composable
 fun Modifier.ambientLabelBacking(): Modifier =
-    if (LocalBackgroundStyle.current == BackgroundStyle.ARTWORK) {
+    if (LocalBackgroundStyle.current != BackgroundStyle.PLAIN) {
         background(MaterialTheme.colorScheme.background, RoundedCornerShape(4.dp)).padding(horizontal = 3.dp)
     } else this
 
 @Composable
-fun BrandCollage(modifier: Modifier = Modifier, softened: Boolean = true) {
+fun BrandCollage(
+    modifier: Modifier = Modifier,
+    softened: Boolean = true,
+    style: BackgroundStyle = LocalBackgroundStyle.current,
+) {
     val scheme = MaterialTheme.colorScheme
-    val palette = LocalAppPalette.current
-    val screenprint = palette == AppPalette.AUBERGINE
-    val layers = collageLayers(scheme, palette)
+    val screenprint = style == BackgroundStyle.CUT_LETTER
+    val layers = collageLayers(scheme, style)
     Box(modifier.clipToBounds().graphicsLayer {
         compositingStrategy = CompositingStrategy.Offscreen
     }.drawWithCache {
@@ -107,9 +111,9 @@ fun BrandCollage(modifier: Modifier = Modifier, softened: Boolean = true) {
     }
 }
 
-internal fun collageLayers(scheme: ColorScheme, palette: AppPalette): List<Pair<Int, Color>> {
+internal fun collageLayers(scheme: ColorScheme, style: BackgroundStyle): List<Pair<Int, Color>> {
     val dark = scheme.background.luminance() < 0.5f
-    if (palette == AppPalette.AUBERGINE) return if (dark) listOf(
+    if (style == BackgroundStyle.CUT_LETTER) return if (dark) listOf(
         R.drawable.aubergine_print_plum to Color(0xFF874A70),
         R.drawable.aubergine_print_rose to Color(0xFFC38699),
         R.drawable.aubergine_print_overlap to Color(0xFF6A3756),
@@ -129,11 +133,12 @@ internal fun collageLayers(scheme: ColorScheme, palette: AppPalette): List<Pair<
 
 @Composable
 internal fun ListHeaderArtwork(modifier: Modifier, compact: Boolean) {
-    if (LocalBackgroundStyle.current != BackgroundStyle.ARTWORK) return
+    val style = LocalBackgroundStyle.current
+    if (style == BackgroundStyle.PLAIN) return
     Box(modifier) {
-        if (LocalAppPalette.current == AppPalette.AUBERGINE) {
+        if (style == BackgroundStyle.CUT_LETTER) {
             if (!compact) BrandCollage(Modifier.align(Alignment.BottomEnd).offset(x = 4.dp)
-                .requiredSize(width = 168.dp, height = 42.dp).graphicsLayer { alpha = AubergineHeaderOpacity })
+                .requiredSize(width = 168.dp, height = 42.dp).graphicsLayer { alpha = CutLetterHeaderOpacity })
         } else {
             BrandCollage(Modifier.align(Alignment.CenterEnd).offset(x = 34.dp, y = (-8).dp)
                 .size(width = if (compact) 210.dp else 260.dp, height = if (compact) 146.dp else 181.dp)
@@ -145,7 +150,8 @@ internal fun ListHeaderArtwork(modifier: Modifier, compact: Boolean) {
 /** A static edge crop, underneath the opaque shopping rows and controls. */
 @Composable
 fun BrandBackdrop(modifier: Modifier = Modifier, compact: Boolean = false) {
-    if (LocalBackgroundStyle.current != BackgroundStyle.ARTWORK || LocalAppPalette.current == AppPalette.AUBERGINE) return
+    val style = LocalBackgroundStyle.current
+    if (style == BackgroundStyle.PLAIN) return
     Box(modifier.fillMaxSize().clipToBounds().graphicsLayer {
         compositingStrategy = CompositingStrategy.Offscreen
     }.drawWithContent {
@@ -153,10 +159,23 @@ fun BrandBackdrop(modifier: Modifier = Modifier, compact: Boolean = false) {
         drawRect(Brush.horizontalGradient(0f to Color.Transparent, 0.35f to Color.Transparent,
             0.82f to Color.Black, 1f to Color.Black), blendMode = BlendMode.DstIn)
     }) {
-        BrandCollage(Modifier.align(Alignment.TopEnd).offset(x = 100.dp, y = if (compact) (-110).dp else 65.dp)
-            .requiredSize(width = 460.dp, height = 320.dp).graphicsLayer {
-                rotationZ = -104f; scaleX = if (compact) 1.4f else 2.1f; scaleY = if (compact) 1.4f else 2.1f
-                alpha = if (compact) 0.12f else AmbientCollageOpacity
-            }, softened = true)
+        if (style == BackgroundStyle.CUT_LETTER) {
+            BrandCollage(Modifier.align(Alignment.TopEnd).offset(x = 103.dp, y = if (compact) 168.dp else 257.dp)
+                .requiredSize(width = 520.dp, height = 130.dp).graphicsLayer {
+                    rotationZ = -31f
+                    alpha = if (compact) 0.12f else CutLetterBackdropOpacity
+                })
+            if (!compact) BrandCollage(Modifier.align(Alignment.BottomEnd).offset(x = 132.dp, y = (-111).dp)
+                .requiredSize(width = 480.dp, height = 120.dp).graphicsLayer {
+                    rotationZ = 147f
+                    alpha = 0.16f
+                })
+        } else {
+            BrandCollage(Modifier.align(Alignment.TopEnd).offset(x = 100.dp, y = if (compact) (-110).dp else 65.dp)
+                .requiredSize(width = 460.dp, height = 320.dp).graphicsLayer {
+                    rotationZ = -104f; scaleX = if (compact) 1.4f else 2.1f; scaleY = if (compact) 1.4f else 2.1f
+                    alpha = if (compact) 0.12f else AmbientCollageOpacity
+                }, softened = true)
+        }
     }
 }

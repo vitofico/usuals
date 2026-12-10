@@ -57,21 +57,22 @@ class ThemeContrastTest {
     }
 
     @Test fun `ambient collage preserves exposed text actions and category glyphs in every scheme`() {
-        for (palette in AppPalette.entries - AppPalette.AUBERGINE) for (dark in listOf(false, true)) {
+        for (palette in AppPalette.entries) for (dark in listOf(false, true)) for (style in ARTWORK_STYLES) {
             val scheme = paletteScheme(palette, dark)
-            val layers = collageLayers(scheme, palette).map { it.second }
+            val layers = collageLayers(scheme, style).map { it.second }
+            val opacity = if (style == BackgroundStyle.ARTWORK) AmbientCollageOpacity else CutLetterBackdropOpacity
             // Muted metadata uses an opaque ambientLabelBacking, checked against background above.
             for ((index, layer) in layers.withIndex()) {
                 val pigment = lerp(scheme.surface, layer, AmbientPigmentStrength)
-                val ground = pigment.copy(alpha = AmbientCollageOpacity).compositeOver(scheme.background)
+                val ground = pigment.copy(alpha = opacity).compositeOver(scheme.background)
                 for (text in listOf(scheme.onBackground, scheme.primary)) {
-                    assertWithMessage("%s/%s ambient layer %s text", palette, dark, index)
+                    assertWithMessage("%s/%s/%s ambient layer %s text", palette, dark, style, index)
                         .that(ratio(text, ground).toDouble()).isAtLeast(4.5)
                 }
                 for (category in Category.entries) {
                     val accent = categoryAccent(category, dark)
                     val chip = accent.copy(alpha = 0.08f).compositeOver(ground)
-                    assertWithMessage("%s/%s ambient layer %s category %s", palette, dark, index, category)
+                    assertWithMessage("%s/%s/%s ambient layer %s category %s", palette, dark, style, index, category)
                         .that(ratio(accent, chip).toDouble()).isAtLeast(3.0)
                 }
             }
@@ -79,20 +80,23 @@ class ThemeContrastTest {
     }
 
     @Test fun `unfilled list title stays readable where header and ambient collages overlap`() {
-        for (palette in AppPalette.entries) for (dark in listOf(false, true)) {
+        for (palette in AppPalette.entries) for (dark in listOf(false, true)) for (style in ARTWORK_STYLES) {
             val scheme = paletteScheme(palette, dark)
-            val pigments = collageLayers(scheme, palette).map { (_, color) -> lerp(scheme.surface, color, AmbientPigmentStrength) }
-            val hasAmbientBackdrop = palette != AppPalette.AUBERGINE
-            val grounds = listOf(scheme.background) + pigments.filter { hasAmbientBackdrop }.map {
+            val pigments = collageLayers(scheme, style).map { (_, color) -> lerp(scheme.surface, color, AmbientPigmentStrength) }
+            val paperCollage = style == BackgroundStyle.ARTWORK
+            val grounds = listOf(scheme.background) + (if (paperCollage) pigments else emptyList()).map {
                 it.copy(alpha = AmbientCollageOpacity).compositeOver(scheme.background)
             }
-            val opacity = if (hasAmbientBackdrop) AmbientCollageOpacity else AubergineHeaderOpacity
+            val opacity = if (paperCollage) AmbientCollageOpacity else CutLetterHeaderOpacity
             for (ground in grounds) for (pigment in pigments) {
                 val header = pigment.copy(alpha = opacity).compositeOver(ground)
-                assertWithMessage("%s/%s list title and chooser over both collages", palette, dark)
+                assertWithMessage("%s/%s/%s list title and chooser over the artwork", palette, dark, style)
                     .that(ratio(scheme.onSurface, header).toDouble()).isAtLeast(4.5)
             }
         }
     }
 
+    private companion object {
+        val ARTWORK_STYLES = listOf(BackgroundStyle.ARTWORK, BackgroundStyle.CUT_LETTER)
+    }
 }
