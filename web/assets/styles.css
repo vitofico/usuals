@@ -324,6 +324,7 @@ main[data-view="list"] .topbar { display: none; }
   font-size: 16px;
   padding: 12px 0;
 }
+.capture input::placeholder { color: var(--muted); opacity: 1; }
 .capture button {
   border: 0;
   border-radius: 10px;
