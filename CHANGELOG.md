@@ -1,5 +1,11 @@
 # Changelog
 
+## Independent background artwork
+
+- Choose Paper collage, Cut-letter print or Plain with any palette. The
+  original collage is the default, and the print continues into the list
+  margins as you scroll.
+
 ## Aubergine palette
 
 - Aubergine is the default palette for Android and the web, with warm paper,

@@ -5,8 +5,10 @@
     <string name="whats_new_latest">Latest</string>
     <string name="whats_new_earlier">Earlier</string>
     <string name="whats_new_badge">New</string>
+    <string name="whats_new_artwork_title">Two background artworks</string>
+    <string name="whats_new_artwork_body">Choose Paper collage, Cut-letter print, or Plain in Appearance. Each background works with every palette. Paper collage is the default.</string>
     <string name="whats_new_aubergine_title">A new Aubergine palette</string>
-    <string name="whats_new_aubergine_body">Aubergine pairs warm paper and charcoal with layered plum and rose forms. Find it alongside Grove and Tide in Appearance. Your saved palette carries over.</string>
+    <string name="whats_new_aubergine_body">Aubergine brings warm paper and charcoal with plum accents. Find it alongside Grove and Tide in Appearance.</string>
     <string name="whats_new_density_title">Adjust how many items fit</string>
     <string name="whats_new_density_body">Choose from four spacing levels in the list menu. Finish shop stays within reach after you check an item.</string>
     <string name="whats_new_density_action">Find List density</string>

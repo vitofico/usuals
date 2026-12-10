@@ -13,7 +13,7 @@ export function writePalette(id, storage) {
   return selected;
 }
 
-export const backgroundStyles = Object.freeze(["plain", "artwork"]);
+export const backgroundStyles = Object.freeze(["plain", "artwork", "cut-letter"]);
 const compactModeKey = "usuals-compact-mode";
 const backgroundKey = "usuals-background-style";
 export const backgroundStyleId = (id) => backgroundStyles.includes(id) ? id : "artwork";

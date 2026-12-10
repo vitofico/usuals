@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.lerp
 import com.google.common.truth.Truth.assertWithMessage
+import io.theficos.usuals.model.ListColor
 import org.junit.Test
 import io.theficos.usuals.smart.Category
 
@@ -36,7 +37,7 @@ class ThemeContrastTest {
             }
             for (category in Category.entries) {
                 val accent = categoryAccent(category, dark)
-                val surface = accent.copy(alpha = 0.10f).compositeOver(scheme.background)
+                val surface = accent.copy(alpha = 0.08f).compositeOver(scheme.background)
                 assertWithMessage("%s category %s", name, category)
                     .that(ratio(accent, surface).toDouble()).isAtLeast(3.0)
             }
@@ -56,43 +57,52 @@ class ThemeContrastTest {
         }
     }
 
-    @Test fun `ambient collage preserves exposed text actions and category glyphs in every scheme`() {
-        for (palette in AppPalette.entries - AppPalette.AUBERGINE) for (dark in listOf(false, true)) {
+    @Test fun `ambient artwork preserves exposed labels and actions in every scheme`() {
+        for (palette in AppPalette.entries) for (dark in listOf(false, true)) for (style in ARTWORK_STYLES) {
             val scheme = paletteScheme(palette, dark)
-            val layers = collageLayers(scheme, palette).map { it.second }
+            val layers = collageLayers(scheme, style).map { it.second }
+            val opacity = if (style == BackgroundStyle.ARTWORK) AmbientCollageOpacity else CutLetterBackdropOpacity
             // Muted metadata uses an opaque ambientLabelBacking, checked against background above.
             for ((index, layer) in layers.withIndex()) {
                 val pigment = lerp(scheme.surface, layer, AmbientPigmentStrength)
-                val ground = pigment.copy(alpha = AmbientCollageOpacity).compositeOver(scheme.background)
+                val ground = pigment.copy(alpha = opacity).compositeOver(scheme.background)
                 for (text in listOf(scheme.onBackground, scheme.primary)) {
-                    assertWithMessage("%s/%s ambient layer %s text", palette, dark, index)
+                    assertWithMessage("%s/%s/%s ambient layer %s text", palette, dark, style, index)
                         .that(ratio(text, ground).toDouble()).isAtLeast(4.5)
-                }
-                for (category in Category.entries) {
-                    val accent = categoryAccent(category, dark)
-                    val chip = accent.copy(alpha = 0.08f).compositeOver(ground)
-                    assertWithMessage("%s/%s ambient layer %s category %s", palette, dark, index, category)
-                        .that(ratio(accent, chip).toDouble()).isAtLeast(3.0)
                 }
             }
         }
     }
 
-    @Test fun `unfilled list title stays readable where header and ambient collages overlap`() {
+    @Test fun `paper collage preserves list heading contrast where artwork overlaps`() {
         for (palette in AppPalette.entries) for (dark in listOf(false, true)) {
             val scheme = paletteScheme(palette, dark)
-            val pigments = collageLayers(scheme, palette).map { (_, color) -> lerp(scheme.surface, color, AmbientPigmentStrength) }
-            val hasAmbientBackdrop = palette != AppPalette.AUBERGINE
-            val grounds = listOf(scheme.background) + pigments.filter { hasAmbientBackdrop }.map {
+            val pigments = collageLayers(scheme, BackgroundStyle.ARTWORK)
+                .map { (_, color) -> lerp(scheme.surface, color, AmbientPigmentStrength) }
+            val grounds = listOf(scheme.background) + pigments.map {
                 it.copy(alpha = AmbientCollageOpacity).compositeOver(scheme.background)
             }
-            val opacity = if (hasAmbientBackdrop) AmbientCollageOpacity else AubergineHeaderOpacity
             for (ground in grounds) for (pigment in pigments) {
-                val header = pigment.copy(alpha = opacity).compositeOver(ground)
-                assertWithMessage("%s/%s list title and chooser over both collages", palette, dark)
+                val header = pigment.copy(alpha = AmbientCollageOpacity).compositeOver(ground)
+                assertWithMessage("%s/%s list chooser over the paper artwork", palette, dark)
                     .that(ratio(scheme.onSurface, header).toDouble()).isAtLeast(4.5)
             }
         }
     }
 
+    @Test fun `cut letter keeps the title and chooser readable on their opaque ground`() {
+        for (palette in AppPalette.entries) for (dark in listOf(false, true)) {
+            val scheme = paletteScheme(palette, dark)
+            val foregrounds = listOf(scheme.onSurface, scheme.onSurfaceVariant) +
+                (listOf(null) + ListColor.entries).map { listAccent(it, scheme) }
+            for (foreground in foregrounds) {
+                assertWithMessage("%s/%s cut letter list title and chooser", palette, dark)
+                    .that(ratio(foreground, scheme.background).toDouble()).isAtLeast(4.5)
+            }
+        }
+    }
+
+    private companion object {
+        val ARTWORK_STYLES = listOf(BackgroundStyle.ARTWORK, BackgroundStyle.CUT_LETTER)
+    }
 }

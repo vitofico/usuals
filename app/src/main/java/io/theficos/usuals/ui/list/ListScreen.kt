@@ -42,11 +42,10 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import io.theficos.usuals.ui.theme.ListHeaderArtwork
-import io.theficos.usuals.ui.theme.AppPalette
 import io.theficos.usuals.ui.theme.BackgroundStyle
-import io.theficos.usuals.ui.theme.LocalAppPalette
 import io.theficos.usuals.ui.theme.LocalBackgroundStyle
 import io.theficos.usuals.ui.theme.categoryAccent
 import io.theficos.usuals.ui.theme.ambientLabelBacking
@@ -651,36 +650,40 @@ private fun ShoppingModeBar(onStop: () -> Unit) {
 @Composable
 private fun ListHeaderBar(header: ListHeader, directory: ListDirectory, busy: Boolean, actions: ListActions, compact: Boolean, typing: Boolean, showReview: Boolean, onOpenDensity: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val aubergineArtwork = LocalAppPalette.current == AppPalette.AUBERGINE &&
-        LocalBackgroundStyle.current == BackgroundStyle.ARTWORK
-    Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
+    val cutLetterArtwork = LocalBackgroundStyle.current == BackgroundStyle.CUT_LETTER
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
         .clip(RoundedCornerShape(20.dp))) {
-        ListHeaderArtwork(Modifier.matchParentSize(), compact)
-        Row(verticalAlignment = Alignment.Top, modifier = Modifier.fillMaxWidth()
-            .heightIn(min = when { typing -> 56.dp; compact -> 72.dp; aubergineArtwork -> 108.dp; else -> 80.dp })
-            .padding(horizontal = 12.dp, vertical = if (compact) 2.dp else 6.dp)) {
-            Column(Modifier.weight(1f)) {
-                NamedListPicker(header.name, directory, busy, actions, compact)
-                if (!typing) Text(pluralStringResource(R.plurals.list_item_count, header.itemCount, header.itemCount),
-                    modifier = Modifier.ambientLabelBacking().padding(end = 4.dp),
-                    style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-            }
-            if (!typing) {
-                if (showReview) IconButton(onClick = actions.onOpenReview, enabled = !busy,
-                    modifier = Modifier.background(colors.surface, CircleShape).testTag("review_entry"),
-                    colors = IconButtonDefaults.iconButtonColors(contentColor = colors.primary)) {
-                    Icon(Icons.Outlined.Replay, stringResource(R.string.review_title), Modifier.size(22.dp))
+        Box {
+            if (!cutLetterArtwork) ListHeaderArtwork(Modifier.matchParentSize(), compact)
+            val controlsBacking = if (cutLetterArtwork) Modifier.background(colors.background) else Modifier
+            Row(verticalAlignment = Alignment.Top, modifier = Modifier.fillMaxWidth()
+                .then(controlsBacking)
+                .heightIn(min = when { typing -> 56.dp; compact -> 72.dp; cutLetterArtwork -> 66.dp; else -> 80.dp })
+                .padding(horizontal = 12.dp, vertical = if (compact) 2.dp else 6.dp)) {
+                Column(Modifier.weight(1f)) {
+                    NamedListPicker(header.name, directory, busy, actions, compact)
+                    if (!typing) Text(pluralStringResource(R.plurals.list_item_count, header.itemCount, header.itemCount),
+                        modifier = Modifier.ambientLabelBacking().padding(end = 4.dp),
+                        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 }
-                IconButton(onClick = actions.onOpenHistory, enabled = !busy,
-                    modifier = Modifier.background(colors.surface, CircleShape),
-                    colors = IconButtonDefaults.iconButtonColors(contentColor = colors.primary)) {
-                    Icon(Icons.Outlined.History, stringResource(R.string.history_title), Modifier.size(22.dp))
-                }
-                Box(Modifier.background(colors.surface, CircleShape)) {
-                    ListMenu(header, directory, busy, actions, onOpenDensity)
+                if (!typing) {
+                    if (showReview) IconButton(onClick = actions.onOpenReview, enabled = !busy,
+                        modifier = Modifier.background(colors.surface, CircleShape).testTag("review_entry"),
+                        colors = IconButtonDefaults.iconButtonColors(contentColor = colors.primary)) {
+                        Icon(Icons.Outlined.Replay, stringResource(R.string.review_title), Modifier.size(22.dp))
+                    }
+                    IconButton(onClick = actions.onOpenHistory, enabled = !busy,
+                        modifier = Modifier.background(colors.surface, CircleShape),
+                        colors = IconButtonDefaults.iconButtonColors(contentColor = colors.primary)) {
+                        Icon(Icons.Outlined.History, stringResource(R.string.history_title), Modifier.size(22.dp))
+                    }
+                    Box(Modifier.background(colors.surface, CircleShape)) {
+                        ListMenu(header, directory, busy, actions, onOpenDensity)
+                    }
                 }
             }
         }
+        if (cutLetterArtwork && !compact) ListHeaderArtwork(Modifier.fillMaxWidth().height(42.dp), compact = false)
     }
 }
 
@@ -823,13 +826,14 @@ private fun EmptyInstruction() {
 
 @Composable
 private fun CategoryHeader(category: Category, count: Int, color: io.theficos.usuals.model.ListColor?, compactMode: Boolean) {
-    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val ground = MaterialTheme.colorScheme.background
+    val dark = ground.luminance() < 0.5f
     val accent = categoryAccent(category, dark)
     Row(Modifier.fillMaxWidth().padding(
         start = 24.dp, end = 28.dp, top = if (compactMode) 8.dp else 18.dp, bottom = if (compactMode) 4.dp else 10.dp,
     ),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Box(Modifier.size(28.dp).background(accent.copy(alpha = 0.08f), RoundedCornerShape(8.dp)),
+        Box(Modifier.size(28.dp).background(accent.copy(alpha = 0.08f).compositeOver(ground), RoundedCornerShape(8.dp)),
             contentAlignment = Alignment.Center) {
             Icon(when (category) {
                 Category.PRODUCE -> Icons.Outlined.Eco

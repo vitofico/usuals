@@ -6,6 +6,7 @@
   const palette = read("usuals-palette");
   document.documentElement.dataset.palette = palette == null ? "aubergine"
     : ["aubergine", "grove", "tide", "plum"].includes(palette) ? palette : "plum";
+  const background = read("usuals-background-style");
   document.documentElement.dataset.backgroundStyle =
-    read("usuals-background-style") === "plain" ? "plain" : "artwork";
+    ["plain", "cut-letter"].includes(background) ? background : "artwork";
 })();

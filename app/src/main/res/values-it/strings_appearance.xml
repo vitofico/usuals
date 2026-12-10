@@ -13,6 +13,8 @@
     <string name="appearance_background_hint">Scegli lo sfondo indipendentemente dalla palette.</string>
     <string name="appearance_plain">Semplice</string>
     <string name="appearance_plain_description">Superfici sobrie senza illustrazioni di sfondo.</string>
-    <string name="appearance_artwork">Illustrazioni</string>
+    <string name="appearance_artwork">Collage di carta</string>
     <string name="appearance_artwork_description">Strati di carta ai bordi delle tue liste.</string>
+    <string name="appearance_cut_letter">Stampa a lettere ritagliate</string>
+    <string name="appearance_cut_letter_description">Forme sovrapposte color prugna e rosa.</string>
 </resources>
