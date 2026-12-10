@@ -19,6 +19,7 @@ class ThemeContrastTest {
             val textPairs = listOf(
                 scheme.onBackground to scheme.background,
                 scheme.onSurface to scheme.surface,
+                scheme.onSurfaceVariant to scheme.surface,
                 scheme.onSurfaceVariant to scheme.surfaceVariant,
                 scheme.onSurfaceVariant to scheme.background,
                 scheme.primary to scheme.background,
@@ -44,6 +45,8 @@ class ThemeContrastTest {
             }
             assertWithMessage("%s control outlines", name)
                 .that(ratio(scheme.outline, scheme.surface).toDouble()).isAtLeast(3.0)
+            assertWithMessage("%s checked control fill", name)
+                .that(ratio(scheme.primary, scheme.surface).toDouble()).isAtLeast(3.0)
         }
     }
 
@@ -54,13 +57,9 @@ class ThemeContrastTest {
     }
 
     @Test fun `ambient collage preserves exposed text actions and category glyphs in every scheme`() {
-        for (palette in AppPalette.entries) for (dark in listOf(false, true)) {
+        for (palette in AppPalette.entries - AppPalette.AUBERGINE) for (dark in listOf(false, true)) {
             val scheme = paletteScheme(palette, dark)
-            val layers = listOf(
-                lerp(scheme.secondaryContainer, scheme.onSecondaryContainer, if (dark) 0.45f else 0.16f),
-                lerp(scheme.tertiaryContainer, scheme.onTertiaryContainer, 0.35f),
-                scheme.surface, scheme.primary,
-            )
+            val layers = collageLayers(scheme, palette).map { it.second }
             // Muted metadata uses an opaque ambientLabelBacking, checked against background above.
             for ((index, layer) in layers.withIndex()) {
                 val pigment = lerp(scheme.surface, layer, AmbientPigmentStrength)
@@ -82,16 +81,14 @@ class ThemeContrastTest {
     @Test fun `unfilled list title stays readable where header and ambient collages overlap`() {
         for (palette in AppPalette.entries) for (dark in listOf(false, true)) {
             val scheme = paletteScheme(palette, dark)
-            val pigments = listOf(
-                lerp(scheme.secondaryContainer, scheme.onSecondaryContainer, if (dark) 0.45f else 0.16f),
-                lerp(scheme.tertiaryContainer, scheme.onTertiaryContainer, 0.35f),
-                scheme.surface, scheme.primary,
-            ).map { lerp(scheme.surface, it, AmbientPigmentStrength) }
-            val grounds = listOf(scheme.background) + pigments.map {
+            val pigments = collageLayers(scheme, palette).map { (_, color) -> lerp(scheme.surface, color, AmbientPigmentStrength) }
+            val hasAmbientBackdrop = palette != AppPalette.AUBERGINE
+            val grounds = listOf(scheme.background) + pigments.filter { hasAmbientBackdrop }.map {
                 it.copy(alpha = AmbientCollageOpacity).compositeOver(scheme.background)
             }
+            val opacity = if (hasAmbientBackdrop) AmbientCollageOpacity else AubergineHeaderOpacity
             for (ground in grounds) for (pigment in pigments) {
-                val header = pigment.copy(alpha = AmbientCollageOpacity).compositeOver(ground)
+                val header = pigment.copy(alpha = opacity).compositeOver(ground)
                 assertWithMessage("%s/%s list title and chooser over both collages", palette, dark)
                     .that(ratio(scheme.onSurface, header).toDouble()).isAtLeast(4.5)
             }

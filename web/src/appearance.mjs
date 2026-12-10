@@ -1,9 +1,10 @@
-export const palettes = Object.freeze(["plum", "grove", "tide"]);
+const defaultPalette = "aubergine";
+export const palettes = Object.freeze([defaultPalette, "grove", "tide"]);
 const key = "usuals-palette";
-export const paletteId = (id) => palettes.includes(id) ? id : "plum";
+export const paletteId = (id) => id == null ? defaultPalette : (palettes.includes(id) ? id : "plum");
 
 export function readPalette(storage) {
-  try { return paletteId(storage.getItem(key)); } catch { return "plum"; }
+  try { return paletteId(storage.getItem(key)); } catch { return defaultPalette; }
 }
 
 export function writePalette(id, storage) {

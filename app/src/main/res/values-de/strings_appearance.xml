@@ -2,8 +2,9 @@
 <resources>
     <string name="appearance_title">Darstellung</string>
     <string name="appearance_hint">Wähle deine Farbpalette. Hell und Dunkel folgen deinem Gerät.</string>
-    <string name="appearance_plum">Pflaume</string>
-    <string name="appearance_plum_description">Aubergine, Champagner und warmes Papier.</string>
+    <string name="appearance_aubergine">Aubergine</string>
+    <string name="appearance_aubergine_description">Pflaume und Rosé auf warmem Papier.</string>
+    <string name="appearance_plum_current">Derzeit ist Pflaume ausgewählt.</string>
     <string name="appearance_grove">Hain</string>
     <string name="appearance_grove_description">Botanisches Grün und sanfte Hafertöne.</string>
     <string name="appearance_tide">Gezeiten</string>

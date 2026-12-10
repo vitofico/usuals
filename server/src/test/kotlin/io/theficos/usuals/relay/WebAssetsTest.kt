@@ -44,7 +44,7 @@ class WebAssetsTest {
         assertThat(script.headers["Content-Type"]).startsWith("text/javascript")
         assertThat(client.get("/assets/manrope.ttf").status.value).isEqualTo(200)
         assertThat(client.get("/assets/manrope-OFL.txt").bodyAsText()).contains("SIL OPEN FONT LICENSE")
-        for (path in listOf("/src/qr.mjs", "/src/vendor/qrcodegen.mjs", "/src/vendor/jsqr.mjs")) {
+        for (path in listOf("/src/appearance-bootstrap.mjs", "/src/qr.mjs", "/src/vendor/qrcodegen.mjs", "/src/vendor/jsqr.mjs")) {
             val asset = client.get(path)
             assertThat(asset.status.value).isEqualTo(200)
             assertThat(asset.headers["Content-Type"]).startsWith("text/javascript")

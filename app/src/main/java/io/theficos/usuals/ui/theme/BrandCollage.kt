@@ -8,8 +8,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
@@ -39,6 +41,7 @@ import kotlin.math.roundToInt
 
 internal const val AmbientCollageOpacity = 0.22f
 internal const val AmbientPigmentStrength = 0.78f
+internal const val AubergineHeaderOpacity = 0.62f
 
 /** One small, repeating alpha tile; pigment only fades, preserving its contrast bounds. */
 private val PaperGrain: ImageBitmap by lazy {
@@ -64,6 +67,13 @@ private val PaperGrain: ImageBitmap by lazy {
     Bitmap.createBitmap(pixels, edge, edge, Bitmap.Config.ARGB_8888).asImageBitmap()
 }
 
+private val ScreenprintGrain: ImageBitmap by lazy {
+    val edge = 192
+    val random = Random(41)
+    val pixels = IntArray(edge * edge) { ((195 + random.nextInt(61)) shl 24) or 0x00FFFFFF }
+    Bitmap.createBitmap(pixels, edge, edge, Bitmap.Config.ARGB_8888).asImageBitmap()
+}
+
 /** Metadata keeps its tested contrast even where an ink layer passes behind it. */
 @Composable
 fun Modifier.ambientLabelBacking(): Modifier =
@@ -74,17 +84,13 @@ fun Modifier.ambientLabelBacking(): Modifier =
 @Composable
 fun BrandCollage(modifier: Modifier = Modifier, softened: Boolean = true) {
     val scheme = MaterialTheme.colorScheme
-    val detail = if (scheme.background.luminance() < 0.5f) 0.45f else 0.16f
-    val layers = listOf(
-        R.drawable.brand_collage_secondary to lerp(scheme.secondaryContainer, scheme.onSecondaryContainer, detail),
-        R.drawable.brand_collage_tertiary to lerp(scheme.tertiaryContainer, scheme.onTertiaryContainer, 0.35f),
-        R.drawable.brand_collage_paper to scheme.surface,
-        R.drawable.brand_collage_primary to scheme.primary,
-    )
+    val palette = LocalAppPalette.current
+    val screenprint = palette == AppPalette.AUBERGINE
+    val layers = collageLayers(scheme, palette)
     Box(modifier.clipToBounds().graphicsLayer {
         compositingStrategy = CompositingStrategy.Offscreen
     }.drawWithCache {
-        val grain = ShaderBrush(ImageShader(PaperGrain, TileMode.Repeated, TileMode.Repeated))
+        val grain = ShaderBrush(ImageShader(if (screenprint) ScreenprintGrain else PaperGrain, TileMode.Repeated, TileMode.Repeated))
         onDrawWithContent {
             drawContent()
             drawRect(grain, blendMode = BlendMode.DstIn)
@@ -92,7 +98,7 @@ fun BrandCollage(modifier: Modifier = Modifier, softened: Boolean = true) {
     }) {
         for ((resource, color) in layers) {
             val pigment = if (softened) lerp(scheme.surface, color, AmbientPigmentStrength) else color
-            if (softened) Image(painterResource(resource), null, Modifier.matchParentSize().graphicsLayer {
+            if (softened && !screenprint) Image(painterResource(resource), null, Modifier.matchParentSize().graphicsLayer {
                 scaleX = 1.025f; scaleY = 1.025f; alpha = 0.12f
             }, colorFilter = ColorFilter.tint(pigment), contentScale = ContentScale.Fit)
             Image(painterResource(resource), null, Modifier.matchParentSize(),
@@ -101,10 +107,45 @@ fun BrandCollage(modifier: Modifier = Modifier, softened: Boolean = true) {
     }
 }
 
+internal fun collageLayers(scheme: ColorScheme, palette: AppPalette): List<Pair<Int, Color>> {
+    val dark = scheme.background.luminance() < 0.5f
+    if (palette == AppPalette.AUBERGINE) return if (dark) listOf(
+        R.drawable.aubergine_print_plum to Color(0xFF874A70),
+        R.drawable.aubergine_print_rose to Color(0xFFC38699),
+        R.drawable.aubergine_print_overlap to Color(0xFF6A3756),
+    ) else listOf(
+        R.drawable.aubergine_print_plum to Color(0xFF622743),
+        R.drawable.aubergine_print_rose to Color(0xFFCF879B),
+        R.drawable.aubergine_print_overlap to Color(0xFF8B4564),
+    )
+    val detail = if (dark) 0.45f else 0.16f
+    return listOf(
+        R.drawable.brand_collage_secondary to lerp(scheme.secondaryContainer, scheme.onSecondaryContainer, detail),
+        R.drawable.brand_collage_tertiary to lerp(scheme.tertiaryContainer, scheme.onTertiaryContainer, 0.35f),
+        R.drawable.brand_collage_paper to scheme.surface,
+        R.drawable.brand_collage_primary to scheme.primary,
+    )
+}
+
+@Composable
+internal fun ListHeaderArtwork(modifier: Modifier, compact: Boolean) {
+    if (LocalBackgroundStyle.current != BackgroundStyle.ARTWORK) return
+    Box(modifier) {
+        if (LocalAppPalette.current == AppPalette.AUBERGINE) {
+            if (!compact) BrandCollage(Modifier.align(Alignment.BottomEnd).offset(x = 4.dp)
+                .requiredSize(width = 168.dp, height = 42.dp).graphicsLayer { alpha = AubergineHeaderOpacity })
+        } else {
+            BrandCollage(Modifier.align(Alignment.CenterEnd).offset(x = 34.dp, y = (-8).dp)
+                .size(width = if (compact) 210.dp else 260.dp, height = if (compact) 146.dp else 181.dp)
+                .graphicsLayer { alpha = AmbientCollageOpacity })
+        }
+    }
+}
+
 /** A static edge crop, underneath the opaque shopping rows and controls. */
 @Composable
 fun BrandBackdrop(modifier: Modifier = Modifier, compact: Boolean = false) {
-    if (LocalBackgroundStyle.current != BackgroundStyle.ARTWORK) return
+    if (LocalBackgroundStyle.current != BackgroundStyle.ARTWORK || LocalAppPalette.current == AppPalette.AUBERGINE) return
     Box(modifier.fillMaxSize().clipToBounds().graphicsLayer {
         compositingStrategy = CompositingStrategy.Offscreen
     }.drawWithContent {

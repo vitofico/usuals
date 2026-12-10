@@ -31,7 +31,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.theficos.usuals.R
 
-internal const val LATEST_UPDATE = "list-density-and-finish"
+internal const val LATEST_UPDATE = "aubergine-palette"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -58,21 +58,24 @@ internal fun WhatsNewScreen(onBack: () -> Unit, onFindListDensity: () -> Unit) {
                 Modifier.widthIn(max = 640.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
-                UpdateEntry(R.string.whats_new_latest, R.string.whats_new_density_title, R.string.whats_new_density_body) {
+                UpdateEntry(R.string.whats_new_latest, R.string.whats_new_aubergine_title, R.string.whats_new_aubergine_body)
+                HorizontalDivider()
+                UpdateEntry(R.string.whats_new_earlier, R.string.whats_new_density_title, R.string.whats_new_density_body) {
                     TextButton(onClick = onFindListDensity) { Text(stringResource(R.string.whats_new_density_action)) }
                 }
-                HorizontalDivider()
-                UpdateEntry(R.string.whats_new_earlier, R.string.whats_new_notifications_title, R.string.whats_new_notifications_body)
+                UpdateEntry(null, R.string.whats_new_notifications_title, R.string.whats_new_notifications_body)
             }
         }
     }
 }
 
 @Composable
-private fun UpdateEntry(section: Int, title: Int, body: Int, action: @Composable () -> Unit = {}) {
+private fun UpdateEntry(section: Int?, title: Int, body: Int, action: @Composable () -> Unit = {}) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(stringResource(section), Modifier.semantics { heading() }, style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (section != null) {
+            Text(stringResource(section), Modifier.semantics { heading() }, style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         Text(stringResource(title), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
         Text(stringResource(body), style = MaterialTheme.typography.bodyMedium)
         action()
