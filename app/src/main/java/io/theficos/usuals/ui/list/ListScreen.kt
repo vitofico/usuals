@@ -58,6 +58,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import io.theficos.usuals.smart.Category
@@ -128,6 +129,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.theficos.usuals.ui.shopping.ListDensity
@@ -964,6 +966,9 @@ private fun ItemRow(
         row.name,
     )
     val line = MaterialTheme.colorScheme.outlineVariant
+    val typography = MaterialTheme.typography
+    val itemStyle = if (actions.shoppingMode) typography.titleLarge else typography.bodyLarge
+    val detailStyle = typography.labelMedium.withFontSize(density.detailFontSize)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -994,16 +999,18 @@ private fun ItemRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = row.name,
-                style = if (actions.shoppingMode) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge,
+                style = itemStyle.withFontSize(density.itemFontSize),
                 textDecoration = if (row.checked) TextDecoration.LineThrough else TextDecoration.None,
                 color = if (row.checked) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
             )
-            row.allergens?.let { AllergenLine(it, row.checked) }
-            row.store?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary) }
+            row.allergens?.let { AllergenLine(it, row.checked, detailStyle) }
+            row.store?.let {
+                Text(it, style = typography.labelSmall.withFontSize(density.detailFontSize), color = MaterialTheme.colorScheme.secondary)
+            }
             row.note?.let { note ->
                 Text(
                     text = note,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = typography.bodySmall.withFontSize(density.detailFontSize),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -1022,21 +1029,24 @@ private fun ItemRow(
                 tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.padding(top = 7.dp, end = 8.dp).size(18.dp))
         }
         if (row.quantity != null) {
-            QuantityText(row.quantity)
+            QuantityText(row.quantity, detailStyle)
         } else if (row.quantityHint != null && !row.checked && !actions.shoppingMode) {
             val hint = quantityText(row.quantityHint)
             val label = stringResource(R.string.quantity_hint_use, hint, row.name)
             TextButton(onClick = { actions.onHintRow?.invoke(row) ?: actions.onQuantityHint(row.id) },
                 modifier = Modifier.semantics { contentDescription = label }) {
-                Text(hint, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(hint, style = detailStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
 }
 
+private fun TextStyle.withFontSize(size: Int): TextStyle =
+    copy(fontSize = size.sp, lineHeight = lineHeight * (size / fontSize.value))
+
 /** "Contains milk" under the name, in amber with an icon, so it reads as a warning without relying on colour. */
 @Composable
-private fun AllergenLine(match: AllergenMatch, checked: Boolean) {
+private fun AllergenLine(match: AllergenMatch, checked: Boolean, style: TextStyle) {
     val contains = allergenList(match.contains)
     val traces = allergenList(match.mayContain)
     val text = when {
@@ -1048,16 +1058,16 @@ private fun AllergenLine(match: AllergenMatch, checked: Boolean) {
     val color = if (checked) MaterialTheme.colorScheme.onSurfaceVariant else cautionColor(MaterialTheme.colorScheme.background.luminance() < 0.5f)
     Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Outlined.WarningAmber, null, tint = color, modifier = Modifier.padding(end = 4.dp).size(14.dp))
-        Text(text, style = MaterialTheme.typography.labelMedium, color = color)
+        Text(text, style = style, color = color)
     }
 }
 
 @Composable
-private fun QuantityText(quantity: Quantity) {
+private fun QuantityText(quantity: Quantity, style: TextStyle) {
     val text = quantityText(quantity)
     Text(
         text = text,
-        style = MaterialTheme.typography.labelMedium,
+        style = style,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.background(MaterialTheme.colorScheme.background, RoundedCornerShape(6.dp))
             .padding(horizontal = 9.dp, vertical = 5.dp),

@@ -1,1 +1,1 @@
-Spaziatura predefinita più compatta e quattro livelli di densità.
+La densità della lista ora regola anche la dimensione del testo di nomi, quantità e note, con anteprima immediata.

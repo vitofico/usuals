@@ -13,6 +13,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.room.Room
 import androidx.test.platform.app.InstrumentationRegistry
@@ -46,7 +47,7 @@ class ShoppingFinishDeviceTest {
     @Test fun densitySheetPreviewsAndSavesChoice() {
         val context = compose.activity
         val selected = mutableStateOf<ListDensity?>(null)
-        val milk = ListRow(ItemId("milk"), "Milk")
+        val milk = ListRow(ItemId("milk"), "Milk", note = "Whole milk")
         compose.runOnUiThread {
             context.setContent {
                 UsualsTheme {
@@ -56,18 +57,38 @@ class ShoppingFinishDeviceTest {
             }
         }
         val row = compose.onNodeWithText("Milk")
+        val name = compose.onNodeWithText("Milk", useUnmergedTree = true)
+        val note = compose.onNodeWithText("Whole milk", useUnmergedTree = true)
         fun rowHeight() = row.getUnclippedBoundsInRoot().let { it.bottom - it.top }
+        fun fontSize(node: SemanticsNodeInteraction): Float {
+            val layouts = mutableListOf<TextLayoutResult>()
+            node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            return layouts.single().layoutInput.style.fontSize.value
+        }
+        fun assertFontSizes(nameSize: Float, noteSize: Float) {
+            assertEquals(nameSize, fontSize(name), 0f)
+            assertEquals(noteSize, fontSize(note), 0f)
+        }
+
         val initial = rowHeight()
+        assertFontSizes(16f, 12f)
         compose.onNodeWithContentDescription(context.getString(R.string.list_more)).performClick()
         compose.onNodeWithText(context.getString(R.string.list_density), substring = true).performScrollTo().performClick()
         val slider = compose.onNodeWithTag("list_density_slider")
         slider.assertIsDisplayed()
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo(1f, 0f..3f, 2)))
-            .performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
+        slider.performSemanticsAction(SemanticsActions.SetProgress) { it(2f) }
+        assertFontSizes(18f, 14f)
+        slider.performSemanticsAction(SemanticsActions.SetProgress) { it(3f) }
+        assertFontSizes(22f, 16f)
+        assertTrue(rowHeight() > initial)
+        slider.performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
+        assertFontSizes(14f, 11f)
         assertTrue(rowHeight() < initial)
         androidx.test.espresso.Espresso.pressBack()
         slider.assertDoesNotExist()
         assertEquals(ListDensity.DENSE, selected.value)
+        assertFontSizes(14f, 11f)
         row.assertIsDisplayed().assertHeightIsAtLeast(48.dp)
     }
 
