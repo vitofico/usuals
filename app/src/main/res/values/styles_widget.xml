@@ -1,4 +1,9 @@
 <resources>
+    <style name="ShoppingWidgetAubergine">
+        <item name="widgetAccentColor">@color/widget_aubergine_accent</item>
+        <item name="widgetSubtext">@color/widget_aubergine_secondary</item>
+        <item name="widgetText">@color/widget_aubergine_ink</item>
+    </style>
     <style name="ShoppingWidgetPlum">
         <item name="widgetAccentColor">@color/widget_accent</item>
         <item name="widgetSubtext">@color/widget_secondary</item>

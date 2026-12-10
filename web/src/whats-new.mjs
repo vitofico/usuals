@@ -1,5 +1,5 @@
 export const compactModeUpdate = "compact-list-mode";
-export const latestUpdate = compactModeUpdate;
+export const latestUpdate = "aubergine-palette";
 
 const seenKey = "usuals-whats-new-seen";
 const compactKey = "usuals-compact-mode-discovered";

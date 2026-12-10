@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <color name="widget_aubergine_surface">#FFFBF5</color>
+    <color name="widget_aubergine_outline">#DED4D8</color>
+    <color name="widget_aubergine_ink">#292621</color>
+    <color name="widget_aubergine_secondary">#655B62</color>
+    <color name="widget_aubergine_accent">@color/usuals_accent</color>
     <color name="widget_grove_surface">#FCFDF8</color>
     <color name="widget_grove_outline">#D8E0D1</color>
     <color name="widget_grove_ink">#243428</color>

@@ -5,6 +5,8 @@
     <string name="whats_new_latest">Ultime novità</string>
     <string name="whats_new_earlier">In precedenza</string>
     <string name="whats_new_badge">Nuovo</string>
+    <string name="whats_new_aubergine_title">La nuova palette Melanzana</string>
+    <string name="whats_new_aubergine_body">Melanzana abbina carta calda e antracite a un collage rosa e oro. La trovi accanto a Bosco e Marea in Aspetto. La palette salvata viene mantenuta.</string>
     <string name="whats_new_density_title">Scegli quanti articoli visualizzare</string>
     <string name="whats_new_density_body">Scegli tra quattro livelli di spaziatura nel menu della lista. Termina spesa resta a portata di mano dopo la prima spunta.</string>
     <string name="whats_new_density_action">Trova Densità elenco</string>

@@ -5,6 +5,8 @@
     <string name="whats_new_latest">Lo último</string>
     <string name="whats_new_earlier">Antes</string>
     <string name="whats_new_badge">Nuevo</string>
+    <string name="whats_new_aubergine_title">La nueva paleta Berenjena</string>
+    <string name="whats_new_aubergine_body">Berenjena combina papel cálido y carbón con un collage rosa y dorado. La encontrarás junto a Bosque y Marea en Apariencia. Tu paleta guardada se conserva.</string>
     <string name="whats_new_density_title">Ajusta cuántos artículos caben</string>
     <string name="whats_new_density_body">Elige entre cuatro niveles de espaciado en el menú de la lista. Finalizar compra queda a mano al marcar el primer artículo.</string>
     <string name="whats_new_density_action">Buscar Densidad de la lista</string>

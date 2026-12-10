@@ -24,7 +24,7 @@
 }
 .brand-collage > .collage-tertiary {
   --collage-mask: url("./collage-tertiary.svg");
-  background: color-mix(in srgb, var(--collage-leaf) 65%, var(--collage-on-leaf));
+  background: color-mix(in srgb, var(--collage-tertiary) 65%, var(--collage-on-tertiary));
 }
 .brand-collage > .collage-paper {
   --collage-mask: url("./collage-paper.svg");

@@ -40,6 +40,7 @@ class WidgetUpdater(private val context: Context, private val items: ItemReposit
             row.quantity?.let { formatQuantity(context, it) }.orEmpty()).trim() }.toMutableList()
         if (pending.size > 6) lines += context.resources.getQuantityString(R.plurals.widget_more, pending.size - 6, pending.size - 6)
         val layout = when (palette) {
+            AppPalette.AUBERGINE -> R.layout.shopping_widget_aubergine
             AppPalette.PLUM -> R.layout.shopping_widget
             AppPalette.GROVE -> R.layout.shopping_widget_grove
             AppPalette.TIDE -> R.layout.shopping_widget_tide

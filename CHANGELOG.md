@@ -1,5 +1,11 @@
 # Changelog
 
+## Aubergine palette
+
+- Aubergine is the default palette for Android and the web, with warm paper,
+  charcoal and pink and gold artwork. Choose Aubergine, Grove or Tide in
+  Appearance. Saved palettes, including Plum, keep their original colors.
+
 ## Android list text size
 
 - List density now adjusts the text size of item names, quantities and notes in

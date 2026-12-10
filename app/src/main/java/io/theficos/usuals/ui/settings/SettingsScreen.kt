@@ -86,7 +86,7 @@ fun SettingsScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     onOpenAccount: () -> Unit = {},
-    palette: AppPalette = AppPalette.PLUM,
+    palette: AppPalette = AppPalette.AUBERGINE,
     onPaletteChange: (AppPalette) -> Unit = {},
     onOpenTutorial: () -> Unit = {},
     onOpenAdvanced: () -> Unit = {},

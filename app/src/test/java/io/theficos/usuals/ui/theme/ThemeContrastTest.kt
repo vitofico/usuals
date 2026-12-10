@@ -19,6 +19,7 @@ class ThemeContrastTest {
             val textPairs = listOf(
                 scheme.onBackground to scheme.background,
                 scheme.onSurface to scheme.surface,
+                scheme.onSurfaceVariant to scheme.surface,
                 scheme.onSurfaceVariant to scheme.surfaceVariant,
                 scheme.onSurfaceVariant to scheme.background,
                 scheme.primary to scheme.background,
@@ -44,6 +45,8 @@ class ThemeContrastTest {
             }
             assertWithMessage("%s control outlines", name)
                 .that(ratio(scheme.outline, scheme.surface).toDouble()).isAtLeast(3.0)
+            assertWithMessage("%s checked control fill", name)
+                .that(ratio(scheme.primary, scheme.surface).toDouble()).isAtLeast(3.0)
         }
     }
 

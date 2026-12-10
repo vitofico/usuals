@@ -5,6 +5,8 @@
     <string name="whats_new_latest">Aktuell</string>
     <string name="whats_new_earlier">Früher</string>
     <string name="whats_new_badge">Neu</string>
+    <string name="whats_new_aubergine_title">Die neue Farbpalette Aubergine</string>
+    <string name="whats_new_aubergine_body">Aubergine verbindet warmes Papier und Anthrazit mit einer Collage in Rosé und Gold. Du findest die Palette neben Hain und Gezeiten unter Darstellung. Deine gespeicherte Palette bleibt erhalten.</string>
     <string name="whats_new_density_title">Anpassen, wie viele Artikel auf den Bildschirm passen</string>
     <string name="whats_new_density_body">Wähle im Listenmenü aus vier Abständen. Einkauf abschließen bleibt nach dem ersten abgehakten Artikel griffbereit.</string>
     <string name="whats_new_density_action">Listendichte finden</string>

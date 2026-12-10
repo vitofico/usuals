@@ -97,7 +97,7 @@ fun UsualsApp(
     sharedText: String? = null,
     openListRequest: Int = 0,
     onSharedTextConsumed: () -> Unit = {},
-    palette: AppPalette = AppPalette.PLUM,
+    palette: AppPalette = AppPalette.AUBERGINE,
     onPaletteChange: (AppPalette) -> Unit = {},
     rowFacts: io.theficos.usuals.ui.product.RowFactsStore? = null,
     showTutorial: Boolean = false,
