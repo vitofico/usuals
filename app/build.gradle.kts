@@ -28,7 +28,19 @@ android {
     }
     kotlinOptions { jvmTarget = "21" }
     buildFeatures { compose = true }
-    androidResources { generateLocaleConfig = true }
+    androidResources {
+        generateLocaleConfig = true
+        // Keep dependency translations only for UI languages shipped by Usuals.
+        // Match StringParityTest, including regional and BCP 47 resource folders.
+        val localeFolder = Regex("""values-([a-z]{2,3}(?:-r[A-Z]{2})?|b\+[^/]+)""")
+        localeFilters += "en"
+        localeFilters += file("src/main/res").listFiles().orEmpty()
+            .filter { it.isDirectory }
+            .mapNotNull { localeFolder.matchEntire(it.name)?.groupValues?.get(1) }
+            .sorted()
+    }
+    // Compress all ABIs in the universal APK. Android extracts the device's ABI at install.
+    packaging.jniLibs.useLegacyPackaging = true
     testOptions {
         unitTests.isIncludeAndroidResources = true
         unitTests.all { it.jvmArgs("--add-opens=java.base/java.io=ALL-UNNAMED") }
@@ -47,6 +59,7 @@ android {
         }
         release {
             isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
             // AGP 8.3+ embeds git origin/branch/SHA by default, which breaks
             // F-Droid reproducible builds. The tag already pins the commit.
@@ -94,7 +107,11 @@ dependencies {
     implementation(libs.androidx.camera.core)
     implementation(libs.androidx.camera.camera2)
     implementation(libs.androidx.camera.lifecycle)
-    implementation(libs.androidx.camera.view)
+    implementation(libs.androidx.camera.view) {
+        // Camera View 1.4.2 declares AppCompat at runtime but uses no AppCompat
+        // classes or resources. Its XML layouts otherwise keep unused views in DEX.
+        exclude(group = "androidx.appcompat", module = "appcompat")
+    }
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)

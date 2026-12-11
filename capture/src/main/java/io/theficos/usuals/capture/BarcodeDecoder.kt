@@ -4,9 +4,9 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
 import com.google.zxing.LuminanceSource
-import com.google.zxing.MultiFormatReader
 import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.common.HybridBinarizer
+import com.google.zxing.oned.MultiFormatUPCEANReader
 import io.theficos.usuals.model.Gtin
 import java.nio.ByteBuffer
 
@@ -24,13 +24,14 @@ import java.nio.ByteBuffer
  * without holding a carton of milk up to a phone. [ScanAnalyzer] is the piece
  * that touches CameraX, and it is thin because this is not.
  *
- * A decoder instance is not safe to share across threads: `MultiFormatReader`
+ * A decoder instance is not safe to share across threads: the ZXing reader
  * carries per-decode state. One analysis pipeline, one decoder, which is how
  * [ScanAnalyzer] uses it.
  */
 class BarcodeDecoder {
 
-    private val reader = MultiFormatReader()
+    // Refer only to UPC/EAN readers so R8 can remove unrelated barcode formats.
+    private val reader = MultiFormatUPCEANReader(HINTS)
 
     /**
      * Decode a tightly-packed luminance plane.
@@ -110,10 +111,6 @@ class BarcodeDecoder {
          * what [Gtin] accepts. Restricting the set is not only about speed: an
          * unrestricted reader will happily return a Code 128 shipping label or
          * a QR code from the packaging, and neither is a product identity.
-         *
-         * Hints are passed to `decode(bitmap, hints)` on every call rather than
-         * stashed once with `setHints`, because the single-argument `decode`
-         * calls `setHints(null)` internally and would silently discard them.
          */
         private val HINTS: Map<DecodeHintType, Any> = mapOf(
             DecodeHintType.POSSIBLE_FORMATS to listOf(
