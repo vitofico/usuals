@@ -183,21 +183,18 @@ class ListScreenTest {
         }
 
         compose.onNodeWithTag(CaptureBandTag).assertIsDisplayed().assertContentDescriptionEquals("Hold to speak").assertHasClickAction()
-        compose.onNodeWithTag(CaptureBandTag).assertIsDisplayed()
-            .assertContentDescriptionEquals("Hold to speak").performTouchInput {
-                down(center)
-                advanceEventTime(200)
-            }
+        compose.onNodeWithTag(CaptureBandTag).performTouchInput {
+            down(center)
+            advanceEventTime(200)
+        }
         compose.runOnIdle {
             assertThat(started).isEqualTo(1)
             assertThat(ended).isEqualTo(0)
         }
         compose.onNodeWithTag(CaptureBandTag).assertIsDisplayed().assertContentDescriptionEquals("Listening").assertHasClickAction()
-        compose.onNodeWithTag(CaptureBandTag).assertContentDescriptionEquals("Listening")
         compose.onNodeWithTag(CaptureBandTag).performTouchInput { up() }
         compose.runOnIdle { assertThat(ended).isEqualTo(1) }
         compose.onNodeWithTag(CaptureBandTag).assertIsDisplayed().assertContentDescriptionEquals("Hold to speak").assertHasClickAction()
-        compose.onNodeWithTag(CaptureBandTag).assertContentDescriptionEquals("Hold to speak")
     }
 
     @Test

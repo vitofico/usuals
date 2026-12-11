@@ -28,8 +28,8 @@ import android.net.Uri
 import android.graphics.BitmapFactory
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.unit.dp
 import io.theficos.usuals.R
 import io.theficos.usuals.recipe.IngredientReason
@@ -146,7 +146,7 @@ fun RecipeImportSheet(state: RecipeUiState, onUrl: (String) -> Unit, onRead: () 
                     }
                     is RecipeLoad.Choices -> result.documents.forEachIndexed { index, document ->
                         OutlinedButton(onClick = { onChoose(index) }, enabled = !state.busy) {
-                            Text(stringResource(R.string.recipe_choice, document.title ?: stringResource(R.string.recipe_title), document.sourceIngredientCount))
+                            Text(pluralStringResource(R.plurals.recipe_choice, document.sourceIngredientCount, document.title ?: stringResource(R.string.recipe_title), document.sourceIngredientCount))
                         }
                     }
                     is RecipeLoad.Review -> Unit
@@ -158,7 +158,7 @@ fun RecipeImportSheet(state: RecipeUiState, onUrl: (String) -> Unit, onRead: () 
                     result.servings?.let { Text(stringResource(R.string.recipe_servings, it)) }
                     if (RecipeScaling.servings(result.servings) != null) TextButton(onClick = { scaling = true }, enabled = !state.busy) { Text(stringResource(R.string.recipe_scale)) }
                     if (result.sourceIngredientCount > 150 && result.url.isNotBlank()) {
-                        Text(stringResource(R.string.recipe_truncated, result.rows.size, result.sourceIngredientCount))
+                        Text(pluralStringResource(R.plurals.recipe_truncated, result.rows.size, result.rows.size, result.sourceIngredientCount))
                         val uri = androidx.compose.ui.platform.LocalUriHandler.current
                         TextButton(onClick = { uri.openUri(result.url) }) { Text(stringResource(R.string.recipe_continue_source)) }
                     }

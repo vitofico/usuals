@@ -2,6 +2,7 @@
 package io.theficos.usuals.ui.shopping
 
 import android.Manifest
+import android.app.NotificationManager
 import android.app.TimePickerDialog
 import android.content.Intent
 import android.os.Build
@@ -25,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.theficos.usuals.R
+import io.theficos.usuals.di.REMINDER_CHANNEL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -44,12 +46,12 @@ fun ReminderSheet(controller: ReminderController, onDismiss: () -> Unit) {
     var denied by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     val owner = LocalLifecycleOwner.current
+    fun channelBlocked() = context.getSystemService(NotificationManager::class.java)
+        .getNotificationChannel(REMINDER_CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE
     fun notificationAccess(): Boolean {
-        val manager = context.getSystemService(android.app.NotificationManager::class.java)
-        val channel = if (Build.VERSION.SDK_INT >= 26) manager.getNotificationChannel(io.theficos.usuals.di.REMINDER_CHANNEL) else null
         return NotificationManagerCompat.from(context).areNotificationsEnabled() &&
             (Build.VERSION.SDK_INT < 33 || androidx.core.content.ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED) &&
-            (channel == null || channel.importance != android.app.NotificationManager.IMPORTANCE_NONE)
+            !channelBlocked()
     }
     var deliverable by remember { mutableStateOf(notificationAccess()) }
     DisposableEffect(owner, context) {
@@ -100,7 +102,12 @@ fun ReminderSheet(controller: ReminderController, onDismiss: () -> Unit) {
                 if (settings.enabled) TextButton(onClick = { save(false) }) { Text(stringResource(R.string.reminder_disable)) }
                 if (denied || settings.enabled && !deliverable) {
                     Text(stringResource(R.string.reminder_permission))
-                    TextButton(onClick = { context.startActivity(Intent(if (Build.VERSION.SDK_INT >= 26 && context.getSystemService(android.app.NotificationManager::class.java).getNotificationChannel(io.theficos.usuals.di.REMINDER_CHANNEL)?.importance == android.app.NotificationManager.IMPORTANCE_NONE) Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS else Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName).putExtra(Settings.EXTRA_CHANNEL_ID, io.theficos.usuals.di.REMINDER_CHANNEL)) }) {
+                    TextButton(onClick = {
+                        val action = if (channelBlocked()) Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS else Settings.ACTION_APP_NOTIFICATION_SETTINGS
+                        context.startActivity(Intent(action)
+                            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                            .putExtra(Settings.EXTRA_CHANNEL_ID, REMINDER_CHANNEL))
+                    }) {
                         Text(stringResource(R.string.reminder_notification_settings))
                     }
                 }

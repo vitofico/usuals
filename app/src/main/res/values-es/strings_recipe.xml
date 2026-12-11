@@ -49,13 +49,21 @@
     <string name="recipe_file_large">El contenido es demasiado grande. Markdown admite 30.000 caracteres y 500 entradas; las fotos no pueden superar los 10 MB.</string>
     <string name="recipe_image_invalid">No se pudo leer la imagen. Elige JPEG, PNG u otra foto compatible con tu dispositivo.</string>
     <string name="recipe_markdown_invalid">No es un archivo de texto UTF-8. Elige un archivo Markdown o de texto.</string>
-    <string name="recipe_choice">%1$s · %2$d ingredientes</string>
+    <plurals name="recipe_choice">
+        <item quantity="one">%1$s · %2$d ingrediente</item>
+        <item quantity="many">%1$s · %2$d ingredientes</item>
+        <item quantity="other">%1$s · %2$d ingredientes</item>
+    </plurals>
     <string name="recipe_edit_ingredient">Editar ingrediente</string>
     <string name="recipe_usually_keep">Suelo tenerlo</string>
     <string name="recipe_scale">Cambiar raciones</string>
     <string name="recipe_scale_hint">Solo cambian las cantidades explícitas. Se conservan las líneas originales y las medidas ambiguas.</string>
     <string name="recipe_target_servings">Raciones a preparar</string>
-    <string name="recipe_truncated">Se muestran %1$d ingredientes revisados de %2$d líneas originales. Continúa manualmente con los restantes.</string>
+    <plurals name="recipe_truncated">
+        <item quantity="one">Se muestra %1$d ingrediente revisado de %2$d líneas originales. Continúa manualmente con los restantes.</item>
+        <item quantity="many">Se muestran %1$d ingredientes revisados de %2$d líneas originales. Continúa manualmente con los restantes.</item>
+        <item quantity="other">Se muestran %1$d ingredientes revisados de %2$d líneas originales. Continúa manualmente con los restantes.</item>
+    </plurals>
     <string name="recipe_continue_source">Abrir receta completa</string>
     <string name="recipe_recipient_none">No hay ningún modelo configurado. Elegir una foto no envía nada. Configura un modelo para leerla.</string>
     <string name="recipe_recipient_direct">La lectura envía la foto preparada directamente a %1$s. Elegir una foto no envía nada.</string>

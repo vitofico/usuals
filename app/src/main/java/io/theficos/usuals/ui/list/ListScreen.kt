@@ -1190,14 +1190,14 @@ private fun CaptureBand(capture: CaptureState, speechRoute: SpeechRoute, actions
                         CaptureTypeButton(actions.onType, Modifier.weight(1f))
                         CaptureScanButton(actions.onOpenScan)
                     }
-                    CaptureVoiceButton(listening, hold, current.onCaptureStart, current.onCaptureEnd, current.onCaptureCancel, Modifier.fillMaxWidth())
+                    CaptureVoiceButton(listening, current.onCaptureStart, current.onCaptureEnd, current.onCaptureCancel, Modifier.fillMaxWidth(), hold)
                 }
             } else Row(Modifier.height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 // Hold-to-speak labels run longer than add labels in every language; one that still
                 // wraps must not leave its neighbour shorter.
                 CaptureTypeButton(actions.onType, Modifier.weight(1f).fillMaxHeight())
-                CaptureVoiceButton(listening, hold, current.onCaptureStart, current.onCaptureEnd, current.onCaptureCancel, Modifier.weight(1.3f).fillMaxHeight())
+                CaptureVoiceButton(listening, current.onCaptureStart, current.onCaptureEnd, current.onCaptureCancel, Modifier.weight(1.3f).fillMaxHeight(), hold)
                 CaptureScanButton(actions.onOpenScan)
             }
             }
@@ -1218,7 +1218,7 @@ private fun CaptureTypeButton(onType: () -> Unit, modifier: Modifier) {
 }
 
 @Composable
-private fun CaptureVoiceButton(listening: Boolean, hold: Modifier, start: () -> Unit, stop: () -> Unit, cancel: () -> Unit, modifier: Modifier) {
+private fun CaptureVoiceButton(listening: Boolean, start: () -> Unit, stop: () -> Unit, cancel: () -> Unit, modifier: Modifier, hold: Modifier) {
     val cancelLabel = stringResource(R.string.capture_cancel_voice)
     val action = stringResource(if (listening) R.string.capture_stop_voice else R.string.capture_start_voice)
     val label = stringResource(if (listening) R.string.capture_listening else R.string.capture_hint)

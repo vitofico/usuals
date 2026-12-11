@@ -42,9 +42,16 @@ class PhoneAccessibilityDeviceTest {
                 onType = { capture = CaptureState.Typing() },
                 onDraftChange = { capture = CaptureState.Typing(it) }))
         } }
-        compose.onNodeWithTag(CaptureBandTag).performSemanticsAction(SemanticsActions.OnClick)
+        fun activateWhenReady(labelId: Int) {
+            val control = hasTestTag(CaptureBandTag) and hasContentDescription(text(labelId)) and hasClickAction()
+            compose.waitUntil(10_000) {
+                compose.onAllNodes(control).fetchSemanticsNodes(atLeastOneRootRequired = false).size == 1
+            }
+            compose.onNode(control).performSemanticsAction(SemanticsActions.OnClick)
+        }
+        activateWhenReady(R.string.capture_hint)
         compose.runOnIdle { assertEquals(1, started) }
-        compose.onNodeWithTag(CaptureBandTag).performSemanticsAction(SemanticsActions.OnClick)
+        activateWhenReady(R.string.capture_listening)
         compose.runOnIdle { assertEquals(1, stopped) }
         compose.onNodeWithText(text(R.string.capture_type)).performClick()
         compose.onNodeWithContentDescription(text(R.string.capture_field_label)).assert(hasSetTextAction()).performTextInput("milk")
