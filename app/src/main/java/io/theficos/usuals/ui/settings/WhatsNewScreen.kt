@@ -31,7 +31,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.theficos.usuals.R
 
-internal const val LATEST_UPDATE = "independent-artwork"
+internal const val LATEST_UPDATE = "plum-palette"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -58,9 +58,10 @@ internal fun WhatsNewScreen(onBack: () -> Unit, onFindListDensity: () -> Unit) {
                 Modifier.widthIn(max = 640.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
-                UpdateEntry(R.string.whats_new_latest, R.string.whats_new_artwork_title, R.string.whats_new_artwork_body)
+                UpdateEntry(R.string.whats_new_latest, R.string.whats_new_plum_title, R.string.whats_new_plum_body)
                 HorizontalDivider()
-                UpdateEntry(R.string.whats_new_earlier, R.string.whats_new_aubergine_title, R.string.whats_new_aubergine_body)
+                UpdateEntry(R.string.whats_new_earlier, R.string.whats_new_artwork_title, R.string.whats_new_artwork_body)
+                UpdateEntry(null, R.string.whats_new_aubergine_title, R.string.whats_new_aubergine_body)
                 UpdateEntry(null, R.string.whats_new_density_title, R.string.whats_new_density_body) {
                     TextButton(onClick = onFindListDensity) { Text(stringResource(R.string.whats_new_density_action)) }
                 }

@@ -4,7 +4,8 @@
     <string name="appearance_hint">Elige tu paleta. Los modos claro y oscuro siguen al dispositivo.</string>
     <string name="appearance_aubergine">Berenjena</string>
     <string name="appearance_aubergine_description">Ciruela y rosa sobre papel cálido.</string>
-    <string name="appearance_plum_current">Estás usando Ciruela.</string>
+    <string name="appearance_plum">Ciruela</string>
+    <string name="appearance_plum_description">Ciruela oscura, champán y papel cálido.</string>
     <string name="appearance_grove">Bosque</string>
     <string name="appearance_grove_description">Verdes botánicos y suaves tonos avena.</string>
     <string name="appearance_tide">Marea</string>

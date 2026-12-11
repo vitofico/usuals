@@ -28,7 +28,7 @@
 </p>
 
 <p align="center">
-  <em>The same shopping list: Grove with Artwork, or Tide with Plain.</em><br>
+  <em>The same shopping list with Grove and Paper collage, or Tide and Plain.</em><br>
   <a href="docs/assets/readme-list-grove-light.png">Grove light</a> · <a href="docs/assets/readme-list-tide-dark.png">Tide dark</a>
 </p>
 
@@ -39,12 +39,12 @@ more context. The Android app works on its own without an account, a server or a
 model. The familiar colour collage stays with your list while names, quantities
 and checkboxes remain easy to read.
 
-Choose **Plum**, **Grove** or **Tide** in **Settings > Appearance** on Android or
+Choose **Aubergine**, **Plum**, **Grove** or **Tide** in **Settings > Appearance** on Android or
 **Preferences > Appearance** in the browser. Each follows your device's light or
 dark appearance; Android's choice also carries through to the widget.
-Choose **Artwork** for the layered-paper background or **Plain** for quiet
-surfaces, independently of the palette. Both choices stay on this device.
-[Preview the three palettes](docs/assets/palettes.svg).
+Choose **Paper collage**, **Cut-letter print** or **Plain** independently of
+the palette. Both choices stay on this device.
+[Preview the original palettes](docs/assets/palettes.svg).
 
 These everyday shopping tools are available on Android:
 

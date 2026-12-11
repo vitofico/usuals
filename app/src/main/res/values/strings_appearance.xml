@@ -4,7 +4,8 @@
     <string name="appearance_hint">Choose your palette. Light and dark follow your device.</string>
     <string name="appearance_aubergine">Aubergine</string>
     <string name="appearance_aubergine_description">Plum and rose on warm paper.</string>
-    <string name="appearance_plum_current">Currently using Plum.</string>
+    <string name="appearance_plum">Plum</string>
+    <string name="appearance_plum_description">Deep plum, champagne and warm paper.</string>
     <string name="appearance_grove">Grove</string>
     <string name="appearance_grove_description">Botanical greens and soft oat tones.</string>
     <string name="appearance_tide">Tide</string>

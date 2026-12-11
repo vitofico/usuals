@@ -5,6 +5,8 @@
     <string name="whats_new_latest">Latest</string>
     <string name="whats_new_earlier">Earlier</string>
     <string name="whats_new_badge">New</string>
+    <string name="whats_new_plum_title">Plum is back</string>
+    <string name="whats_new_plum_body">Choose Plum in Appearance alongside Aubergine, Grove and Tide. Your background stays as selected.</string>
     <string name="whats_new_artwork_title">Two background artworks</string>
     <string name="whats_new_artwork_body">Choose Paper collage, Cut-letter print, or Plain in Appearance. Each background works with every palette. Paper collage is the default.</string>
     <string name="whats_new_aubergine_title">A new Aubergine palette</string>

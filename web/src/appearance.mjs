@@ -1,5 +1,5 @@
 const defaultPalette = "aubergine";
-export const palettes = Object.freeze([defaultPalette, "grove", "tide"]);
+export const palettes = Object.freeze([defaultPalette, "plum", "grove", "tide"]);
 const key = "usuals-palette";
 export const paletteId = (id) => id == null ? defaultPalette : (palettes.includes(id) ? id : "plum");
 
