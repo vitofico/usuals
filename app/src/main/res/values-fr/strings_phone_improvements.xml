@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="capture_cancel_voice">Annuler la dictée</string>
+    <string name="capture_start_voice">Démarrer la dictée</string>
+    <string name="capture_stop_voice">Arrêter la dictée</string>
+    <string name="capture_field_label">Articles à ajouter</string>
+    <string name="capture_unrecognized">Aucun article reconnu. Modifiez le texte et réessayez.</string>
+    <string name="repeat_use_details">Utiliser cette quantité, ce magasin et cette note lors des répétitions</string>
+    <string name="draft_discard_title">Abandonner les modifications ?</string>
+    <string name="draft_discard_help">Les modifications non enregistrées seront perdues.</string>
+    <string name="draft_discard">Abandonner les modifications</string>
+    <string name="draft_keep_editing">Continuer la modification</string>
+    <string name="speech_settings_title">Dictée</string>
+    <string name="speech_local_only">Utiliser uniquement la reconnaissance sur cet appareil</string>
+    <string name="speech_local_help">Si la reconnaissance locale est indisponible, utilisez le clavier. Ce choix ne bascule jamais vers le service de reconnaissance du système.</string>
+    <string name="speech_language">Langue des courses : %1$s</string>
+    <string name="speech_device_language">Langue de l’appareil</string>
+    <string name="speech_route_device">La dictée reste sur cet appareil.</string>
+    <string name="speech_route_system">La dictée du système peut envoyer le son à son fournisseur.</string>
+    <string name="speech_route_unavailable">Dictée locale indisponible. Vous pouvez utiliser le clavier.</string>
+    <string name="pack_delete_confirm">Supprimer « %1$s » ?</string>
+    <string name="pack_delete_help">Le modèle enregistré sera supprimé de cet appareil. Votre liste de courses reste inchangée.</string>
+    <string name="reminder_blocked">Le rappel est activé, mais les notifications sont bloquées</string>
+    <string name="widget_unavailable">Liste indisponible. Ouvrez Usuals pour réessayer.</string>
+</resources>

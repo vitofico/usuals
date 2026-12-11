@@ -21,8 +21,6 @@ class ListViewModelTest {
     @get:Rule
     val main = MainDispatcherRule()
 
-    private var minted = 0
-
     /** Every barcode the screen handed to product enrichment, in order. */
 
     private fun viewModel(
@@ -32,7 +30,6 @@ class ListViewModelTest {
         store = store,
         parser = LocalUtteranceParser(),
         speech = speech,
-        newItemId = { ItemId("item-${++minted}") },
         clock = { FIXED_CLOCK },
         compute = main.dispatcher,
     )
@@ -78,7 +75,7 @@ class ListViewModelTest {
             override suspend fun archive(id: String, archived: Boolean) { archivedLists += id to archived }
         }
         val vm = ListViewModel(store = FakeItemStore(), parser = LocalUtteranceParser(), speech = FakeSpeechSource(),
-            newItemId = { ItemId("item-${++minted}") }, clock = { FIXED_CLOCK }, directoryStore = directory, compute = main.dispatcher)
+            clock = { FIXED_CLOCK }, directoryStore = directory, compute = main.dispatcher)
         vm.onRenameList("mine", "Groceries")
         vm.onRemoveList("mine")
         vm.onArchiveList("mine", true)

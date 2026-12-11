@@ -55,10 +55,17 @@ class QuietHistoryScreenTest {
     }
     @After fun clear() { compose.runOnIdle { models.clear() } }
 
+    @Test fun `purchase text toggles one accessible history selection`() {
+        render()
+        compose.onNodeWithText("Milk").assertIsToggleable().performClick().assertIsOn()
+        compose.onAllNodes(isToggleable()).assertCountEquals(1)
+        compose.onNodeWithText("Add selected (1)").assertExists()
+    }
+
     @Test fun `deleting a shop requires confirmation and removes selected purchases`() {
         val store = FakeHistoryStore().also { it.data.value = snapshot }
         val vm = render(store = store)
-        compose.onNodeWithContentDescription("Milk").performClick()
+        compose.onNode(hasText("Milk") and isToggleable()).performClick()
         compose.onNodeWithContentDescription("Shop options").performClick()
         compose.onNodeWithText("Delete shop").performClick()
         assertThat(store.deletions).isEqualTo(0)
@@ -66,7 +73,8 @@ class QuietHistoryScreenTest {
         compose.onNodeWithText("Milk").assertExists()
         compose.onNodeWithContentDescription("Shop options").performClick()
         compose.onNodeWithText("Delete shop").performClick()
-        compose.onNodeWithText("Delete shop").performClick()
+        compose.onNodeWithTag("history_delete_confirm").performClick()
+        compose.runOnIdle { assertThat(store.deletions).isEqualTo(1) }
         compose.waitUntil(10_000) { vm.state.value.history.trips.isEmpty() }
         compose.onNodeWithText("Milk").assertDoesNotExist()
         compose.onNodeWithText("Add selected (1)").assertDoesNotExist()
@@ -102,7 +110,7 @@ class QuietHistoryScreenTest {
     @Test fun `selected purchases can be added above an open search keyboard`() {
         val vm = render()
         compose.onNodeWithText("Search past purchases").performClick().performTextReplacement("Milk")
-        compose.onNodeWithContentDescription("Milk").performClick()
+        compose.onNode(hasText("Milk") and isToggleable()).performClick()
         val keyboard = (300 * screenDensity).toInt()
         compose.runOnIdle {
             ViewCompat.dispatchApplyWindowInsets(host, WindowInsetsCompat.Builder()
@@ -157,7 +165,7 @@ class QuietHistoryScreenTest {
 
     @Test fun `adding selected purchases stays visible below the list`() {
         render()
-        compose.onNodeWithContentDescription("Milk").performClick()
+        compose.onNode(hasText("Milk") and isToggleable()).performClick()
         compose.onNodeWithText("Add selected (1)").assertIsDisplayed()
     }
 }

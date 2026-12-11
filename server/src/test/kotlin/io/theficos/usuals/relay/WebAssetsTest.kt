@@ -8,6 +8,16 @@ import io.ktor.server.testing.*
 import org.junit.Test
 
 class WebAssetsTest {
+    @Test fun localeInventoryIsIndependentOfCatalogRequestsAndLegacyCodesRemainAvailable() = testApplication {
+        application { routing { webAssets() } }
+        val inventory = kotlinx.serialization.json.Json.parseToJsonElement(client.get("/api/locale-inventory").bodyAsText())
+            as kotlinx.serialization.json.JsonArray
+        val codes = inventory.map { (it as kotlinx.serialization.json.JsonObject).getValue("code") }
+        assertThat(codes).containsExactlyElementsIn(kotlinx.serialization.json.Json.parseToJsonElement(client.get("/locales.json").bodyAsText()) as kotlinx.serialization.json.JsonArray)
+        assertThat(inventory.toString()).contains("nativeName")
+        assertThat(inventory.toString()).contains("English")
+        assertThat(client.get("/api/locale-inventory").headers["Cache-Control"]).isEqualTo("no-store")
+    }
     @Test fun onlyExplicitModelOriginsEnterTheCspAndNoProviderCredentialsArePublished() = testApplication {
         val config = BrowserModels.fromEnvironment(mapOf("USUALS_WEB_MODEL_ORIGINS" to "[\"https://models.example\"]"))
         application { routing { webAssets(config) } }

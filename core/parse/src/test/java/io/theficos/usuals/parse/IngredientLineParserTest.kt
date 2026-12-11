@@ -30,4 +30,10 @@ class IngredientLineParserTest {
         assertThat(parser.parse("2 cups (250g) flour")!!.quantity).isEqualTo(Quantity(250.0, MeasureUnit.GRAM))
     }
 
+    @Test fun fractions_glued_to_known_units_preserve_unknown_suffixes() {
+        assertThat(parser.parse("1/2kg flour")!!.quantity).isEqualTo(Quantity(0.5, MeasureUnit.KILOGRAM))
+        assertThat(parser.parse("1 1/2kg flour")!!.quantity).isEqualTo(Quantity(1.5, MeasureUnit.KILOGRAM))
+        assertThat(parser.parse("1/0kg flour")!!.name).contains("1/0kg")
+        assertThat(parser.parse("1/2xyz flour")!!.name).contains("1/2xyz")
+    }
 }

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="capture_cancel_voice">Cancelar dictado</string>
+    <string name="capture_start_voice">Iniciar dictado</string>
+    <string name="capture_stop_voice">Detener dictado</string>
+    <string name="capture_field_label">Productos que añadir</string>
+    <string name="capture_unrecognized">No se han reconocido productos. Edita el texto e inténtalo de nuevo.</string>
+    <string name="repeat_use_details">Usar esta cantidad, tienda y nota cuando se repita este producto</string>
+    <string name="draft_discard_title">¿Descartar cambios?</string>
+    <string name="draft_discard_help">Se perderán los cambios sin guardar.</string>
+    <string name="draft_discard">Descartar cambios</string>
+    <string name="draft_keep_editing">Seguir editando</string>
+    <string name="speech_settings_title">Dictado</string>
+    <string name="speech_local_only">Usar reconocimiento solo en el dispositivo</string>
+    <string name="speech_local_help">Si el reconocimiento local no está disponible, usa el teclado. Esta opción nunca cambia al servicio de reconocimiento del sistema.</string>
+    <string name="speech_language">Idioma de la compra: %1$s</string>
+    <string name="speech_device_language">Idioma del dispositivo</string>
+    <string name="speech_route_device">El dictado se queda en este dispositivo.</string>
+    <string name="speech_route_system">El dictado del sistema puede enviar audio a su proveedor.</string>
+    <string name="speech_route_unavailable">Dictado local no disponible. Puedes escribir.</string>
+    <string name="pack_delete_confirm">¿Eliminar «%1$s»?</string>
+    <string name="pack_delete_help">Se eliminará el lote guardado de este dispositivo. Tu lista de la compra no cambiará.</string>
+    <string name="reminder_blocked">El recordatorio está activado, pero las notificaciones están bloqueadas</string>
+    <string name="widget_unavailable">Lista no disponible. Abre Usuals para reintentar.</string>
+</resources>

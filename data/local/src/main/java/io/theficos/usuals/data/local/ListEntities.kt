@@ -33,10 +33,14 @@ data class ProjectionPartEntity(val listId: String, val optimistic: Boolean, val
 /** Characters per part. A character takes at most 4 bytes in UTF-8, so a part stays under 1 MB. */
 internal const val PROJECTION_PART = 200_000
 internal fun String.projectionParts(): List<String> = buildList {
+    // A changed row often moves every later byte. Start the large history section in its own
+    // chunk so it stays aligned across ticks. This is only a split hint, never a JSON parser.
+    val history = if (length > PROJECTION_PART) this@projectionParts.indexOf(",\"purchases\":{") else -1
     var start = 0
     while (start < length) {
         // A surrogate pair stays in one part: SQLite stores UTF-8, which has no encoding for half of one.
-        val end = minOf(start + PROJECTION_PART, length).let { if (it < length && this@projectionParts[it - 1].isHighSurrogate()) it - 1 else it }
+        val boundary = if (start < history) history else length
+        val end = minOf(start + PROJECTION_PART, boundary).let { if (it < length && this@projectionParts[it - 1].isHighSurrogate()) it - 1 else it }
         add(substring(start, end))
         start = end
     }
@@ -52,3 +56,7 @@ data class FeedEntity(@PrimaryKey val singleton: Int = 1, val cursor: String? = 
 /** Local review choices never reach the server or a shopping archive. */
 @Entity(tableName = "conflict_dismissal", primaryKeys = ["listId", "intentId"])
 data class ConflictDismissalEntity(val listId: String, val intentId: String)
+
+/** Rejected transport commands remain recoverable without being retried automatically. */
+@Entity(tableName = "sync_failed", primaryKeys = ["listId", "intentId"])
+data class FailedIntentEntity(val listId: String, val intentId: String, val ordinal: Long, val command: String, val code: String)

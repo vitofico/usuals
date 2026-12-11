@@ -17,6 +17,17 @@ interface SyncDao {
     @Query("SELECT intentId FROM conflict_dismissal WHERE listId = :listId")
     suspend fun dismissals(listId: String): List<String>
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun fail(intent: FailedIntentEntity)
+    @Query("SELECT * FROM sync_failed WHERE listId = :listId ORDER BY ordinal")
+    suspend fun failures(listId: String): List<FailedIntentEntity>
+    @Query("SELECT * FROM sync_failed ORDER BY listId, ordinal")
+    suspend fun failures(): List<FailedIntentEntity>
+    @Query("DELETE FROM sync_failed WHERE listId = :listId AND intentId = :id")
+    suspend fun removeFailure(listId: String, id: String)
+    @Query("DELETE FROM sync_outbox WHERE listId = :listId AND intentId = :id")
+    suspend fun removeIntent(listId: String, id: String)
+
     /** A copy's parts in order. Android re-runs a query for each cursor window it fills; the transaction keeps them on one save. */
     @Transaction
     @Query("SELECT text FROM sync_projection WHERE listId = :listId AND optimistic = :optimistic ORDER BY part")
@@ -26,8 +37,13 @@ interface SyncDao {
     fun observeOptimistic(listId: String): Flow<List<String>>
     @Query("SELECT EXISTS(SELECT 1 FROM sync_projection WHERE listId = :listId AND optimistic = 1)")
     suspend fun hasProjection(listId: String): Boolean
-    @Query("DELETE FROM sync_projection WHERE listId = :listId AND optimistic = :optimistic")
-    suspend fun clearProjection(listId: String, optimistic: Boolean)
+    @Query("DELETE FROM sync_projection WHERE listId = :listId AND optimistic = :optimistic AND part >= :size")
+    suspend fun trimProjection(listId: String, optimistic: Boolean, size: Int)
+    @Query("""INSERT OR REPLACE INTO sync_projection(listId, optimistic, part, text)
+        SELECT :listId, :optimistic, :part, :text WHERE NOT EXISTS (
+            SELECT 1 FROM sync_projection WHERE listId = :listId AND optimistic = :optimistic
+                AND part = :part AND text = :text)""")
+    suspend fun savePart(listId: String, optimistic: Boolean, part: Int, text: String)
     @Insert
     suspend fun insertProjection(parts: List<ProjectionPartEntity>)
     @Query("SELECT * FROM sync_outbox WHERE listId = :listId ORDER BY ordinal")
@@ -47,7 +63,7 @@ interface SyncDao {
     /** Acknowledged rows older than the newest [horizon] ordinals, except [keep]. */
     @Query("DELETE FROM sync_outbox WHERE listId = :listId AND acknowledged = 1 AND intentId NOT IN (:keep) AND ordinal <= (SELECT MAX(ordinal) FROM sync_outbox WHERE listId = :listId) - :horizon")
     suspend fun prune(listId: String, keep: Collection<String>, horizon: Int)
-    @Query("SELECT COALESCE(MAX(ordinal), 0) + 1 FROM sync_outbox WHERE listId = :listId")
+    @Query("SELECT MAX(COALESCE((SELECT MAX(ordinal) FROM sync_outbox WHERE listId = :listId), 0), COALESCE((SELECT MAX(ordinal) FROM sync_failed WHERE listId = :listId), 0)) + 1")
     suspend fun nextOrdinal(listId: String): Long
 
     @Query("SELECT * FROM sync_feed WHERE singleton = 1")

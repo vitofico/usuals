@@ -27,34 +27,89 @@ jobs:
       - name: Type check Python release tools and tests (advisory)
         continue-on-error: true
         run: uv run --no-project --python 3.12 --with ty==1.3.0 --with apksigcopier==1.1.1 ty check --output-format github scripts
-      - run: scripts/check-ci android-debug
+      - shell: bash
+        run: |
+          set -o pipefail
+          scripts/check-ci android-debug 2>&1 | tee android-checks.log
       - name: Retain unit test results
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: android-unit-results
-          path: '**/build/test-results/*/TEST-*.xml'
+          path: |
+            android-checks.log
+            data/local/schemas/**/*.json
+            **/build/test-results/*/TEST-*.xml
+            **/build/reports/lint-results*
+            **/build/reports/tests/**
           if-no-files-found: error
           retention-days: 3
+      - name: Retain paired emulator packages for device verification
+        if: ${{ github.event_name == 'pull_request' && !cancelled() && hashFiles('app/build/outputs/apk/androidTest/debug/*.apk') != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: emulator-packages
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            app/build/outputs/apk/androidTest/debug/*.apk
+          retention-days: 1
   android-release:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - run: scripts/check-ci android-release
+  device:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.body, '[device-qa]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: scripts/retry-gradle-download scripts/dgradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --no-watch-fs --no-parallel --max-workers=2
+      - run: scripts/browser/device-ci
   server:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - run: scripts/check-ci server
+      - shell: bash
+        run: |
+          set -o pipefail
+          scripts/check-ci server 2>&1 | tee server-checks.log
 
       - name: Retain relay test results
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: relay-test-results
-          path: '**/test-results/*/TEST-*.xml'
+          path: |
+            server-checks.log
+            **/test-results/*/TEST-*.xml
+            server/build/reports/tests/**
           if-no-files-found: error
           retention-days: 3
+
+      - name: Package the tested relay for operator verification
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        run: |
+          image="usuals-relay:build-$GITHUB_SHA"
+          docker build --network=none --platform linux/amd64 --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$image" -f server/Dockerfile server/build/install/usuals-relay
+          id="$(docker image inspect "$image" --format '{{.Id}}')"
+          tag="usuals-relay:sha256-${id#sha256:}"
+          docker tag "$image" "$tag"
+          docker save "$tag" | gzip > relay-image.tar.gz
+          sha256sum relay-image.tar.gz > relay-image.sha256
+          printf '%s\n' "$tag" > relay-image.tag
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        with:
+          name: relay-candidate
+          path: relay-image.*
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
 
   # Prepare both clean builds while the full CI gate runs. Pin the version
   # date and commit timestamp across jobs, midnight and failed-job retries.

@@ -111,6 +111,7 @@ class ConnectionTest {
         val connected = requireNotNull(restored.finish())
         assertThat(connected.token).isEqualTo(connectionToken(ticket.id, pending.verifier, ticket.pollToken))
         assertThat(store.state.connecting).isNull()
+        assertThat(store.read().requiresUploadApproval).isTrue()
         assertThat(connected.aiEnabled).isFalse()
         restored.enableAi(true, "accepted-revision")
         assertThat(restored.current()?.aiRevision).isEqualTo("accepted-revision")
@@ -203,6 +204,7 @@ class ConnectionTest {
             Wire.json.encodeToString(ServerConnection.serializer(), connection) + "}"
         val state = ClientState.decode(saved)
         assertThat(state.connection).isEqualTo(connection)
+        assertThat(state.requiresUploadApproval).isFalse()
         assertThat(Wire.json.encodeToString(ClientState.serializer(), state)).doesNotContain("households")
     }
 

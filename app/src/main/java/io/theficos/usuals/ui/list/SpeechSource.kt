@@ -19,7 +19,10 @@ data class Transcript(val text: String, val isFinal: Boolean)
  * When it is false the band opens a text field in the same place instead, with
  * no modal and no apology.
  */
+enum class SpeechRoute { DEVICE, SYSTEM, UNAVAILABLE }
+
 interface SpeechSource {
+    fun route(): SpeechRoute = if (isAvailable()) SpeechRoute.SYSTEM else SpeechRoute.UNAVAILABLE
 
     fun isAvailable(): Boolean
 

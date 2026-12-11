@@ -16,3 +16,9 @@ tasks.register<JavaExec>("replay") {
     mainClass.set("io.theficos.usuals.smart.ReplayCliKt")
     args(providers.gradleProperty("history").orElse("/tmp/usuals-history.json").get())
 }
+
+tasks.register<JavaExec>("autocompleteReplay") {
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("io.theficos.usuals.smart.AutocompleteReplayCli")
+    args(providers.gradleProperty("history").orElse("/tmp/usuals-history.json").get())
+}

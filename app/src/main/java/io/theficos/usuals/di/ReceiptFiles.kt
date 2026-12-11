@@ -46,5 +46,28 @@ class ReceiptFiles(private val root: File) {
             else directory.listFiles()?.filter { it.name.removeSuffix(".bak") !in trips }?.forEach { it.delete() }
         }
     }
+    /** Copy first, switch Room second, prune last: interruption always leaves a complete source. */
+    fun remap(source: String, destination: String) {
+        if (source == destination) return
+        val originals = folder(source).listFiles().orEmpty().filter { it.isFile && it.name.endsWith(".jpg") }
+        val backups = folder(source).listFiles().orEmpty().filter { it.isFile && it.name.endsWith(".jpg.bak") }
+        for (original in (originals + backups).distinctBy { it.name.removeSuffix(".bak") }) {
+            val name = original.name.removeSuffix(".bak")
+            val target = File(folder(destination), name)
+            if (target.exists() || backup(target).exists()) continue
+            val sourceFile = AtomicFile(File(folder(source), name))
+            val bytes = sourceFile.readFully()
+            require(bytes.size in 1..ModelImage.MAX_BYTES)
+            check(target.parentFile!!.isDirectory || target.parentFile!!.mkdirs())
+            val atomic = AtomicFile(target)
+            val output = atomic.startWrite()
+            try { output.write(bytes); atomic.finishWrite(output) }
+            catch (failure: Exception) { atomic.failWrite(output); throw failure }
+        }
+    }
+    fun count(scopes: Set<String>): Int = scopes.sumOf { scope ->
+        folder(scope).listFiles().orEmpty().filter { it.isFile && (it.name.endsWith(".jpg") || it.name.endsWith(".jpg.bak")) }
+            .distinctBy { it.name.removeSuffix(".bak") }.size
+    }
     fun clear() { check(!root.exists() || root.deleteRecursively()) }
 }

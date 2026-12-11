@@ -8,14 +8,19 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
 
-enum class ReceiptProblem { READ, SAVE, NOT_CONFIGURED, NO_IMAGES, BUDGET, EMPTY, DATE, SCOPE, MODEL }
+enum class ReceiptProblem { READ, SAVE, NOT_CONFIGURED, NO_IMAGES, BUDGET, EMPTY, DATE, SCOPE, MODEL, CONNECTION_CHANGED }
 class ReceiptFailure(val problem: ReceiptProblem) : Exception(problem.name)
 
 data class ReceiptDraft(val id: String = UUID.randomUUID().toString(), val scope: String, val trip: String? = null,
     val date: String, val image: ModelImage? = null, val text: String? = null, val busy: Boolean = false,
-    val saving: Boolean = false, val existing: Boolean = false, val problem: ReceiptProblem? = null)
+    val saving: Boolean = false, val existing: Boolean = false, val problem: ReceiptProblem? = null,
+    val preview: List<ReceiptLinePreview> = emptyList(), val disclosure: io.theficos.usuals.ui.recipe.ModelDisclosure = io.theficos.usuals.ui.recipe.ModelDisclosure())
+
+data class ReceiptLinePreview(val number: Int, val source: String, val item: io.theficos.usuals.parse.ParsedItem?)
 
 interface ReceiptStore {
+    fun disclosure(): io.theficos.usuals.ui.recipe.ModelDisclosure = io.theficos.usuals.ui.recipe.ModelDisclosure()
+    fun preview(text: String): List<ReceiptLinePreview> = emptyList()
     val revision: StateFlow<Int>
     suspend fun ids(scope: String): Set<String>
     suspend fun load(scope: String, trip: String): ModelImage?
@@ -48,13 +53,13 @@ class ReceiptEditor(private val scope: CoroutineScope, private val store: Receip
     fun scopeChanged(selected: String) { if (mutable.value?.scope != selected) { job?.cancel(); mutable.value = null } }
     fun open(selected: String, trip: String? = null, date: String = today()) {
         job?.cancel()
-        val draft = ReceiptDraft(scope = selected, trip = trip, date = date, busy = trip != null)
+        val draft = ReceiptDraft(scope = selected, trip = trip, date = date, busy = trip != null, disclosure = store.disclosure())
         mutable.value = draft
         if (trip != null) run(draft) { draft.copy(image = store.load(selected, trip), busy = false).let { it.copy(existing = it.image != null) } }
     }
     fun close() { if (mutable.value?.saving != true) { job?.cancel(); mutable.value = null } }
     fun date(value: String) { mutable.value?.takeUnless { it.busy }?.let { mutable.value = it.copy(date = value, problem = null) } }
-    fun text(value: String) { if (value.length <= 30_000) mutable.value?.takeUnless { it.busy }?.let { mutable.value = it.copy(text = value, problem = null) } }
+    fun text(value: String) { if (value.length <= 30_000) mutable.value?.takeUnless { it.busy }?.let { mutable.value = it.copy(text = value, problem = null, preview = store.preview(value)) } }
     fun cameraUri(): String? = try { store.cameraUri() } catch (_: Exception) { failed(ReceiptProblem.READ); null }
     fun releaseCamera(uri: String) = store.releaseCamera(uri)
     fun failed(problem: ReceiptProblem = ReceiptProblem.READ) { mutable.value = mutable.value?.copy(busy = false, saving = false, problem = problem) }
@@ -68,12 +73,17 @@ class ReceiptEditor(private val scope: CoroutineScope, private val store: Receip
     fun read() {
         val draft = mutable.value?.takeUnless { it.busy || it.trip != null } ?: return
         val image = draft.image ?: return
+        val recipient = store.disclosure()
+        if (recipient != draft.disclosure) {
+            mutable.value = draft.copy(disclosure = recipient, problem = ReceiptProblem.CONNECTION_CHANGED)
+            return
+        }
         run(draft) {
             val text = try { store.read(image) }
                 catch (cancelled: CancellationException) { throw cancelled }
                 catch (failure: ReceiptFailure) { throw failure }
                 catch (_: Exception) { throw ReceiptFailure(ReceiptProblem.MODEL) }
-            draft.copy(text = text, busy = false)
+            draft.copy(text = text, busy = false, preview = store.preview(text))
         }
     }
     fun save() {

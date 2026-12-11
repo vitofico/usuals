@@ -115,3 +115,11 @@ test("loopback HTTP requires consent and rejects credentials even with consent",
   assert.equal(model.status.configured, false);
   assert.throws(() => model.connect({ ...options, endpoint: origins[1], allowLocalHttp: true }));
 });
+
+test('fractional measures joined to units preserve quantities and unknown suffixes', () => {
+  assert.equal(ingredient('1/2kg flour', packs).quantity, .5);
+  assert.equal(ingredient('1 1/2kg flour', packs).quantity, 1.5);
+  assert.equal(ingredient('1/2kg flour', packs).unit, 'KILOGRAM');
+  assert.ok(ingredient('1/0kg flour', packs).name.includes('1/0kg'));
+  assert.ok(ingredient('1/2xyz flour', packs).name.includes('1/2xyz'));
+});

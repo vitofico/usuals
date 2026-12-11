@@ -29,6 +29,7 @@ class FakeHistoryStore : HistoryStore by NoHistoryStore {
         return FinishedTrip(Trip("trip", 10_000), 1)
     }
     override suspend fun undo(tripId: String): Boolean { undone = tripId; return true }
+    override suspend fun importPast(text: String, date: Long, operationId: String, scope: String): FinishedTrip = importPast(text, date)
     override suspend fun importPast(text: String, date: Long): FinishedTrip {
         pasted = text to date
         return FinishedTrip(Trip("past", date), 1)

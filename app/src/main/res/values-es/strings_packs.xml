@@ -23,8 +23,6 @@
     <string name="pack_note">Notas</string>
     <string name="pack_store">Tienda</string>
     <string name="pack_category_auto">Categoría automática</string>
-    <string name="pack_export">Exportar packs</string>
-    <string name="pack_import">Importar packs</string>
     <string name="receipt_compare">Compara cada línea con la foto original.</string>
     <string name="receipt_correct_line">Corregir línea</string>
     <string name="pack_add_failed">No se pudieron añadir estos artículos. Las listas compartidas necesitan un servidor compatible con packs. Comprueba la conexión y la versión del servidor. La revisión se conserva.</string>

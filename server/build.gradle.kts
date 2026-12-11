@@ -35,7 +35,10 @@ allprojects {
         lockAllConfigurations()
         lockFile.set(rootProject.file("locks/" + path.replace(':', '_').ifEmpty { "relay" } + ".lockfile"))
     }
-    tasks.withType<Test>().configureEach { maxParallelForks = 1 }
+    tasks.withType<Test>().configureEach {
+        maxParallelForks = 1
+        systemProperty("usuals.scaleProfile", providers.gradleProperty("scaleProfile").orElse("false").get())
+    }
 }
 
 // Explicit synthetic fixture, isolated from all production startup paths.
@@ -64,6 +67,14 @@ val stageWebAssets by tasks.registering(Sync::class) {
         destinationDir.resolve("locales.json").writeText(codes.joinToString(",", "[", "]") { "\"$it\"" } + "\n")
         fun quote(value: String) = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"")
             .replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t") + "\""
+        val names = codes.map { code ->
+            // Native labels are build metadata. A missing runtime catalog cannot break the picker.
+            val text = rootProject.file("../web/locales/$code.json").readText()
+            val name = Regex("\"nativeName\"\\s*:\\s*(\"(?:[^\"\\\\]|\\\\.)*\")").find(text)?.groupValues?.get(1)
+                ?: error("missing_native_name:$code")
+            "{\"code\":" + quote(code) + ",\"nativeName\":" + name + "}"
+        }
+        destinationDir.resolve("locale-inventory.json").writeText(names.joinToString(",", "[", "]") + "\n")
         val keys = listOf("ingredient-headings", "ignored-recipe-headings", "numbers", "multipliers", "units", "recipe-measures",
             "connectors", "noise", "articles", "conjunctions", "non-names", "note-markers")
         // Packs in file order, as InputLanguages loads them, so merged words keep the app's precedence.

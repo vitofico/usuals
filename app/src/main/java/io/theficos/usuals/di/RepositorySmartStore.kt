@@ -22,6 +22,8 @@ class RepositorySmartStore(
     private val offers: RepeatOffers = RepeatOffers(),
     private val similar: SimilarItems = SimilarItems(ranker),
     private val reviewRanker: ReviewRanker = ReviewRanker(),
+    private val repeatDetails: (String, String) -> RepeatDetails? = { _, _ -> null },
+    private val saveRepeatDetails: (String, String, RepeatDetails?) -> Unit = { _, _, _ -> },
     private val packSupported: suspend (String) -> Boolean = { true },
 ) : SmartStore {
     private val maintenance = Mutex()
@@ -103,18 +105,12 @@ class RepositorySmartStore(
         } }
     }
 
-    override suspend fun applyQuantityHint(id: ItemId) = applyQuantityHint(id, null)
-    override suspend fun applyQuantityHint(id: ItemId, version: ItemVersion?) {
-        maintenance.withLock { items.transaction {
-            val item = items.items().firstOrNull { it.id == id && it.quantity == null } ?: return@transaction
-            val facts = history.snapshot()
-            val key = ItemIdentity.key(item, facts.aliases.associate { it.fromKey to it.toKey })
-            quantities.hint(key, facts)?.let { items.setQuantity(id, it, version) }
-        } }
-    }
-
     override suspend fun acceptQuantityHint(id: ItemId, quantity: Quantity, version: ItemVersion?) = maintenance.withLock {
-        items.setQuantity(id, quantity, version)
+        items.transaction {
+            // A reviewed version must reach the reducer even when a partner supplied a quantity:
+            // it preserves that newer value and records the rejected choice for recovery.
+            if (version != null || items.items().any { it.id == id && it.quantity == null }) items.setQuantity(id, quantity, version)
+        }
     }
     override suspend fun matchCaptures(choices: List<CaptureMatchChoice>, remember: Boolean): List<Item>? = maintenance.withLock {
         val requests = choices.map { choice ->
@@ -148,7 +144,8 @@ class RepositorySmartStore(
             val pref = preferences[key]
             item.id to ItemPresentation(categories.classify(item.name, pref?.category),
                 Category.entries.firstOrNull { it.name == pref?.category }, pref?.repeatEveryDays,
-                if (item.quantity == null) quantities.hint(bought[key].orEmpty()) else null)
+                if (item.quantity == null) quantities.hint(bought[key].orEmpty()) else null,
+                repeatDetails(item.version?.list.orEmpty(), key) != null)
         }
     }
 
@@ -168,8 +165,16 @@ class RepositorySmartStore(
         maintenance.withLock { items.transaction { addRepeats(now) } }
     }
 
-    private suspend fun addRepeats(now: Long) =
+    private suspend fun addRepeats(now: Long) {
+        val before = items.items().map { it.id }.toSet()
+        val scope = items.currentListId()
+        val aliases = history.snapshot().aliases.associate { it.fromKey to it.toKey }
         items.addRepeats(repeats.due(now, history.snapshot(), items.items()).map { it.key to it.name }, now)
+        for (row in items.items().filter { it.id !in before && it.fromSuggestion }) {
+            val details = repeatDetails(scope, ItemIdentity.key(row, aliases)) ?: continue
+            items.edit(row.id, row.name, details.quantity, emptyList(), details.store, row.version, details.note)
+        }
+    }
 
     override suspend fun finish(onlyIds: Set<ItemId>?) = finishPinned(onlyIds, null)
     override suspend fun finishVersions(versions: List<ItemVersion>, onlyIds: Set<ItemId>?) = finishPinned(onlyIds, versions)
@@ -207,7 +212,13 @@ class RepositorySmartStore(
             val updates = if (oldKey != newKey && old.repeatEveryDays != null) {
                 listOf(old.copy(repeatEveryDays = null), preference)
             } else listOf(preference)
-            items.edit(value.id, name, value.quantity, updates, value.store, value.version, value.note)
+            val saved = items.edit(value.id, name, value.quantity, updates, value.store, value.version, value.note)
+            if (saved) {
+                val scope = items.currentListId()
+                if (oldKey != newKey) saveRepeatDetails(scope, oldKey, null)
+                saveRepeatDetails(scope, newKey, if (repeat != null && value.useRepeatDetails) RepeatDetails(value.quantity, value.store, value.note) else null)
+            }
+            saved
         }
     }
 }

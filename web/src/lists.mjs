@@ -146,7 +146,7 @@ export class ListsApi {
     }
   }
   /** Sends intents in batches of at most 100 and returns every result with the list after the last batch. */
-  async send(listId, intents) {
+  async send(listId, intents, { onBatch = () => {} } = {}) {
     const results = [];
     let list = null;
     for (let at = 0; at < intents.length; at += 100) {
@@ -160,6 +160,7 @@ export class ListsApi {
       }
       this.store.put(reply.list);
       results.push(...reply.results);
+      onBatch(reply.results, at);
       list = reply.list;
     }
     return { results, list };

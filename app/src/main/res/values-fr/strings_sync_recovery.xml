@@ -1,0 +1,29 @@
+<resources>
+    <string name="account_upload_title">Vérifier le premier envoi</string>
+    <string name="account_upload_destination">Compte : %1$s\nServeur : %2$s</string>
+    <string name="account_upload_help">Toutes les listes de ce téléphone et leur historique d’achats seront enregistrés dans ce compte. Les photos de tickets restent sur ce téléphone. Les nouvelles listes utiliseront aussi ce compte tant que vous êtes connecté.</string>
+    <string name="account_upload_approve">Envoyer ces listes et connecter</string>
+    <string name="account_export_history">Ouvrir Historique pour exporter</string>
+    <string name="account_failed_title">Modifications à vérifier</string>
+    <string name="account_failed_help">Le serveur a refusé ces modifications. Elles restent sur ce téléphone. Modifiez-les avant de réessayer, réessayez sans changement ou abandonnez chaque modification. La déconnexion les supprime.</string>
+    <string name="account_failed_edit">Modifier et réessayer</string>
+    <string name="account_failed_retry">Réessayer</string>
+    <string name="account_failed_discard">Abandonner la modification</string>
+    <string name="account_failed_name">Nom du produit</string>
+    <plurals name="account_receipts_removed">
+        <item quantity="one">%d photo de ticket sera supprimée de ce téléphone. Les photos ne sont pas synchronisées et ne reviendront pas à la prochaine connexion. Exportez vos données pour la conserver.</item>
+        <item quantity="many">%d photos de tickets seront supprimées de ce téléphone. Les photos ne sont pas synchronisées et ne reviendront pas à la prochaine connexion. Exportez vos données pour les conserver.</item>
+        <item quantity="other">%d photos de tickets seront supprimées de ce téléphone. Les photos ne sont pas synchronisées et ne reviendront pas à la prochaine connexion. Exportez vos données pour les conserver.</item>
+    </plurals>
+    <plurals name="account_upload_lists">
+        <item quantity="one">%d liste et son historique seront envoyés.</item>
+        <item quantity="many">%d listes et leur historique seront envoyés.</item>
+        <item quantity="other">%d listes et leur historique seront envoyés.</item>
+    </plurals>
+    <plurals name="account_upload_archived">
+        <item quantity="one">%d de ces listes est archivée.</item>
+        <item quantity="many">%d de ces listes sont archivées.</item>
+        <item quantity="other">%d de ces listes sont archivées.</item>
+    </plurals>
+    <string name="account_failed_generic">Modification des achats</string>
+</resources>

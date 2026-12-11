@@ -6,13 +6,13 @@ cd "$ROOT"
 
 android() {
   local mode=${1:-all}
-  local tasks=(verifyReleaseTools :app:assembleDebug :app:assembleRelease test -x testReleaseUnitTest lint)
+  local tasks=(:data:local:kspDebugKotlin verifyReleaseTools :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease test -x testReleaseUnitTest lint)
   case "$mode" in
-    debug) tasks=(verifyReleaseTools :app:assembleDebug test -x testReleaseUnitTest lint) ;;
+    debug) tasks=(:data:local:kspDebugKotlin verifyReleaseTools :app:assembleDebug :app:assembleDebugAndroidTest test -x testReleaseUnitTest lint) ;;
     release) tasks=(:app:assembleRelease) ;;
   esac
   scripts/retry-gradle-download scripts/dgradle "${tasks[@]}" \
-    --no-daemon --no-watch-fs --no-parallel --max-workers=2
+    --continue --no-daemon --no-watch-fs --no-parallel --max-workers=2
   if [[ "$mode" == debug ]]; then return; fi
   local apk=app/build/outputs/apk/release/app-release-unsigned.apk
   python3 scripts/check-native-alignment.py "$apk"
@@ -30,7 +30,7 @@ PYTHON
 }
 
 server() {
-  scripts/retry-gradle-download server/scripts/test-local --no-daemon --no-parallel --max-workers=2
+  scripts/retry-gradle-download server/scripts/test-local -PscaleProfile=true --no-daemon --no-parallel --max-workers=2
 }
 
 case "${1:-all}" in

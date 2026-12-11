@@ -408,4 +408,18 @@ class ItemRepositoryTest {
         assertThat(repo.addAll(emptyList())).isEmpty()
         assertThat(rewrites()).isEqualTo(1)
     }
+    @Test fun recipe_insert_checks_confirmed_aliases_at_each_write_without_touching_existing_details() = runTest {
+        db.listDao().insert(ListEntity(LOCAL_LIST_ID, ""))
+        val history = HistoryRepository(db, repo, { now })
+        repo.addBatch(listOf(ParsedItem("bread") to false), repo.currentListId(), ifAbsent = true)
+        history.saveAlias(io.theficos.usuals.model.ItemAlias("whole milk", "milk"))
+        val milk = repo.add(ParsedItem("milk", Quantity.pieces(7), "existing"))
+        repo.setChecked(milk, true)
+        val added = repo.addBatch(listOf(ParsedItem("whole milk", Quantity.pieces(2)) to true, ParsedItem("eggs") to true), repo.currentListId(), ifAbsent = true)
+        assertThat(added).hasSize(1)
+        assertThat(repo.items().single { it.id == milk }.quantity).isEqualTo(Quantity.pieces(7))
+        assertThat(repo.items().single { it.id == milk }.note).isEqualTo("existing")
+        assertThat(repo.items().single { it.name == "eggs" }.checked).isTrue()
+        assertThat(repo.items()).hasSize(3)
+    }
 }

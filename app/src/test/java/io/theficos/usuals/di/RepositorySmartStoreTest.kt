@@ -342,12 +342,12 @@ class RepositorySmartStoreTest {
     @Test fun `a two litre hint never overwrites one litre explicitly captured`() = runTest {
         repeat(2) { index -> history.importPast(listOf(ParsedItem("milk", Quantity(2.0, MeasureUnit.LITRE))), now - (index + 1) * RepeatPlanner.DAY_MILLIS) }
         val milk = items.add(ParsedItem("milk", Quantity(1.0, MeasureUnit.LITRE)))
-        smart.applyQuantityHint(milk)
+        smart.acceptQuantityHint(milk, Quantity(2.0, MeasureUnit.LITRE), null)
         assertThat(items.find(milk)!!.quantity).isEqualTo(Quantity(1.0, MeasureUnit.LITRE))
         items.setQuantity(milk, null)
         assertThat(smart.present(items.items(), history.snapshot())[milk]!!.quantityHint).isEqualTo(Quantity(2.0, MeasureUnit.LITRE))
         assertThat(items.find(milk)!!.quantity).isNull()
-        smart.applyQuantityHint(milk)
+        smart.acceptQuantityHint(milk, Quantity(2.0, MeasureUnit.LITRE), null)
         assertThat(items.find(milk)!!.quantity).isEqualTo(Quantity(2.0, MeasureUnit.LITRE))
     }
 
@@ -425,7 +425,7 @@ class RepositorySmartStoreTest {
         val captures = RepositoryItemStore(items).capture(listOf(
             Item(ItemId("a"), "breaad", "breaad", "breaad", Quantity.pieces(2), createdAt = now, updatedAt = now),
             Item(ItemId("b"), "milkk", "milkk", "milkk", Quantity.pieces(3), createdAt = now, updatedAt = now),
-        ))
+        ).map { io.theficos.usuals.ui.list.CapturedDraft(ParsedItem(it.name, it.quantity, it.note), it.rawText, it.addedBy, it.gtin, it.fromSuggestion, it.store) })
         val choices = captures.map { source -> io.theficos.usuals.ui.list.CaptureMatchChoice(source,
             ItemMemory(if (source.name == "breaad") "bread" else "milk", if (source.name == "breaad") "bread" else "milk", 0, 0)) }
         assertThat(smart.matchCaptures(choices, true)).isNull()
@@ -438,7 +438,7 @@ class RepositorySmartStoreTest {
         val captures = RepositoryItemStore(items).capture(listOf(
             Item(ItemId("a"), "2 kg bananna, 1 l yogrut", "bananna", "bananna", Quantity(2.0, MeasureUnit.KILOGRAM), "ripe", createdAt = now, updatedAt = now),
             Item(ItemId("b"), "2 kg bananna, 1 l yogrut", "yogrut", "yogrut", Quantity(1.0, MeasureUnit.LITRE), createdAt = now, updatedAt = now),
-        ))
+        ).map { io.theficos.usuals.ui.list.CapturedDraft(ParsedItem(it.name, it.quantity, it.note), it.rawText, it.addedBy, it.gtin, it.fromSuggestion, it.store) })
         val choices = captures.zip(listOf("banana", "yogurt")).map { (source, name) ->
             io.theficos.usuals.ui.list.CaptureMatchChoice(source, ItemMemory(name, name, 0, 0)) }
         assertThat(smart.matchCaptures(choices, true)).isNotNull()
@@ -490,4 +490,22 @@ class RepositorySmartStoreTest {
         assertThat(history.snapshot().preferences.none { it.key == "milk" && it.category != null }).isTrue()
     }
 
+    @Test fun explicit_personal_repeat_details_are_applied_to_the_next_due_row_only() = runTest {
+        val details = mutableMapOf<String, RepeatDetails>()
+        smart = RepositorySmartStore(items, history, CategoryClassifier(InputLanguages.available), HistoryRanker(), RepeatPlanner(),
+            repeatDetails = { _, key -> details[key] }, saveRepeatDetails = { _, key, value -> if (value == null) details.remove(key) else details[key] = value })
+        val milk = items.add(ParsedItem("milk", Quantity(2.0, MeasureUnit.LITRE), "whole"), store = "corner")
+        val row = items.items().single()
+        assertThat(smart.edit(ItemEdit(milk, "milk", row.quantity, null, 1, store = "corner", version = row.version, note = "whole", useRepeatDetails = true))).isTrue()
+        items.setChecked(milk, true)
+        smart.finish(null)
+        assertThat(items.items()).isEmpty()
+        now += RepeatPlanner.DAY_MILLIS
+        smart.maintainRepeats(now, items.items(), history.snapshot())
+        val repeat = items.items().single()
+        assertThat(repeat.quantity).isEqualTo(Quantity(2.0, MeasureUnit.LITRE))
+        assertThat(repeat.store).isEqualTo("corner")
+        assertThat(repeat.note).isEqualTo("whole")
+        assertThat(smart.present(listOf(repeat), history.snapshot()).getValue(repeat.id).useRepeatDetails).isTrue()
+    }
 }

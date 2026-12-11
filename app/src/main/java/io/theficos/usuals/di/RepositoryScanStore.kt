@@ -65,7 +65,7 @@ class RepositoryScanStore(
         ProductType.FOOD -> null
     }
 
-    override suspend fun add(offer: ScanNameOffer, name: String): ItemId = items.transaction {
+    override suspend fun add(offer: ScanNameOffer, name: String, quantity: Quantity?): ItemId = items.transaction {
         val trimmed = name.trim()
         require(trimmed.any(Char::isLetter))
         val facts = history.snapshot()
@@ -81,6 +81,6 @@ class RepositoryScanStore(
         if (offer.category != null && existing?.category == null) {
             history.savePreference((existing ?: ItemPreference(key)).copy(key = key, category = offer.category.name))
         }
-        items.add(ParsedItem(trimmed), gtin = offer.gtin)
+        items.add(ParsedItem(trimmed, quantity), gtin = offer.gtin)
     }
 }

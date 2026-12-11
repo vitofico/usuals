@@ -20,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import com.google.common.truth.Truth.assertThat
 import io.theficos.usuals.model.ItemId
@@ -76,7 +77,7 @@ class ListScreenTest {
 
         compose.onNodeWithText("Type below, hold to speak, or scan a barcode.").assertIsDisplayed()
         // The band is still there and still says what to do with it.
-        compose.onNodeWithText("Hold to speak").assertIsDisplayed()
+        compose.onNodeWithTag(CaptureBandTag).assertIsDisplayed().assertContentDescriptionEquals("Hold to speak").assertHasClickAction()
     }
 
     @Test
@@ -153,7 +154,7 @@ class ListScreenTest {
         compose.setContent { UsualsTheme { ListContent(state = state, actions = ListActions()) } }
 
         compose.onNodeWithText("dos litros de").assertIsDisplayed()
-        compose.onNodeWithText("Listening").assertIsDisplayed()
+        compose.onNodeWithTag(CaptureBandTag).assertIsDisplayed().assertContentDescriptionEquals("Listening").assertHasClickAction()
     }
 
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -181,22 +182,19 @@ class ListScreenTest {
             }
         }
 
-        compose.onNodeWithText("Hold to speak").assertIsDisplayed()
-        compose.onNodeWithTag(CaptureBandTag).assertIsDisplayed()
-            .assertContentDescriptionEquals("Hold to speak").performTouchInput {
-                down(center)
-                advanceEventTime(200)
-            }
+        compose.onNodeWithTag(CaptureBandTag).assertIsDisplayed().assertContentDescriptionEquals("Hold to speak").assertHasClickAction()
+        compose.onNodeWithTag(CaptureBandTag).performTouchInput {
+            down(center)
+            advanceEventTime(200)
+        }
         compose.runOnIdle {
             assertThat(started).isEqualTo(1)
             assertThat(ended).isEqualTo(0)
         }
-        compose.onNodeWithText("Listening").assertIsDisplayed()
-        compose.onNodeWithTag(CaptureBandTag).assertContentDescriptionEquals("Listening")
+        compose.onNodeWithTag(CaptureBandTag).assertIsDisplayed().assertContentDescriptionEquals("Listening").assertHasClickAction()
         compose.onNodeWithTag(CaptureBandTag).performTouchInput { up() }
         compose.runOnIdle { assertThat(ended).isEqualTo(1) }
-        compose.onNodeWithText("Hold to speak").assertIsDisplayed()
-        compose.onNodeWithTag(CaptureBandTag).assertContentDescriptionEquals("Hold to speak")
+        compose.onNodeWithTag(CaptureBandTag).assertIsDisplayed().assertContentDescriptionEquals("Hold to speak").assertHasClickAction()
     }
 
     @Test
@@ -242,11 +240,11 @@ class ListScreenTest {
         compose.setContent { UsualsTheme { ListContent(state = state, actions = ListActions()) } }
 
         compose.onNodeWithTag(DraftFieldTag).assertIsDisplayed()
-        compose.onNodeWithText("Type what you need").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Items to add").assertIsDisplayed().assert(hasSetTextAction())
         compose.onNodeWithText("Dictation is not available on this phone, type what you need.")
             .assertIsDisplayed()
         // The band is still the band: no modal took the screen over.
-        compose.onNodeWithText("Hold to speak").assertDoesNotExist()
+        compose.onNodeWithTag(CaptureBandTag).assertDoesNotExist()
     }
     @Test fun capture_matches_are_inline_and_apply_multiple_choices_together() {
         val first = item("banana", "bananna", Quantity.pieces(3))

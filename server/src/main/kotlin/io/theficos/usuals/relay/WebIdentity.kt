@@ -6,7 +6,7 @@ import java.sql.Connection
 import java.util.UUID
 
 @Serializable data class WebAuthConfig(val enabled: Boolean, val loginPath: String? = null, val oidcEnabled: Boolean = false, val localEnabled: Boolean = false,
-    val registrationPath: String? = null, val emailInvitations: Boolean = false, val invitationOnly: Boolean = false)
+    val registrationPath: String? = null, val emailInvitations: Boolean = false, val invitationOnly: Boolean = false, val directoryVisibility: String = "all")
 @Serializable data class WebUser(val id: String, val displayName: String, val email: String?, val admin: Boolean, val disabled: Boolean, val createdAt: Long, val lastLoginAt: Long, val issuer: String, val subject: String, val username: String? = null)
 @Serializable data class WebMe(val user: WebUser, val csrfToken: String, val expiresAt: Long, val limits: AccountLimitView? = null) { override fun toString() = "WebMe([redacted])" }
 @Serializable data class WebSessionView(val id: String, val createdAt: Long, val expiresAt: Long, val current: Boolean)

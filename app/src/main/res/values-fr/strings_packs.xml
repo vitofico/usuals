@@ -23,8 +23,6 @@
     <string name="pack_note">Notes</string>
     <string name="pack_store">Magasin</string>
     <string name="pack_category_auto">Catégorie automatique</string>
-    <string name="pack_export">Exporter les lots</string>
-    <string name="pack_import">Importer les lots</string>
     <string name="receipt_compare">Comparez chaque ligne avec la photo originale.</string>
     <string name="receipt_correct_line">Corriger la ligne</string>
     <string name="pack_add_failed">Impossible d’ajouter ces articles. Les listes partagées nécessitent un serveur compatible avec les lots. Vérifiez la connexion et la version du serveur. La vérification est conservée.</string>

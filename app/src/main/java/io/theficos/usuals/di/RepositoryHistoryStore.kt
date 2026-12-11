@@ -16,7 +16,7 @@ class RepositoryHistoryStore(
     private val smart: SmartStore,
     private val tools: ShoppingToolsStore? = null,
     private val deletionSupported: suspend (String) -> Boolean = { true },
-) : ScopedHistoryStore {
+) : ScopedHistoryStore, io.theficos.usuals.ui.history.ShoppingDocumentSource {
     private val json = Json { encodeDefaults = true }
     override suspend fun rebuy(rows: List<io.theficos.usuals.model.Purchase>, scope: String): Int = smart.addAgain(rows.map {
         SavedShoppingItem(it.id.value, it.name, it.quantity?.amount, it.quantity?.unit?.name, it.gtin?.value)
@@ -30,16 +30,31 @@ class RepositoryHistoryStore(
         if (!deletionSupported(scope)) throw io.theficos.usuals.ui.history.HistoryDeletionUnsupported()
         return repository.deleteTrip(tripId, scope)
     }
-    override suspend fun exportJson(): String {
-        val base = repository.exportJson()
-        val personal = tools ?: return base
+    override suspend fun selectedName() = repository.selectedName()
+    override suspend fun listName(scope: String) = repository.listName(scope)
+    override suspend fun previewJson(text: String): io.theficos.usuals.data.local.ShoppingArchivePreview {
+        io.theficos.usuals.data.local.ShoppingArchiveContract.checkSize(text)
+        val root = json.parseToJsonElement(text).jsonObject
+        if (root.containsKey("occasionPacks")) {
+            val packs = json.decodeFromJsonElement<List<OccasionPack>>(root.getValue("occasionPacks"))
+            requireNotNull(tools).validateImport(PortableShoppingPreferences(packs = packs))
+            return io.theficos.usuals.data.local.ShoppingArchivePreview(emptyList())
+        }
+        if (root["formatVersion"]?.jsonPrimitive?.intOrNull != 3) return repository.previewJson(text)
+        val portable = json.decodeFromJsonElement<PortableShoppingPreferences>(root.getValue("personalShopping"))
+        requireNotNull(tools).validateImport(portable)
+        return repository.previewJson(JsonObject(root - "personalShopping" + ("formatVersion" to JsonPrimitive(2))).toString())
+    }
+    override suspend fun exportJson(): String = shoppingDocument().toString().also(io.theficos.usuals.data.local.ShoppingArchiveContract::checkSize)
+    override suspend fun shoppingDocument(): JsonObject {
+        val root = repository.exportDocument()
+        val personal = tools ?: return root
         check(!personal.state.value.unavailable)
-        val root = json.parseToJsonElement(base).jsonObject
         return JsonObject(root + mapOf("formatVersion" to JsonPrimitive(3),
-            "personalShopping" to json.encodeToJsonElement(personal.state.value.portable))).toString()
+            "personalShopping" to json.encodeToJsonElement(personal.state.value.portable)))
     }
     override suspend fun importJson(text: String) {
-        require(text.toByteArray().size <= 10 * 1024 * 1024)
+        io.theficos.usuals.data.local.ShoppingArchiveContract.checkSize(text)
         val root = json.parseToJsonElement(text).jsonObject
         if (root.containsKey("occasionPacks")) {
             val packs = json.decodeFromJsonElement<List<OccasionPack>>(root.getValue("occasionPacks"))
@@ -55,7 +70,9 @@ class RepositoryHistoryStore(
         repository.importJson(JsonObject(root - "personalShopping" + ("formatVersion" to JsonPrimitive(2))).toString())
         personal.importPortable(portable)
     }
+    override fun pastItemCount(text: String) = parser.parse(text).size
     override suspend fun importPast(text: String, date: Long) = repository.importPast(parser.parse(text), date)
+    override suspend fun importPast(text: String, date: Long, operationId: String, scope: String) = repository.importPast(parser.parse(text), date, operationId, scope)
 }
 
 class PreferencePromptMemory(context: Context) : PromptMemory {

@@ -31,7 +31,10 @@ class HistoryRepositoryTest {
     private fun id() = "id-${ids.incrementAndGet()}"
     private fun database() = Room.inMemoryDatabaseBuilder(
         ApplicationProvider.getApplicationContext(), UsualsDatabase::class.java,
-    ).allowMainThreadQueries().setQueryExecutor { it.run() }.setTransactionExecutor { it.run() }.build()
+    ).allowMainThreadQueries().setQueryExecutor { it.run() }.setTransactionExecutor { it.run() }
+        .addCallback(object : androidx.room.RoomDatabase.Callback() {
+            override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) { initializeLocalList(db, LOCAL_LIST_ID) }
+        }).build()
 
     @Before fun setUp() {
         database = database()
@@ -39,6 +42,61 @@ class HistoryRepositoryTest {
         history = HistoryRepository(database, items, { now }, ::id)
     }
     @After fun tearDown() = database.close()
+
+    @Test fun `retained empty trips and a second list round trip after purchase compaction`() = runTest {
+        val first = database.listDao().selected()
+        database.historyDao().insertTrip(TripEntity("oldest", 0, first))
+        database.historyDao().insertTrip(TripEntity("retained", 10, first))
+        database.historyDao().insertPurchases((1..5000).map { PurchaseEntity("bought-$it", "retained", "milk", "Milk", boughtAt = it.toLong(), listId = first) })
+        val other = ListRepository(database) { "second" }.create("Second")
+        items.add(ParsedItem("Bread"))
+        val archive = history.exportJson()
+        val destination = database()
+        try {
+            val restored = HistoryRepository(destination, ItemRepository(destination))
+            restored.importJson(archive)
+            assertThat(restored.snapshot(first).trips.map { it.id }).containsExactly("oldest", "retained")
+            assertThat(restored.snapshot(first).purchases).hasSize(5000)
+            assertThat(destination.itemDao().active(listId = other).single().name).isEqualTo("Bread")
+        } finally { destination.close() }
+    }
+
+    @Test fun `one hundred and one lists and archived state round trip`() = runTest {
+        repeat(101) { index -> database.listDao().insert(ListEntity("list-$index", "List $index", archived = index == 0)) }
+        val archive = history.exportJson()
+        val destination = database()
+        try {
+            HistoryRepository(destination, ItemRepository(destination)).importJson(archive)
+            assertThat(destination.listDao().find("list-0")!!.archived).isTrue()
+            assertThat(destination.listDao().all().map { it.id }).containsAtLeastElementsIn((0..100).map { "list-$it" })
+        } finally { destination.close() }
+    }
+
+    @Test fun `an eleven MiB shopping payload uses the same export and import limit`() = runTest {
+        val first = database.listDao().selected()
+        val second = ListRepository(database) { "large-second" }.create("Second")
+        for (scope in listOf(first, second)) repeat(700) { index -> database.itemDao().insert(ItemEntity("$scope-$index", "x".repeat(8000), "Item $index", "item $index", createdAt = 1, updatedAt = 1, listId = scope)) }
+        val archive = history.exportJson()
+        assertThat(archive.toByteArray().size).isGreaterThan(11 * 1024 * 1024)
+        val destination = database()
+        try {
+            HistoryRepository(destination, ItemRepository(destination)).importJson(archive)
+            assertThat(destination.itemDao().active(listId = first)).hasSize(700)
+            assertThat(destination.itemDao().active(listId = second)).hasSize(700)
+        } finally { destination.close() }
+    }
+
+    @Test fun `dated import operation is idempotent and preview does not write`() = runTest {
+        history.importPast(listOf(ParsedItem("milk")), 10, "operation")
+        history.importPast(listOf(ParsedItem("milk")), 10, "operation")
+        assertThat(history.snapshot().purchases).hasSize(1)
+        val archive = history.exportJson()
+        val before = database.listDao().all()
+        val preview = history.previewJson(archive)
+        assertThat(preview.skipped).isEqualTo(1)
+        assertThat(database.listDao().all()).isEqualTo(before)
+        assertThat(history.exportJson()).isEqualTo(archive)
+    }
 
     @Test fun `finish records final state once and preserves each check date`() = runTest {
         val milk = items.add(ParsedItem("milk", Quantity(1.0, MeasureUnit.LITRE)))
@@ -92,7 +150,7 @@ class HistoryRepositoryTest {
     }
 
     @Test fun `delete removes finished and imported shops without changing the active list`() = runTest {
-        database.listDao().insert(ListEntity(LOCAL_LIST_ID, "Groceries"))
+        database.listDao().update(ListEntity(LOCAL_LIST_ID, "Groceries"))
         val milk = items.add(ParsedItem("milk"))
         items.setChecked(milk, true)
         val finished = history.finish()!!
@@ -263,8 +321,10 @@ class HistoryRepositoryTest {
             val secondHistory = HistoryRepository(second, secondItems, { now }, ::id)
             val rewrites = second.projectionRewrites()
             secondHistory.importJson(exported)
-            // One for the import chunks, one for the preferences and one for the aliases, not one per row.
-            assertThat(rewrites()).isEqualTo(3)
+            assertThat(secondHistory.snapshot()).isEqualTo(history.snapshot())
+            assertThat(secondItems.items()).isEqualTo(items.items())
+            // Bound write amplification while allowing unchanged projection chunks to stay in place.
+            assertThat(rewrites()).isAtMost(3)
             secondHistory.importJson(exported)
             assertThat(secondHistory.snapshot()).isEqualTo(history.snapshot())
             assertThat(secondItems.items()).isEqualTo(items.items())

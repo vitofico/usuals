@@ -69,6 +69,8 @@ val stageRobolectricSdk by tasks.registering(Sync::class) {
 subprojects {
     tasks.withType<Test>().configureEach {
         timeout.set(Duration.ofMinutes(10))
+        // Preserve the last test name when a worker exceeds its budget before XML is written.
+        if (System.getenv("USUALS_CI") == "true") testLogging.events("started", "failed", "skipped")
 
         dependsOn(stageRobolectricSdk)
         systemProperty("robolectric.offline", "true")

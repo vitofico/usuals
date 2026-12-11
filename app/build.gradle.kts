@@ -93,6 +93,7 @@ dependencies {
     implementation(libs.androidx.navigation.compose)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.zip4j)
     implementation(libs.androidx.security.crypto)
 
     // CameraX lives here as well as in :capture, deliberately.

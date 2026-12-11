@@ -24,12 +24,12 @@ import io.theficos.usuals.model.Gtin
 import io.theficos.usuals.model.Item
 import io.theficos.usuals.model.ItemVersion
 import io.theficos.usuals.model.ItemTransferResult
+import io.theficos.usuals.model.Quantity
 import io.theficos.usuals.model.ItemId
 import io.theficos.usuals.model.ShoppingSnapshot
 import io.theficos.usuals.parse.ParsedItem
 import io.theficos.usuals.parse.Normalizer
 import io.theficos.usuals.parse.UtteranceParser
-import io.theficos.usuals.parse.toItem
 import io.theficos.usuals.ui.shopping.favoritesOnList
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -63,16 +63,13 @@ import java.util.UUID
  * state update and a coroutine, never a wait. The item appears because the
  * store's own query emits it, which is the same path a housemate's item takes.
  *
- * Nothing here reads the wall clock or formats a sentence. The clock and the id
- * generator are parameters, so a test can build a list at a fixed instant with
- * predictable ids, and every user-facing string lives in `strings.xml` and is
- * resolved by the composable.
+ * The clock is injected, storage owns capture identities, and user-facing copy
+ * is resolved by the composable from string resources.
  */
 class ListViewModel(
     private val store: ItemStore,
     private val parser: UtteranceParser,
     private val speech: SpeechSource,
-    private val newItemId: () -> ItemId = { ItemId(UUID.randomUUID().toString()) },
     private val clock: () -> Long = System::currentTimeMillis,
     private val historyStore: HistoryStore = NoHistoryStore,
     private val smartStore: SmartStore = NoSmartStore,
@@ -130,10 +127,12 @@ class ListViewModel(
          * the screen and the band goes straight to the keyboard.
          */
         val speechBlocked: Boolean = false,
+        val speechRoute: SpeechRoute = SpeechRoute.UNAVAILABLE,
     )
 
-    private val screen = MutableStateFlow(ScreenState(basketAvailable = basket?.enabled() == true))
+    private val screen = MutableStateFlow(ScreenState(basketAvailable = basket?.enabled() == true, speechRoute = speech.route()))
     private val captureLock = kotlinx.coroutines.sync.Mutex()
+    private val hiddenDrafts = mutableMapOf<String, CaptureState.Typing>()
     private var removalToken = 0L
     private var productJob: Job? = null
     private var scanNameGeneration = 0
@@ -240,7 +239,7 @@ class ListViewModel(
             recipeJob?.cancel()
             basketJob?.cancel()
             scanNameGeneration++
-            screen.value = ScreenState(speechBlocked = screen.value.speechBlocked, basketAvailable = screen.value.basketAvailable, busy = true)
+            screen.value = ScreenState(speechBlocked = screen.value.speechBlocked, basketAvailable = screen.value.basketAvailable, speechRoute = speech.route(), busy = true)
             try { change() }
             catch (_: Exception) { screen.update { it.copy(historyError = true) } }
             finally { screen.update { it.copy(busy = false) } }
@@ -257,7 +256,7 @@ class ListViewModel(
         // Returning tomorrow can make recent purchases eligible without any database write.
         listingTime.value = clock()
         val available = basket?.enabled() == true
-        screen.update { it.copy(basketAvailable = available, basket = it.basket.takeIf { available }) }
+        screen.update { it.copy(basketAvailable = available, basket = it.basket.takeIf { available }, speechRoute = speech.route()) }
         refreshPrompts(shopping.value.items, shopping.value.history)
         refreshOffers(shopping.value.items, shopping.value.history)
         viewModelScope.launch { maintainRepeats(shopping.value.items, shopping.value.history) }
@@ -269,7 +268,15 @@ class ListViewModel(
         catch (_: Exception) { screen.update { it.copy(historyError = true) } }
     }
 
-    fun onEditItem(id: ItemId) { val item = shopping.value.items.firstOrNull { it.id == id } ?: return; onEditRow(toRow(item, smartStore.present(listOf(item), shopping.value.history)[id], BarcodeMemory(shopping.value.history))) }
+    fun onEditItem(id: ItemId) {
+        val snapshot = shopping.value
+        val request = screen.value
+        val item = snapshot.items.firstOrNull { it.id == id } ?: return
+        viewModelScope.launch {
+            val row = withContext(compute) { toRow(item, smartStore.present(listOf(item), snapshot.history)[id], BarcodeMemory(snapshot.history)) }
+            if (screen.value == request && shopping.value.listId == snapshot.listId && shopping.value.items.any { it.id == id && it.version == item.version }) onEditRow(row)
+        }
+    }
     fun onEditRow(row: ListRow) { screen.update { it.copy(editingId = row.id, editingSnapshot = row, editingConflictId = null, prompt = null) } }
     fun onDismissEdit() {
         screen.update { it.copy(editingId = null, editingConflictId = null) }
@@ -410,14 +417,14 @@ class ListViewModel(
         screen.update { it.copy(scanNames = it.scanNames.filterNot { offer -> offer.gtin == gtin }) }
         queueScanName(gtin, scanNameGeneration)
     }
-    fun onConfirmScanName(gtin: Gtin, name: String) {
+    fun onConfirmScanName(gtin: Gtin, name: String, quantity: Quantity? = null) {
         val offer = screen.value.scanNames.firstOrNull { it.gtin == gtin } ?: return
         val scans = scanStore ?: return
         if (screen.value.busy || !name.any(Char::isLetter)) return
         screen.update { it.copy(busy = true) }
         viewModelScope.launch {
             try {
-                scans.add(offer, name)
+                scans.add(offer, name, quantity)
                 screen.update { it.copy(busy = false, scanNames = it.scanNames.filterNot { pending -> pending.gtin == gtin },
                     lastScan = ScanResult(gtin, name.trim())) }
             } catch (cancelled: CancellationException) { throw cancelled }
@@ -429,7 +436,7 @@ class ListViewModel(
 
     fun onOpenRecipe(url: String = "") {
         recipeJob?.cancel()
-        screen.update { it.copy(recipe = RecipeUiState(url), prompt = null, editingId = null, repeatOffer = null) }
+        screen.update { it.copy(recipe = RecipeUiState(url, disclosure = recipeStore.disclosure()), prompt = null, editingId = null, repeatOffer = null) }
         if (url.isNotBlank()) onReadRecipe()
     }
     fun onDismissRecipe() { recipeJob?.cancel(); screen.update { it.copy(recipe = null) } }
@@ -475,6 +482,12 @@ class ListViewModel(
         runRecipe { recipeStore.read(state.url.trim()) }
     }
     fun onRecipeModel() {
+        val current = screen.value.recipe ?: return
+        val disclosure = recipeStore.disclosure()
+        if (current.disclosure != disclosure) {
+            screen.update { it.copy(recipe = current.copy(disclosure = disclosure)) }
+            return
+        }
         when (val source = screen.value.recipe?.result) {
             is RecipeLoad.Unstructured -> runRecipe { recipeStore.model(source.url, source.text) }
             is RecipeLoad.Photo -> runRecipe { recipeStore.photo(source.image) }
@@ -492,6 +505,34 @@ class ListViewModel(
                 i.takeIf { row.reason == IngredientReason.NONE }
             }?.toSet().orEmpty()
             screen.update { it.copy(recipe = it.recipe?.copy(busy = false, result = result, selected = selected)) }
+        }
+    }
+    fun onRecipeChoose(index: Int) {
+        val choices = screen.value.recipe?.result as? RecipeLoad.Choices ?: return
+        val document = choices.documents.getOrNull(index) ?: return
+        runRecipe { recipeStore.choose(choices.url, document) }
+    }
+    fun onRecipeEdit(index: Int, item: io.theficos.usuals.parse.ParsedItem) = changeRecipe { review -> recipeStore.revise(review, index, item) }
+    fun onRecipePantry(key: String, keep: Boolean) = changeRecipe { review -> recipeStore.pantry(review, key, keep) }
+    fun onRecipeScale(target: Double) = changeRecipe { review ->
+        val original = io.theficos.usuals.recipe.RecipeScaling.servings(review.servings) ?: return@changeRecipe review
+        review.copy(rows = io.theficos.usuals.recipe.RecipeScaling.scale(review.rows, original, target), servings = target.toString())
+    }
+    private fun changeRecipe(change: suspend (RecipeLoad.Review) -> RecipeLoad.Review) {
+        val current = screen.value.recipe ?: return
+        val review = current.result as? RecipeLoad.Review ?: return
+        if (current.busy) return
+        val originals = review.rows.filterIndexed { index, _ -> index in current.selected }.map { it.original }
+        screen.update { it.copy(recipe = current.copy(busy = true)) }
+        recipeJob = viewModelScope.launch {
+            try {
+                val changed = change(review)
+                val selected = changed.rows.mapIndexedNotNull { index, row -> index.takeIf {
+                    row.reason != IngredientReason.ON_LIST && originals.any { source -> ("; " + row.original + "; ").contains("; " + source + "; ") }
+                } }.toSet()
+                screen.update { it.copy(recipe = current.copy(busy = false, result = changed, selected = selected)) }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { screen.update { it.copy(recipe = current.copy(busy = false)) } }
         }
     }
     fun onRecipeToggle(index: Int) {
@@ -516,17 +557,12 @@ class ListViewModel(
         }
     }
 
-    fun onQuantityHint(id: ItemId) {
-        viewModelScope.launch {
-            try { smartStore.applyQuantityHint(id) }
-            catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { screen.update { it.copy(historyError = true) } }
-        }
-    }
+    private fun ScreenState.hasActiveSheet(): Boolean = editingId != null || productInfo != null || basket != null ||
+        transfer != null || transferResult != null || captureMatches.isNotEmpty() || recipe != null || review != null || scanNames.isNotEmpty()
 
     private fun refreshOffers(rows: List<Item>, facts: HistorySnapshot) {
         val current = screen.value
-        if (current.busy || current.prompt != null || current.editingId != null || current.transfer != null || current.transferResult != null || current.captureMatches.isNotEmpty() || current.repeatOffer != null || current.recipe != null || current.review != null || current.scanNames.isNotEmpty()) return
+        if (current.busy || current.capture != CaptureState.Idle || current.prompt != null || current.repeatOffer != null || current.hasActiveSheet()) return
         val offer = smartStore.repeatOffers(rows, facts).firstOrNull { claimPrompt("repeat_offer:${it.key}", "v1") }
         if (offer != null) screen.update { it.copy(repeatOffer = offer) }
     }
@@ -545,19 +581,19 @@ class ListViewModel(
         }
     }
 
-    private suspend fun addCaptured(additions: List<Item>) = captureLock.withLock {
+    private suspend fun addCaptured(additions: List<CapturedDraft>) = captureLock.withLock {
         val snapshot = shopping.value
         val aliases = snapshot.history.aliases.associate { it.fromKey to it.toKey }
         val scope = snapshot.listId
         val named = additions.map { incoming ->
-            val usual = smartStore.confirmedName(incoming.name, snapshot.history, snapshot.items)
-            if (usual == null) incoming else incoming.copy(name = usual, normalizedName = Normalizer.normalize(usual))
+            val usual = smartStore.confirmedName(incoming.parsed.name, snapshot.history, snapshot.items)
+            if (usual == null) incoming else incoming.copy(parsed = incoming.parsed.copy(name = usual))
         }
         // Persist originals first, even if matching, navigation, or the process is interrupted.
         val captured = store.capture(named)
         val proposed = named.map { incoming ->
-            smartStore.nameMatches(incoming.name, snapshot.history, snapshot.items)
-                .filterNot { captureMatchMemory.declined(scope, incoming.normalizedName, it.item.key) }
+            smartStore.nameMatches(incoming.parsed.name, snapshot.history, snapshot.items)
+                .filterNot { captureMatchMemory.declined(scope, Normalizer.normalize(incoming.parsed.name), it.item.key) }
         }
         val reviews = captured.zip(proposed).mapNotNull { (incoming, matches) ->
             if (matches.isEmpty()) null else CaptureMatchReview(incoming, matches)
@@ -643,8 +679,7 @@ class ListViewModel(
 
     fun onOpenReview() {
         val current = screen.value
-        if (current.busy || current.review != null || current.capture != CaptureState.Idle ||
-            current.editingId != null || current.recipe != null || current.scanNames.isNotEmpty()) return
+        if (current.busy || current.capture != CaptureState.Idle || current.hasActiveSheet()) return
         val snapshot = shopping.value
         if (directoryStore !== NoListDirectory && directory.value.selected != snapshot.listId) return
         val startedAt = clock()
@@ -729,17 +764,18 @@ class ListViewModel(
 
     fun onAutocomplete(memory: ItemMemory) {
         val typing = screen.value.capture as? CaptureState.Typing ?: return
+        if (typing.saving) return
+        screen.update { it.copy(capture = typing.copy(saving = true)) }
         val parsed = parser.parse(typing.draft)
         val selected = ParsedItem(memory.name, parsed.lastOrNull()?.quantity, parsed.lastOrNull()?.note)
         val drafts = parsed.dropLast(1) + selected
-        screen.update { it.copy(capture = typing.copy(draft = "")) }
         viewModelScope.launch {
-            val now = clock()
-            val start = nextPosition()
-            store.add(drafts.mapIndexed { index, draft -> draft.toItem(
-                id = newItemId(), rawText = typing.draft,
-                position = start + index, clock = { now },
-            ) })
+            try {
+                store.capture(drafts.map { CapturedDraft(it, typing.draft) })
+                hiddenDrafts.remove(shopping.value.listId)
+                screen.update { if ((it.capture as? CaptureState.Typing)?.draft == typing.draft) it.copy(capture = typing.copy(draft = "", unrecognized = false, saving = false)) else it }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { screen.update { it.copy(capture = typing, historyError = true) } }
         }
     }
 
@@ -754,8 +790,7 @@ class ListViewModel(
     }
 
     private fun refreshPrompts(rows: List<Item>, history: HistorySnapshot) {
-        if (screen.value.busy || screen.value.prompt != null || screen.value.editingId != null || screen.value.transfer != null || screen.value.transferResult != null ||
-            screen.value.captureMatches.isNotEmpty() || screen.value.repeatOffer != null || screen.value.recipe != null || screen.value.review != null || screen.value.scanNames.isNotEmpty()) return
+        if (screen.value.busy || screen.value.capture != CaptureState.Idle || screen.value.prompt != null || screen.value.repeatOffer != null || screen.value.hasActiveSheet()) return
         val purchasedIds = history.purchases.map { it.id }.toSet()
         val current = rows.filterNot { it.id in purchasedIds }
         val stale = current.filter { it.checked && it.checkedAt?.let { at -> at <= clock() - 12 * 60 * 60 * 1000L } == true }
@@ -814,13 +849,13 @@ class ListViewModel(
         listening?.cancel()
         listening = null
         speech.stop()
-        screen.update { it.copy(capture = CaptureState.Typing(), editingId = null) }
+        screen.update { it.copy(capture = hiddenDrafts.remove(shopping.value.listId) ?: CaptureState.Typing(), editingId = null) }
     }
 
     /** The band has been pressed. */
     fun onCaptureStart() {
         val current = screen.value
-        if (current.capture is CaptureState.Typing) return
+        if (current.capture is CaptureState.Typing || captureLock.isLocked) return
         if (!current.speechBlocked && speech.isAvailable()) {
             startListening()
         } else {
@@ -842,6 +877,14 @@ class ListViewModel(
         if (screen.value.capture is CaptureState.Listening) speech.stop()
     }
 
+    fun onCaptureCancel() {
+        val capture = screen.value.capture as? CaptureState.Listening ?: return
+        listening?.cancel()
+        listening = null
+        speech.stop()
+        screen.update { it.copy(capture = if (capture.partial.isBlank()) CaptureState.Idle else CaptureState.Typing(capture.partial)) }
+    }
+
     /**
      * The microphone was refused. Latch it, and open the keyboard now rather
      * than at the next press, so the gesture the person just made still ends in
@@ -861,14 +904,15 @@ class ListViewModel(
 
     fun onDraftChange(text: String) {
         screen.update {
-            if (it.capture is CaptureState.Typing) it.copy(capture = it.capture.copy(draft = text)) else it
+            if (it.capture is CaptureState.Typing && !it.capture.saving) it.copy(capture = it.capture.copy(draft = text, unrecognized = false)) else it
         }
     }
 
     fun onDraftSubmit() {
         val capture = screen.value.capture
-        if (capture !is CaptureState.Typing) return
+        if (capture !is CaptureState.Typing || capture.saving) return
         if (capture.draft.isBlank()) return
+        screen.update { it.copy(capture = capture.copy(saving = true)) }
         // The field stays open with an empty draft: on a phone with no
         // recogniser this is the only way to add anything, and three items
         // should not cost three round trips to the band.
@@ -877,6 +921,10 @@ class ListViewModel(
     }
 
     fun onDraftDismiss() {
+        if ((screen.value.capture as? CaptureState.Typing)?.saving == true) return
+        (screen.value.capture as? CaptureState.Typing)?.let { draft ->
+            if (draft.draft.isNotBlank()) hiddenDrafts[shopping.value.listId] = draft
+        }
         screen.update { it.copy(capture = CaptureState.Idle) }
     }
 
@@ -927,30 +975,22 @@ class ListViewModel(
         }
     }
 
-    /**
-     * Parse an utterance and append what it produced.
-     *
-     * The band is released before the write is awaited, so the surface is ready
-     * for the next thing the person says while the row is still being written.
-     * All items from one utterance carry one timestamp, taken once: they were
-     * said in one breath and ordering them by a millisecond of drift would be
-     * an invention.
-     */
+    /** A capture remains editable until storage has accepted its parsed drafts. */
     private suspend fun commit(utterance: String, next: CaptureState) {
-        screen.update { it.copy(capture = next) }
         val parsed = parser.parse(utterance)
-        if (parsed.isEmpty()) return
-        val now = clock()
-        val start = nextPosition()
-        val additions = parsed.mapIndexed { index, draft ->
-            draft.toItem(
-                id = newItemId(),
-                rawText = utterance,
-                position = start + index,
-                clock = { now },
-            )
+        if (parsed.isEmpty()) {
+            screen.update { it.copy(capture = if (utterance.isBlank()) next else
+                CaptureState.Typing(utterance, (next as? CaptureState.Typing)?.becauseSpeechIsUnavailable ?: false, unrecognized = true)) }
+            return
         }
-        addCaptured(additions)
+        try {
+            addCaptured(parsed.map { CapturedDraft(it, utterance) })
+            hiddenDrafts.remove(shopping.value.listId)
+            screen.update { it.copy(capture = next) }
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) {
+            screen.update { it.copy(capture = CaptureState.Typing(utterance), historyError = true) }
+        }
     }
 
     /**
@@ -981,7 +1021,6 @@ class ListViewModel(
     }
 
     /** New items go to the end of the list, which is where they were said. */
-    private fun nextPosition(): Double = (shopping.value.items.maxOfOrNull { it.position } ?: 0.0) + 1.0
 
     // The list -----------------------------------------------------------
 
@@ -1086,10 +1125,17 @@ class ListViewModel(
         screen.update { it.copy(editingId = null) }
         viewModelScope.launch { store.remove(row.id, row.version) }
     }
-    fun onHintRow(row: ListRow) { val quantity = row.quantityHint ?: return; viewModelScope.launch { smartStore.acceptQuantityHint(row.id, quantity, row.version) } }
+    fun onHintRow(row: ListRow) {
+        val quantity = row.quantityHint ?: return
+        viewModelScope.launch {
+            try { smartStore.acceptQuantityHint(row.id, quantity, row.version) }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { screen.update { it.copy(historyError = true) } }
+        }
+    }
     fun onCheckedChange(id: ItemId, checked: Boolean) {
         screen.update { it.copy(editingId = null) }
-        viewModelScope.launch { store.setChecked(id, checked) }
+        viewModelScope.launch { store.setChecked(id, checked, shopping.value.items.firstOrNull { it.id == id }?.version) }
     }
 
     fun onToggleCheckedSection() {
@@ -1098,7 +1144,7 @@ class ListViewModel(
 
     fun onConfirmRemove(id: ItemId) {
         screen.update { it.copy(editingId = null) }
-        viewModelScope.launch { store.remove(id) }
+        viewModelScope.launch { store.remove(id, shopping.value.items.firstOrNull { it.id == id }?.version) }
     }
 
     override fun onCleared() {
@@ -1194,6 +1240,7 @@ class ListViewModel(
             busy = screen.busy,
             historyError = screen.historyError,
             capture = screen.capture,
+            speechRoute = screen.speechRoute,
             editing = if (screen.editingId == null) null else screen.editingSnapshot ?: listed.ordered.firstOrNull { it.id == screen.editingId }?.let { toRow(it, listed.presentation[it.id], listed.memory) },
             transfer = screen.transfer?.takeIf { it.source.id == listed.snapshot.listId },
             transferResult = screen.transferResult,
@@ -1216,6 +1263,7 @@ class ListViewModel(
             category = presentation?.category ?: Category.OTHER,
             categoryOverride = presentation?.override,
             repeatEveryDays = presentation?.repeatEveryDays,
+            useRepeatDetails = presentation?.useRepeatDetails ?: false,
             fromSuggestion = item.fromSuggestion,
             quantityHint = presentation?.quantityHint,
             store = item.store,

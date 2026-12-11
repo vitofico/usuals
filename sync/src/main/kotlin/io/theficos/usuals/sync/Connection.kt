@@ -135,7 +135,7 @@ class ConnectionClient(private val store: SyncStateStore, private val transport:
             val sameAttempt = state.connecting?.let { it.origin == pending.origin && it.info == pending.info &&
                 it.ticket == pending.ticket && it.verifier == pending.verifier && it.device.publicKeys == pending.device.publicKeys } == true
             if (sameAttempt && state.connection == null) {
-                accepted = true; state.copy(connection = connection, connecting = null)
+                accepted = true; state.copy(connection = connection, connecting = null, requiresUploadApproval = true)
             } else {
                 // A concurrent poll may already have committed this same grant and enabled AI.
                 accepted = state.connection?.let { it.origin == connection.origin && it.token == connection.token } == true
@@ -154,7 +154,7 @@ class ConnectionClient(private val store: SyncStateStore, private val transport:
     fun enableAi(enabled: Boolean, revision: String? = null) { store.update { it.copy(connection = it.connection?.copy(aiEnabled = enabled, aiRevision = revision)) } }
     suspend fun disconnect() {
         try { if (current() != null) request<ConnectResult>("POST", "/v1/connection/logout") }
-        finally { store.update { it.copy(connection = null, connecting = null) } }
+        finally { store.update { it.copy(connection = null, connecting = null, requiresUploadApproval = false) } }
     }
     suspend inline fun <reified T> request(method: String, path: String, body: Any? = null, expected: ServerConnection? = null): T =
         decode(requestBytes(method, path, body, expected))

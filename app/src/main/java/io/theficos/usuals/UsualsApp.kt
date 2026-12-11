@@ -164,7 +164,7 @@ fun UsualsApp(
             val factory = remember(settingsViewModelFactory) { settingsViewModelFactory() }
             val vm: SettingsViewModel = viewModel(factory = factory)
             val seen by ServiceLocator.settingsStore.whatsNewSeen.collectAsStateWithLifecycle()
-            SettingsScreen(vm = vm, onBack = { navController.popBackStack() },
+            SettingsScreen(vm = vm, speechPreferences = ServiceLocator.speechPreferences, onBack = { navController.popBackStack() },
                 onOpenTutorial = { tutorialSession++; tutorialRequested = true },
                 onOpenAccount = { navController.navigate(Routes.ACCOUNT) },
                 onOpenAdvanced = { navController.navigate(Routes.ADVANCED) },
@@ -194,7 +194,7 @@ fun UsualsApp(
         composable(Routes.ACCOUNT) {
             val factory = remember(accountViewModelFactory) { accountViewModelFactory() }
             val vm: io.theficos.usuals.ui.account.AccountViewModel = viewModel(factory = factory)
-            io.theficos.usuals.ui.account.AccountScreen(vm, { navController.popBackStack() }, link = accountLink, onLinkConsumed = onSharedTextConsumed)
+            io.theficos.usuals.ui.account.AccountScreen(vm, { navController.popBackStack() }, onExport = { navController.navigate(Routes.HISTORY) }, link = accountLink, onLinkConsumed = onSharedTextConsumed)
         }
         composable(Routes.HISTORY) {
             val factory = remember(historyViewModelFactory) { historyViewModelFactory() }
@@ -237,7 +237,7 @@ fun UsualsApp(
             listState.scanNames.firstOrNull()?.let { offer ->
                 ScanNameSheet(
                     offer, listState.scanNames.size, listState.busy,
-                    { name -> listViewModel.onConfirmScanName(offer.gtin, name) },
+                    { name, quantity -> listViewModel.onConfirmScanName(offer.gtin, name, quantity) },
                     { listViewModel.onSkipScanName(offer.gtin) }, listViewModel::onSkipScanNames,
                     onEnableLookup = if (lookupState.loaded) ({
                         settings.setScanLookup(true)

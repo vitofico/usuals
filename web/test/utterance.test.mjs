@@ -87,3 +87,14 @@ test("keeps the person's words and a decimal comma", () => {
   assert.deepEqual(parse("añade Pan de Payés"), [item("Pan de Payés")]);
   assert.deepEqual(parse("1,5 l de leche"), [litres("leche", 1.5)]);
 });
+
+// A single corpus is also consumed by :core:parse CaptureParityTest.
+test("shared browser Android capture contract", async () => {
+  const { normalize } = await import("../src/identity.mjs");
+  const corpus = await readFile(new URL("../../core/parse/src/test/resources/capture-parity.tsv", import.meta.url), "utf8");
+  for (const line of corpus.split("\n").filter(line => line && !line.startsWith("#"))) {
+    const [input, expected] = line.split("\t");
+    const actual = parse(input).map(row => [row.name, row.quantity ?? "", row.unit ?? "", row.note ?? "", normalize(row.name)].join("~")).join("|");
+    assert.equal(actual, expected, input);
+  }
+});

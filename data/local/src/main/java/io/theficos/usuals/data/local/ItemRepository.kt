@@ -129,7 +129,7 @@ class ItemRepository(
      * Adds up to [IMPORT_BATCH] new rows, ticked or not, as one change. Capturing them one by one rewrites
      * the list snapshot once per row, which made a long note take seconds and hold the database meanwhile.
      */
-    suspend fun addBatch(rows: List<Pair<ParsedItem, Boolean>>, scope: String): List<ItemId> = database.withTransaction {
+    suspend fun addBatch(rows: List<Pair<ParsedItem, Boolean>>, scope: String, ifAbsent: Boolean = false): List<ItemId> = database.withTransaction {
         require(rows.size <= IMPORT_BATCH)
         if (rows.isEmpty()) return@withTransaction emptyList()
         require(database.listDao().find(scope)?.transferWritable() == true)
@@ -139,6 +139,21 @@ class ItemRepository(
         val entities = rows.mapIndexed { index, (parsed, checked) -> ItemEntity(newId(), parsed.name, parsed.name.trim(), Normalizer.normalize(parsed.name),
             parsed.quantity?.amount, parsed.quantity?.unit?.name, parsed.note, null, checked = checked, checkedAt = if (checked) now else null,
             position = first + index * POSITION_STEP, createdAt = now, updatedAt = now, listId = scope) }
+        if (ifAbsent) {
+            val results = replica.submitAll(scope, "pack", entities.map { row ->
+                JsonObject(row.facts(aliases) + mapOf("proposedId" to JsonPrimitive(row.id), "checkedAt" to JsonNull))
+            })
+            require(results.all { it.outcome in setOf(Outcome.APPLIED, Outcome.NO_OP) })
+            val added = entities.zip(results).filter { it.second.outcome == Outcome.APPLIED }
+            for ((entity, result) in added.filter { it.first.checked }) {
+                val row = requireNotNull(result.projection.rows[entity.id])
+                replica.submitTo(scope, "check", buildJsonObject {
+                    put("target", entity.id); put("checked", true); put("checkedAt", now); put("updatedAt", now)
+                    put("expected", buildJsonObject { put("check", row.revisions["check"]?.let(::JsonPrimitive) ?: JsonNull); put("lifecycle", row.lifecycle?.let(::JsonPrimitive) ?: JsonNull) })
+                })
+            }
+            return@withTransaction added.map { ItemId(it.first.id) }
+        }
         val result = replica.submitTo(scope, "import", buildJsonObject {
             put("rows", JsonArray(entities.map { row -> buildJsonObject {
                 put("id", row.id); put("facts", row.facts(aliases)); put("expectedLifecycle", JsonNull); put("expected", buildJsonObject { })
@@ -268,8 +283,8 @@ class ItemRepository(
         val delta = sourceKeys.associateWith { destination }
         val result = replica.submitTo(source.list, "merge", buildJsonObject {
             put("source", source.id); put("target", target.id)
-            fun expected(value: ItemVersion) = JsonObject(value.fields.mapValues { it.value?.let(::JsonPrimitive) ?: JsonNull } + ("lifecycle" to (value.lifecycle?.let(::JsonPrimitive) ?: JsonNull)))
-            put("sourceExpected", expected(source)); put("targetExpected", expected(target))
+            put("sourceExpected", source.expectedRow())
+            put("targetExpected", target.expectedRow())
             put("expectedAliasRevision", source.aliasRevision?.let(::JsonPrimitive) ?: JsonNull)
             put("aliasDelta", JsonObject(delta.mapValues { JsonPrimitive(it.value) }))
             put("deletedAt", clock()); put("updatedAt", clock())
@@ -388,8 +403,7 @@ class ItemRepository(
         }
         val result = replica.submitTo(source.list, "delete", buildJsonObject {
             put("target", source.id)
-            put("expected", JsonObject(source.fields.mapValues { it.value?.let(::JsonPrimitive) ?: JsonNull } +
-                ("lifecycle" to (source.lifecycle?.let(::JsonPrimitive) ?: JsonNull))))
+            put("expected", source.expectedRow())
             put("deletedAt", clock()); put("updatedAt", clock())
         })
         check(result.outcome == Outcome.APPLIED)
@@ -423,3 +437,10 @@ class ItemRepository(
 /** One row to capture, as [ItemRepository.add] takes it. */
 data class NewItem(val parsed: ParsedItem, val addedBy: MemberId? = null, val gtin: Gtin? = null,
     val rawText: String = parsed.name, val fromSuggestion: Boolean = false, val store: String? = null, val category: String? = null)
+
+
+/** Only for operations conditional on the entire row. Edits guard their changed fields separately. */
+private fun ItemVersion.expectedRow() = buildJsonObject {
+    fields.forEach { (key, value) -> put(key, value?.let(::JsonPrimitive) ?: JsonNull) }
+    put("lifecycle", lifecycle?.let(::JsonPrimitive) ?: JsonNull)
+}

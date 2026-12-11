@@ -15,12 +15,21 @@ import java.util.Base64
 
 internal class RepositoryReceiptStore(private val database: UsualsDatabase, private val history: HistoryRepository,
     private val files: ReceiptFiles, private val imports: RecipeImportFiles, private val parser: IngredientLineParser,
-    private val budget: ModelBudget, private val access: () -> RecipeModelAccess?) : ReceiptStore {
+    private val budget: ModelBudget, private val access: () -> RecipeModelAccess?,
+    private val commit: suspend (suspend () -> Unit) -> Unit = { it() }, private val binding: () -> String = { "local" }) : ReceiptStore {
     override val revision = MutableStateFlow(0)
+    override fun disclosure() = runCatching { access()?.let { io.theficos.usuals.ui.recipe.ModelDisclosure(true, it.serverLabel, it.providerLabel) } }
+        .getOrNull() ?: io.theficos.usuals.ui.recipe.ModelDisclosure()
+    private data class Inventory(val trips: Set<String>, val revision: Int, val ids: Set<String>)
+    private val inventory = mutableMapOf<String, Inventory>()
+    private val imageCapabilities = ImageCapabilityCache()
     override suspend fun ids(scope: String): Set<String> = withContext(Dispatchers.IO) { database.withTransaction {
         val trips = database.historyDao().trips(scope).map { it.id }.toSet()
-        files.ids(scope, trips)
+        synchronized(inventory) { inventory[scope] }?.takeIf { it.trips == trips && it.revision == revision.value }?.ids
+            ?: files.ids(scope, trips).also { ids -> synchronized(inventory) { inventory[scope] = Inventory(trips, revision.value, ids) } }
     } }
+    /** Only metadata and directory names are read under Room, never image bytes. */
+    suspend fun maintain() = withContext(Dispatchers.IO) { database.withTransaction { files.prune(validTrips()) } }
     private suspend fun validTrips() = database.listDao().all().associate { list -> list.id to database.historyDao().trips(list.id).map { it.id }.toSet() }
     private suspend fun checkScope(scope: String, trip: String? = null) {
         if (database.listDao().selected() != scope || database.listDao().find(scope)?.archived != false ||
@@ -36,8 +45,9 @@ internal class RepositoryReceiptStore(private val database: UsualsDatabase, priv
         val selected = access() ?: throw ReceiptFailure(ReceiptProblem.NOT_CONFIGURED)
         fun current() { if (!selected.isCurrent()) throw ReceiptFailure(ReceiptProblem.SCOPE) }
         fun consume() { if (!selected.serverManaged && !budget.tryConsume()) throw ReceiptFailure(ReceiptProblem.BUDGET) }
-        current(); consume()
-        val capability = selected.client.probeImages()
+        current()
+        if (!selected.serverManaged && budget.remaining() < imageCapabilities.requiredCalls(selected.client)) throw ReceiptFailure(ReceiptProblem.BUDGET)
+        val capability = imageCapabilities.check(selected.client) { consume(); true } ?: throw ReceiptFailure(ReceiptProblem.BUDGET)
         if (!capability.reachable || !capability.supportsImages || !capability.supportsStructuredOutput) throw ReceiptFailure(ReceiptProblem.NO_IMAGES)
         current(); consume()
         val rows = selected.client.parseImage(image)
@@ -51,36 +61,45 @@ internal class RepositoryReceiptStore(private val database: UsualsDatabase, priv
             listOf(java.math.BigDecimal.valueOf(quantity.amount).stripTrailingZeros().toPlainString(), unit, row.name).filter { it.isNotBlank() }.joinToString(" ")
         } ?: row.name }
     }
+    override fun preview(text: String): List<ReceiptLinePreview> = text.lines().mapIndexedNotNull { index, line ->
+        if (line.isBlank()) null else ReceiptLinePreview(index + 1, line, if (text.length <= 30_000 && index < 500) parser.parse(line)?.takeIf { it.name.isNotBlank() && it.name.length <= 1000 && it.quantity?.let { quantity -> quantity.amount.isFinite() && quantity.amount >= 0 } != false } else null)
+    }
     override suspend fun save(scope: String, trip: String?, image: ModelImage, text: String?, date: Long): String = withContext(Dispatchers.IO) {
+        val account = binding()
         val parsed = if (trip == null) {
             if (text == null || text.length > 30_000) throw ReceiptFailure(ReceiptProblem.EMPTY)
-            val lines = text.lines().filter { it.isNotBlank() }
-            require(lines.size <= 500)
-            val rows = lines.map { parser.parse(it) ?: throw ReceiptFailure(ReceiptProblem.EMPTY) }
-            if (rows.isEmpty()) throw ReceiptFailure(ReceiptProblem.EMPTY)
-            rows
+            val preview = preview(text)
+            if (preview.isEmpty() || preview.any { it.item == null }) throw ReceiptFailure(ReceiptProblem.EMPTY)
+            preview.map { requireNotNull(it.item) }
         } else emptyList()
-        database.withTransaction {
+        var saved: String? = null
+        commit { database.withTransaction {
+            if (binding() != account) throw ReceiptFailure(ReceiptProblem.SCOPE)
             checkScope(scope, trip)
             val id = trip ?: requireNotNull(history.importPast(parsed, date)).trip.id
             try { files.save(scope, id, image) }
             catch (failure: Exception) { if (trip == null) files.remove(scope, id); throw failure }
-            id
-        }.also { revision.update { it + 1 } }
+            saved = id
+        } }
+        requireNotNull(saved).also { revision.update { it + 1 } }
     }
     override suspend fun remove(scope: String, trip: String) = withContext(Dispatchers.IO) {
-        database.withTransaction { checkScope(scope, trip); files.remove(scope, trip) }
+        val account = binding()
+        commit { database.withTransaction { if (binding() != account) throw ReceiptFailure(ReceiptProblem.SCOPE); checkScope(scope, trip); files.remove(scope, trip) } }
         revision.update { it + 1 }
     }
-    suspend fun exportPhotos(): JsonArray = withContext(Dispatchers.IO) { database.withTransaction {
-        val valid = validTrips()
-        files.prune(valid)
-        buildJsonArray { valid.forEach { (scope, trips) -> trips.forEach { trip ->
-            files.load(scope, trip)?.let { image -> add(buildJsonObject {
-                put("listId", scope); put("tripId", trip); put("jpeg", Base64.getEncoder().encodeToString(image.bytes()))
-            }) }
-        } } }
-    } }
+    suspend fun photoCount(): Int = withContext(Dispatchers.IO) { database.withTransaction { validTrips() }.entries.sumOf { (scope, trips) -> files.ids(scope, trips).size } }
+    suspend fun writePhotos(output: java.io.OutputStream, valid: Map<String, Set<String>>) = withContext(Dispatchers.IO) {
+        var first = true
+        valid.forEach { (scope, trips) -> trips.forEach { trip ->
+            files.load(scope, trip)?.let { image ->
+                if (!first) output.write(','.code)
+                first = false
+                val entry = buildJsonObject { put("listId", scope); put("tripId", trip); put("jpeg", Base64.getEncoder().encodeToString(image.bytes())) }
+                output.write(entry.toString().toByteArray(Charsets.UTF_8))
+            }
+        } }
+    }
     suspend fun importPhotos(photos: List<ArchivedReceipt>) {
         val lists = database.listDao().all()
         photos.forEach { photo ->

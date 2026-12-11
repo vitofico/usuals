@@ -1,3 +1,5 @@
+import { importSender } from "./import-session.mjs";
+import { accountDialogs } from "./account-dialogs.mjs";
 import { occasionPacksDialog } from "./occasion-packs-dialog.mjs";
 import { requireThat, hash } from "./wire.mjs";
 import { RunScope, request } from "./client.mjs";
@@ -67,7 +69,7 @@ function loadImportResources() {
     .catch(error => { importResources = null; throw error; });
   return importResources;
 }
-let availableLocales = ["en"],
+let localeNames = {}, availableLocales = ["en"],
   dictionary = {},
   locale = "en",
   account = null,
@@ -199,7 +201,8 @@ async function leaveAccount(message = null) {
   uiScope = new RunScope();
   store = lists = feed = selected = notificationChoices = activity = null;
   clearActivity();
-  shoppingModes.clear(); storeFilters.clear();
+  $("finish-undo").hidden = true; $("finish-undo").replaceChildren();
+  shoppingModes.clear(); storeFilters.clear(); pendingChecks.clear(); failedChecks.clear();
   account = null;
   if (invitation && invitation.state !== "none") invitation = { state: "signin" };
   busy = false;
@@ -403,11 +406,7 @@ function notificationsDialog() {
 async function languageDialog() {
   const own = generation;
   try {
-    const catalogs = await Promise.all(availableLocales.map(async (code) => {
-      const response = await fetch(`/locales/${code}.json`, { credentials: "same-origin", cache: "no-store", redirect: "error" });
-      requireThat(response.ok);
-      return [code, (await response.json()).nativeName];
-    }));
+    const catalogs = availableLocales.map(code => [code, localeNames[code] ?? new Intl.DisplayNames([code], { type: "language" }).of(code)]);
     if (own !== generation) return;
     openDialog(el("div", {}, el("h2", {}, t("language")),
       el("div", { class: "locale-options" }, catalogs.map(([code, name]) => button(name, async () => {
@@ -495,11 +494,13 @@ function welcome() {
       el("h1", {}, t("welcomeTitle")),
       paragraph("welcomeText"),
       el("div", { class: "welcome-actions" }, ...welcomeActions()),
-      paragraph(config?.emailInvitations ? "emailSignInText" : config?.localEnabled ? "localSignInText" : "signInText", "helper")),
+      paragraph(config?.emailInvitations ? "emailSignInText" : config?.localEnabled ? "localSignInText" : "signInText", "helper"),
+      paragraph(config?.directoryVisibility === "collaborators" ? "directoryCollaborators" : "directoryAll", "helper")),
     brandCollage("welcome-art"));
 }
 const connectionApprovalPending = () => account && pendingConnectionId && ticketPattern.test(pendingConnectionId);
 async function render() {
+  if (view === "admin" && !account?.user.admin) view = "list";
   const own = generation;
   screen = null;
   setSync(syncState);
@@ -632,12 +633,15 @@ function listSyncLabel() {
     "aria-haspopup": "dialog", "aria-label": `${t("syncDetails")}: ${t(syncState || "synced")}`, onclick: syncDetails }, el("span", { class: "sync-glyph", "aria-hidden": "true" }, syncIcon(syncState)));
 }
 function renderLists() {
+  const focusId = document.activeElement?.id;
+  const priorChecks = [...document.querySelectorAll("button.check")].map(node => node.id);
   if (!store.cursor) {
     $("content").replaceChildren(title("listTitle", "listSubtitle"), listSyncLabel(), loadingAppearance());
     return;
   }
   const { active, archived, selected: shown } = arrange(store.lists.values(), selected, listName, locale);
   selected = shown;
+  if (new URL(location.href).searchParams.get("list") !== selected) saveNavigation(true);
   if (!active.length) {
     $("content").replaceChildren(title("listTitle", "listSubtitle"), listSyncLabel(), el("div", {},
       el("section", { class: "paper empty" },
@@ -659,7 +663,14 @@ function renderLists() {
     event.preventDefault();
     const text = captureInput.value.trim();
     if (busy) return;
-    if (!parseCapture) languagePacks().catch(() => {});
+    if (!parseCapture) {
+      notice("captureWaiting");
+      const own = generation;
+      languagePacks().then(() => {
+        if (own === generation && selected === id && capture.isConnected && captureInput.value.trim() === text) capture.requestSubmit();
+      }).catch(() => { if (own === generation && capture.isConnected) notice("captureUnavailable", true); });
+      return;
+    }
     // Like the app: "2 bananas" is Bananas ×2 and "milk and eggs" is two rows, all sent as one change.
     const items = text.length > 1000 ? [] : (parseCapture?.(text) ?? (text ? [{ name: text }] : []))
       .map((item) => ({ ...item, quantity: item.quantity == null ? null : decimal(item.quantity), rawText: text }));
@@ -696,18 +707,20 @@ function renderLists() {
       .flatMap(([category, rows]) => section(t(`category${category}`), rows, category))
     : section(t("toPickUp"), needed);
   const people = access(list, account.user.id);
-  const pickedSection = picked.length ? el("section", { class: "picked-section" },
+  const totalPicked = allItems.filter(isChecked).length;
+  const pickedSection = totalPicked ? el("section", { class: "picked-section" },
     el("details", { open: pickedOpen.get(id) || null, ontoggle: (event) => { pickedOpen.set(id, event.target.open); } },
       el("summary", {}, t("quietPicked", { count: picked.length })),
       el("ul", { class: "items" }, picked.map((r) => itemNode(id, r)))),
-    el("div", { class: "finish-actions" }, el("p", { class: "helper" }, t("finish_explained")), button(t("finishShopping"), () => act(() => finishShopping(id)), "secondary"))) : null;
+    el("div", { class: "finish-actions" }, el("p", { class: "helper" }, t("finishScope", { total: totalPicked, hidden: totalPicked - picked.length })), button(t("finishShopping"), () => act(() => finishShopping(id)), "secondary"))) : null;
   const paper = el("section", { class: "paper list-paper", "aria-label": listName(list) },
     shopping ? null : capture,
     ...neededSections,
     pickedSection,
     ...(!items.length ? [el("div", { class: "empty" },
       brandCollage("empty-collage"),
-      el("h2", {}, t("emptyTitle")), paragraph("emptyText"))] : []),
+      el("h2", {}, t(storeFilters.get(id) ? "filterEmpty" : "emptyTitle", { store: storeFilters.get(id) })),
+      storeFilters.get(id) ? el("div", {}, paragraph("filterElsewhere", "helper", { count: allItems.length }), button(t("clearFilter"), () => { storeFilters.delete(id); renderLists(); })) : paragraph("emptyText"))] : []),
     el("progress", { class: "visually-hidden", value: picked.length, max: Math.max(items.length, 1), "aria-label": t("pickedUp") }));
   replace($("content"),
     el("section", { class: "list-heading" },
@@ -728,6 +741,13 @@ function renderLists() {
     storeFilter(id, allItems),
     el("div", { class: "list-layout" }, el("div", {}, paper, archivedArea(archived))));
   if (focused) captureInput.focus({ preventScroll: true });
+  else if (focusId) {
+    const usable = node => node && !node.disabled && !node.closest("details:not([open])");
+    const previousIndex = priorChecks.indexOf(focusId);
+    const candidates = [...document.querySelectorAll("button.check")].filter(usable);
+    const next = usable($(focusId)) ? $(focusId) : previousIndex >= 0 ? candidates[Math.min(previousIndex, candidates.length - 1)] ?? $("list-switcher") : null;
+    next?.focus({ preventScroll: true });
+  }
 }
 function listPickerDialog() {
   const { active, archived } = arrange(store.lists.values(), selected, listName, locale);
@@ -735,6 +755,7 @@ function listPickerDialog() {
     el("div", { class: "list-choices" }, active.map((list) =>
       button([el("span", { class: "list-color-dot", "data-list-color": listColor(list.projection), "aria-hidden": "true" }), listName(list)], () => {
         selected = list.id;
+        saveNavigation();
         closeDialog(false); clearNotice();
         render().then(() => dialogFocus.restore($("list-switcher"))).catch(failure);
       }, `list-choice${list.id === selected ? " active" : ""}`, { "aria-pressed": list.id === selected }))),
@@ -769,36 +790,52 @@ async function reuseItems(listId, items) {
 }
 function historyDialog(listId, query = "") {
   const owner = account?.user.id;
-  const current = () => account?.user.id === owner ? store.lists.get(listId) : null;
-  const stats = shoppingStatsSection({ el, t, locale });
-  const search = el("input", { id: "history-search", class: "field", type: "search", value: query, placeholder: t("historySearch"), oninput: draw });
+  const current = () => account?.user.id === owner ? store?.lists.get(listId) : null;
+  const stats = shoppingStatsSection({ el, t, locale }), expanded = new Set();
+  let first = true, limit = 30;
+  const search = el("input", { id: "history-search", class: "field", type: "search", value: query, placeholder: t("historySearch"), oninput: () => { limit = 30; draw(); } });
   const results = el("div", { class: "history-trips" });
   const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium" });
   function draw() {
+    const focusId = document.activeElement?.id;
     const list = current();
     stats.update(list?.projection ?? {}, Date.now());
     const trips = list ? historyTrips(list.projection, search.value) : [];
-    results.replaceChildren(...(trips.length ? trips.map((trip, index) => el("details", { class: "history-trip", open: index === 0 || null },
-      el("summary", {}, date.format(trip.closedAt), el("span", { class: "helper" }, t(trip.items.length === 1 ? "historyItemCountOne" : "historyItemCount", { count: trip.items.length }))),
-      el("ul", { class: "items" }, trip.items.map((item) => el("li", { class: "item history-item" },
-        el("div", { class: "item-info" }, el("span", { class: "item-name" }, item.name),
-          item.quantity == null ? null : el("span", { class: "item-meta" }, quantityText(item))),
-        button(t("quietAdd"), () => act(() => reuseItems(listId, [item])), "text-button", { "aria-label": t("addNamed", { name: item.name }) })))),
-      el("div", { class: "button-row" }, button(t("historyAddThese"), () => act(() => reuseItems(listId, trip.items)), "secondary"),
-        button(t("historyDelete"), () => deleteShopDialog({ el, button, t, openDialog, closeDialog,
-          date: date.format(trip.closedAt), exists: () => !!current()?.projection.trips?.[trip.id],
-          back: () => { if (current()) historyDialog(listId, search.value); else closeDialog(); },
-          remove: async () => {
-            const info = await api("/v1/capabilities", { status: [200, 404] });
-            if (!info.historyDeletion) return "unsupported";
-            requireThat(current(), "not_found");
-            const reply = await change(listId, "delete_trip", { tripId: trip.id });
-            return problem(reply) ? "failed" : "deleted";
-          } }), "danger"))))
-      : [paragraph("historyEmpty", "helper")]));
+    if (first && trips.length) { expanded.add(trips[0].id); first = false; }
+    const entries = trips.slice(0, limit).map(trip => {
+      const summary = el("summary", { id: `trip-${trip.id}`, tabindex: 0 }, date.format(trip.closedAt),
+        el("span", { class: "helper" }, t(trip.items.length === 1 ? "historyItemCountOne" : "historyItemCount", { count: trip.items.length })));
+      const body = el("div");
+      const details = el("details", { class: "history-trip", open: expanded.has(trip.id) || null }, summary, body);
+      function mount() {
+        if (!details.open) { expanded.delete(trip.id); body.replaceChildren(); return; }
+        expanded.add(trip.id);
+        body.replaceChildren(el("ul", { class: "items" }, trip.items.map((item, index) => el("li", { class: "item history-item" },
+          el("div", { class: "item-info" }, el("span", { class: "item-name" }, item.name),
+            item.quantity == null ? null : el("span", { class: "item-meta" }, quantityText(item))),
+          button(t("quietAdd"), () => act(() => reuseItems(listId, [item])), "text-button", { id: `trip-add-${trip.id}-${index}`, "aria-label": t("addNamed", { name: item.name }) })))),
+          el("div", { class: "button-row" }, button(t("historyAddThese"), () => act(() => reuseItems(listId, trip.items)), "secondary", { id: `trip-all-${trip.id}` }),
+            button(t("historyDelete"), () => deleteShopDialog({ el, button, t, openDialog, closeDialog,
+              date: date.format(trip.closedAt), exists: () => !!current()?.projection.trips?.[trip.id],
+              back: () => { if (current()) historyDialog(listId, search.value); else closeDialog(); },
+              remove: async () => {
+                const info = await api("/v1/capabilities", { status: [200, 404] });
+                if (!info.historyDeletion) return "unsupported";
+                requireThat(current(), "not_found");
+                const reply = await change(listId, "delete_trip", { tripId: trip.id });
+                return problem(reply) ? "failed" : "deleted";
+              } }), "danger", { id: `trip-delete-${trip.id}` })));
+      }
+      details.addEventListener("toggle", mount);
+      if (details.open) mount();
+      return details;
+    });
+    results.replaceChildren(...(entries.length ? entries : [paragraph("historyEmpty", "helper")]),
+      ...(trips.length > limit ? [button(t("historyMore"), () => { limit += 30; draw(); })] : []));
+    if (focusId && focusId !== search.id) ($(focusId) ?? results.querySelector("summary") ?? search).focus({ preventScroll: true });
   }
-  openDialog(el("div", {}, el("h2", {}, t("historyTitle")),
-    stats.element, el("label", { for: search.id, class: "label" }, t("historySearch")), search, results,
+  openDialog(el("div", {}, el("h2", {}, t("historyTitle")), stats.element,
+    el("label", { for: search.id, class: "label" }, t("historySearch")), search, results,
     el("div", { class: "button-row" }, button(t("close"), closeDialog))), null, draw);
   draw();
 }
@@ -942,10 +979,22 @@ function clearListDialog(listId) {
 function shareTextDialog(listId) {
   const list = store.lists.get(listId);
   if (!list) return;
-  const text = [listName(list), ...listRows(list.projection).map((row) => `${isChecked(row) ? "☑" : "☐"} ${row.facts.name}${row.facts.quantity == null ? "" : ` · ${row.facts.quantity} ${t(row.facts.unit)}`}`)].join("\n");
-  const field = el("textarea", { class: "field", rows: 10, readonly: true, "aria-label": t("shareText"), value: text });
-  openDialog(el("div", {}, el("h2", {}, t("shareText")), field, paragraph("shareTextHelp", "helper"),
-    el("div", { class: "button-row" }, button(t("close"), closeDialog), button(t("selectText"), () => { field.focus(); field.select(); }))));
+  const details = el("input", { type: "checkbox", onchange: draw });
+  const field = el("textarea", { class: "field", rows: 10, readonly: true, "aria-label": t("shareText") });
+  const status = el("p", { role: "status", class: "helper" });
+  function draw() {
+    field.value = [listName(list), ...listRows(list.projection).map(row =>
+      `${isChecked(row) ? "☑" : "☐"} ${row.facts.name}${row.facts.quantity == null ? "" : ` · ${quantityText(row.facts)}`}${details.checked ? [row.facts.store, row.facts.note].filter(Boolean).map(value => ` · ${value}`).join("") : ""}`)].join("\n");
+  }
+  draw();
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(field.value); status.textContent = t("textCopied"); }
+    catch { field.focus(); field.select(); status.textContent = t("copyManually"); }
+  };
+  openDialog(el("div", {}, el("h2", {}, t("shareText")), el("label", { class: "check-row" }, details, t("shareIncludeDetails")), field, status,
+    el("div", { class: "button-row" }, button(t("close"), closeDialog), button(t("copyText"), copy),
+      ...(navigator.share ? [button(t("share"), async () => { try { await navigator.share({ title: listName(list), text: field.value }); } catch { status.textContent = t("copyManually"); field.focus(); field.select(); } })] : []),
+      button(t("selectText"), () => { field.focus(); field.select(); }))));
 }
 function transferDialog(listId, row) {
   const others = [...store.lists.values()].filter((list) => list.id !== listId && !list.archived);
@@ -986,6 +1035,20 @@ function quantityText({ quantity, unit }) {
 }
 /** Like the app, a row starts with a capital; the stored name keeps the person's own casing. */
 const displayName = (name) => name.replace(/^\p{Ll}/u, (first) => first.toUpperCase());
+let checkQueue = Promise.resolve();
+const pendingChecks = new Set(), failedChecks = new Set();
+function queueCheck(listId, row, checked) {
+  const key = `${generation}:${listId}:${row.id}`, own = generation;
+  if (pendingChecks.has(key)) return;
+  pendingChecks.add(key); failedChecks.delete(key); renderLists();
+  checkQueue = checkQueue.catch(() => {}).then(async () => {
+    if (own !== generation) return;
+    const current = store?.lists.get(listId)?.projection.rows?.[row.id];
+    if (current) { const result = await change(listId, "check", check(current, checked, Date.now())); if (problem(result)) failedChecks.add(key); }
+  }).catch(error => { if (own === generation) { failedChecks.add(key); failure(error); } }).finally(() => {
+    pendingChecks.delete(key); if (own === generation && screen === "lists") renderLists();
+  });
+}
 function itemNode(listId, row) {
   const checked = isChecked(row);
   const metadata = [];
@@ -994,12 +1057,14 @@ function itemNode(listId, row) {
   return el("li", { class: `item${checked ? " checked" : ""}` },
     el("button", { type: "button", class: "check", role: "checkbox", id: `check-${row.id}`, "aria-checked": checked,
       "aria-label": t(checked ? "uncheckItem" : "checkItem", { name: row.facts.name }),
-      onclick: () => act(() => change(listId, "check", check(row, !checked, Date.now()))) }, checked ? icon("check", 18) : null),
+      disabled: pendingChecks.has(`${generation}:${listId}:${row.id}`) || null, "aria-busy": pendingChecks.has(`${generation}:${listId}:${row.id}`),
+      onclick: () => queueCheck(listId, row, !checked) }, checked ? icon("check", 18) : null),
     el("div", { class: "item-info" },
       el("div", { class: "item-name" }, displayName(row.facts.name)),
-      metadata.length ? el("div", { class: "item-meta" }, metadata.join(" · ")) : null),
+      metadata.length ? el("div", { class: "item-meta" }, metadata.join(" · ")) : null,
+      failedChecks.has(`${generation}:${listId}:${row.id}`) ? el("span", { class: "dialog-error", role: "status" }, t("checkFailed")) : null),
     row.facts.quantity == null ? null : el("span", { class: "quantity-badge" }, quantityText(row.facts)),
-    button(icon("more"), () => editDialog(listId, row), "item-edit", { "aria-label": t("editItem", { name: row.facts.name }) }));
+    button(icon("more"), () => editDialog(listId, row), "item-edit", { id: `item-edit-${row.id}`, "aria-label": t("editItem", { name: row.facts.name }) }));
 }
 function editDialog(listId, row) {
   const fields = {};
@@ -1046,17 +1111,35 @@ function editDialog(listId, row) {
         changes.quantity = quantity;
         changes.unit = selectedUnit;
       }
-      closeDialog();
+      if (busy) return;
+      error.textContent = "";
+      let itemSaved = false;
+      form.setAttribute("aria-busy", "true");
+      form.querySelectorAll("input, select, button").forEach(node => { node.disabled = true; });
       act(async () => {
-        if (Object.keys(changes).length) {
-          const reply = await change(listId, "edit", edit(row, changes, Date.now()));
-          if (problem(reply)) return;
+        try {
+          if (Object.keys(changes).length) {
+            const reply = await change(listId, "edit", edit(row, changes, Date.now()));
+            if (problem(reply)) { error.textContent = t(problem(reply)); return; }
+            row = reply.list.projection.rows[row.id];
+            itemSaved = true;
+          }
+          const shared = {};
+          if (days !== (preference?.repeatEveryDays ?? null)) shared.repeatEveryDays = days;
+          if (category.value !== savedCategory) shared.category = category.value || null;
+          if (Object.keys(shared).length) {
+            const current = store.lists.get(listId)?.projection;
+            const key = itemKey(row.facts, current?.aliases);
+            const reply = await change(listId, "preference", { key, expected: projection.preferences?.[key]?.revision ?? null, changes: shared });
+            if (problem(reply)) { error.textContent = t(itemSaved ? "editPartial" : problem(reply)); return; }
+          }
+          if (form.isConnected) closeDialog();
+        } catch (issue) {
+          error.textContent = t(itemSaved ? "editPartial" : dictionary[issue?.code] ? issue.code : "serverUnavailable");
+        } finally {
+          form.removeAttribute("aria-busy");
+          form.querySelectorAll("input, select, button").forEach(node => { node.disabled = false; });
         }
-        const shared = {};
-        if (days !== (preference?.repeatEveryDays ?? null)) shared.repeatEveryDays = days;
-        if (category.value !== savedCategory) shared.category = category.value || null;
-        if (Object.keys(shared).length)
-          await change(listId, "preference", { key: changes.key ?? prefKey, expected: projection.preferences?.[changes.key ?? prefKey]?.revision ?? null, changes: shared });
       });
     } catch (e) {
       error.textContent = t(e.code ?? "invalid");
@@ -1092,8 +1175,14 @@ async function finishShopping(listId) {
   if (!payload) return;
   const reply = await change(listId, "finish", payload);
   const count = Object.values(reply.list.projection.purchases ?? {}).filter((p) => p.tripId === payload.tripId).length;
-  if (count && !problem(reply))
-    notice("finished", false, { count }, [t("undo"), () => act(() => change(listId, "undo", undo(reply.intent)))]);
+  if (count && !problem(reply)) {
+    const slot = $("finish-undo");
+    slot.hidden = false;
+    slot.replaceChildren(t("finished", { count }), paragraph("undoLifetime", "helper"), button(t("undo"), () => act(async () => {
+      const result = await change(listId, "undo", undo(reply.intent));
+      if (!problem(result)) { slot.hidden = true; slot.replaceChildren(); }
+    })), button(t("close"), () => { slot.hidden = true; slot.replaceChildren(); }, "text-button"));
+  }
 }
 function nameDialog(heading, initial, save) {
   const input = el("input", { id: "list-name", class: "field", required: true, maxlength: 100, autocomplete: "off", value: initial });
@@ -1111,7 +1200,7 @@ function nameDialog(heading, initial, save) {
   input.select();
 }
 function newListDialog() {
-  nameDialog("newList", "", async (name) => { selected = (await lists.create(name)).id; });
+  nameDialog("newList", "", async (name) => { selected = (await lists.create(name)).id; saveNavigation(); });
 }
 function listMenu(listId, { focusCompact = false } = {}) {
   const list = store.lists.get(listId);
@@ -1131,6 +1220,7 @@ function listMenu(listId, { focusCompact = false } = {}) {
       shoppingModes.has(listId) ? null : button(t("reviewTitle"), () => reviewDialog(listId)),
       button(t("historyTitle"), () => historyDialog(listId)),
       button(t("favoritesTitle"), () => favoritesDialog(listId)),
+      choices(listId).read().damaged ? button(t("recoverChoices"), () => messageDialog("recoverChoices", "recoverChoicesHelp", () => { choices(listId).recover(); notice("choicesRecovered"); })) : null,
       button(t("pack_title"), () => packsDialog(listId)),
       button(t(shoppingModes.has(listId) ? "shoppingStop" : "shoppingStart"), () => toggleShopping(listId)),
       listRows(list.projection).some(isChecked) ? button(t("finishShopping"), () => { closeDialog(); act(() => finishShopping(listId)); }) : null,
@@ -1177,9 +1267,10 @@ function openImport(listId) {
     const [packs, modelConfig, instance] = await loadImportResources();
     if (own !== generation || !store?.lists.has(listId)) return;
     const projection = () => (own === generation ? store.lists.get(listId)?.projection ?? null : null);
+    const sendImport = importSender({ lists, listId, projection });
     importDialog({ el, button, t, openDialog, closeDialog, dialog: $("dialog"), packs, origins: modelConfig.origins,
       server: instance.ai ? { csrf: account.csrfToken } : null, projection,
-      capture: async (items) => report(await lists.send(listId, captures(projection(), items, Date.now()).map((p) => intent(listId, "reuse", p)))),
+      capture: async (items, progress) => report(await sendImport(items, progress)),
       valid: () => projection() !== null, finished: () => render() });
   }, { rerender: false });
 }
@@ -1221,7 +1312,7 @@ function shareDialog(listId) {
     const present = new Set([list.owner.id, ...list.members.map((m) => m.id)]);
     const candidates = found.filter((p) => !present.has(p.id));
     results.replaceChildren(...(searched === null ? [] : candidates.length
-      ? candidates.map((p) => personRow(p.name, p.detail, button(t("shareAdd"), () => run(() => lists.addMember(listId, p.id)), "primary", { "aria-label": t("shareAddPerson", { name: p.name }) })))
+      ? candidates.map((p) => personRow(p.name, p.detail, button(t("shareAdd"), () => messageDialog("shareConfirmTitle", "shareConfirmHelp", () => lists.addMember(listId, p.id), { name: p.name, detail: p.detail ?? "", list: listName(list) }, () => shareDialog(listId)), "primary", { "aria-label": t("shareAddPerson", { name: p.name }) })))
       : [paragraph(searched ? "shareNoMatch" : found.length ? "shareEveryone" : "shareNoPeople", "helper")]));
   }
   async function lookup() {
@@ -1240,7 +1331,7 @@ function shareDialog(listId) {
   openDialog(el("div", {}, heading,
     el("p", { class: "label" }, t("peopleWithAccess")), members,
     el("label", { class: "label", for: "share-search" }, t("shareAddPeople")), search, results, error,
-    paragraph("shareHelp", "helper"),
+    paragraph("shareHelp", "helper"), paragraph(config.directoryVisibility === "collaborators" ? "directoryCollaborators" : "directoryAll", "helper"),
     el("div", { class: "button-row" }, button(t("close"), closeDialog))),
   () => { clearTimeout(timer); lookups++; }, draw);
   draw();
@@ -1359,19 +1450,21 @@ async function connectPhoneDialog() {
   const again = button(t("connectNewCode"), () => { closeDialog(); act(connectPhoneDialog, { rerender: false }); });
   again.hidden = true;
   let closed = false, polling = false;
-  const stop = () => { closed = true; clearInterval(poller); qr.remove(); };
+  const stop = () => { closed = true; clearInterval(poller); clearTimeout(expiry); qr.remove(); };
   const end = (key, retry = false) => { stop(); status.textContent = t(key); again.hidden = !retry; };
   const poll = async () => {
     if (closed || polling) return;
+    if (Date.now() >= offer.expiresAt) { end("connectExpired", true); return; }
     polling = true;
     try {
       const found = await api("/api/connect/offers/" + offer.id).catch(e => { if (e.code === "not_found") return null; throw e; });
       if (closed) return;
       if (found?.ticket) end("connectionApproved");
       else if (!found || Date.now() >= offer.expiresAt) end("connectExpired", true);
-    } catch {} finally { polling = false; }
+    } catch { if (!closed) status.textContent = t("connectTrouble"); } finally { polling = false; }
   };
   const poller = setInterval(poll, 2000);
+  const expiry = setTimeout(() => end("connectExpired", true), Math.max(0, offer.expiresAt - Date.now()));
   const heading = el("h2", { tabindex: -1 }, t("connectionAddPhone"));
   openDialog(el("div", { class: "pair-device" }, heading, paragraph("connectPhoneIntro"),
     el("p", { class: "server-address" }, location.origin),
@@ -1517,10 +1610,23 @@ async function renderAdmin(own, after = null, previous = []) {
         ...(result.next ? [el("div", { class: "button-row" },
           button(t("morePeople"), () => act(() => renderAdmin(own, result.next, people), { rerender: false })))] : [])))));
 }
+function saveNavigation(replace = false) {
+  const url = new URL(location.href); url.searchParams.set("view", view);
+  if (selected) url.searchParams.set("list", selected); else url.searchParams.delete("list");
+  history[replace ? "replaceState" : "pushState"](null, "", url);
+}
+function readNavigation() {
+  const params = new URL(location.href).searchParams;
+  view = ["account", "admin"].includes(params.get("view")) ? params.get("view") : "list";
+  selected = params.get("list");
+}
+readNavigation();
+window.addEventListener("popstate", () => { readNavigation(); closeDialog(false); render().catch(failure); });
 $("navigation").addEventListener("click", (event) => {
   const node = event.target.closest("[data-view]");
   if (node) {
     view = node.dataset.view;
+    saveNavigation();
     clearNotice();
     render().catch(failure);
   }
@@ -1534,10 +1640,13 @@ $("dialog").addEventListener("cancel", (event) => {
   else dialogCancellation.invoke(closeDialog);
 });
 $("preferences").addEventListener("click", preferencesDialog);
-(async () => {
-  const inventory = await fetch("/locales.json", { credentials: "same-origin", cache: "no-store", redirect: "error" });
+async function bootstrap() {
+  let inventory = await fetch("/api/locale-inventory", { credentials: "same-origin", cache: "no-store", redirect: "error" });
+  if (inventory.status === 404) inventory = await fetch("/locales.json", { credentials: "same-origin", cache: "no-store", redirect: "error" });
   requireThat(inventory.ok);
-  availableLocales = await inventory.json();
+  const inventoryRows = await inventory.json();
+  availableLocales = inventoryRows.map(row => typeof row === "string" ? row : row.code);
+  localeNames = Object.fromEntries(inventoryRows.filter(row => typeof row === "object").map(row => [row.code, row.nativeName]));
   requireThat(Array.isArray(availableLocales) && availableLocales.includes("en") &&
     availableLocales.every((code) => /^[a-z]{2}(?:-[A-Za-z0-9]{2,8})?$/.test(code)));
   let preferred = "en";
@@ -1551,157 +1660,19 @@ $("preferences").addEventListener("click", preferencesDialog);
   $("content").replaceChildren(loadingAppearance());
   await loadAccount();
   if (!tutorialSeen && !pendingConnect && !config?.emailInvitations) tutorialDialog();
-})().catch(failure);
+}
+function startupFailure() {
+  $("content").replaceChildren(el("section", { role: "alert" }, el("h1", {}, "Usuals"),
+    el("p", {}, "Unable to start. Check your connection and try again."),
+    button("Retry", () => { $("content").replaceChildren(); bootstrap().catch(startupFailure); })));
+}
+const { localAuthDialog, passwordDialog, localUserDialog, secretDialog } = accountDialogs({
+  el, button, t, paragraph, api, openDialog, closeDialog, getGeneration: () => generation,
+  getAccount: () => account, getDictionary: () => dictionary, loadAccount, leaveAccount, render,
+  clearNotice, notice, requireThat, date: value => date(value),
+});
+bootstrap().catch(startupFailure);
 
-function passwordValid(value) {
-  const length = [...value].length;
-  return length >= 15 && length <= 128 && !/[\u0000-\u001f\u007f-\u009f]/.test(value);
-}
-function usernameValid(value) {
-  return /^[a-zA-Z0-9._-]{3,64}$/.test(value);
-}
-function localAuthDialog(activation = false) {
-  const username = el("input", { id: "local-username", class: "field", autocomplete: "username", minlength: 3, maxlength: 64, required: true }),
-    password = el("input", { id: "local-password", class: "field", type: "password",
-      autocomplete: activation ? "new-password" : "current-password", required: true }),
-    secret = activation ? el("input", { id: "local-setup", class: "field", type: "password", autocomplete: "off", required: true }) : null,
-    error = el("p", { class: "dialog-error", role: "alert" }),
-    submit = el("button", { type: "submit", class: "primary" }, t(activation ? "activate" : "localSignIn")),
-    own = generation;
-  openDialog(el("form", {
-    onsubmit: async (event) => {
-      event.preventDefault();
-      if (submit.disabled) return;
-      submit.disabled = true;
-      try {
-        requireThat(usernameValid(username.value), "invalidUsername");
-        if (activation) requireThat(passwordValid(password.value), "invalidPassword");
-        const challenge = await api("/auth/local/challenge");
-        if (own !== generation) return;
-        requireThat(challenge.expiresAt > Date.now());
-        await api("/auth/local/" + (activation ? "activate" : "login"), {
-          method: "POST",
-          csrf: challenge.csrfToken,
-          body: { username: username.value, password: password.value, ...(secret ? { setupToken: secret.value } : {}) },
-          status: 204,
-        });
-        password.value = "";
-        if (secret) secret.value = "";
-        if (own !== generation) return;
-        closeDialog();
-        clearNotice();
-        await loadAccount();
-      } catch (e) {
-        if (own !== generation) return;
-        error.textContent = t(e.code === "unauthenticated" ? "localLoginFailed" : dictionary[e.code] ? e.code : "invalid");
-      } finally {
-        submit.disabled = false;
-      }
-    },
-  },
-  el("h2", {}, t(activation ? "activateAccount" : "localSignIn")),
-  paragraph(activation ? "activationText" : "localSignInText"),
-  el("label", { class: "label", for: "local-username" }, t("username")),
-  username,
-  ...(secret ? [el("label", { class: "label", for: "local-setup" }, t("setupToken")), secret] : []),
-  el("label", { class: "label", for: "local-password" }, t(activation ? "newAccountPassword" : "accountPassword")),
-  password,
-  ...(activation ? [paragraph("passwordHelp", "helper")] : []),
-  error,
-  el("div", { class: "button-row" }, button(t("cancel"), closeDialog), submit)));
-}
-function passwordDialog() {
-  const current = el("input", { id: "current-account-password", type: "password", class: "field", autocomplete: "current-password", required: true }),
-    next = el("input", { id: "new-account-password", type: "password", class: "field", autocomplete: "new-password", required: true }),
-    error = el("p", { class: "dialog-error", role: "alert" }),
-    submit = el("button", { type: "submit", class: "primary" }, t("changePassword")),
-    own = generation;
-  openDialog(el("form", {
-    onsubmit: async (event) => {
-      event.preventDefault();
-      if (submit.disabled) return;
-      submit.disabled = true;
-      try {
-        requireThat(passwordValid(next.value), "invalidPassword");
-        await api("/auth/local/password", {
-          method: "POST",
-          csrf: account.csrfToken,
-          body: { currentPassword: current.value, newPassword: next.value },
-          status: 204,
-        });
-        current.value = "";
-        next.value = "";
-        if (own !== generation) return;
-        await leaveAccount();
-        notice("passwordChanged");
-      } catch (e) {
-        if (own === generation) error.textContent = t(dictionary[e.code] ? e.code : "invalid");
-      } finally {
-        submit.disabled = false;
-      }
-    },
-  },
-  el("h2", {}, t("changePassword")),
-  paragraph("passwordHelp"),
-  el("label", { class: "label", for: "current-account-password" }, t("currentAccountPassword")),
-  current,
-  el("label", { class: "label", for: "new-account-password" }, t("newAccountPassword")),
-  next,
-  error,
-  el("div", { class: "button-row" }, button(t("cancel"), closeDialog), submit)));
-}
-function localUserDialog() {
-  const username = el("input", { id: "create-username", class: "field", autocomplete: "off", minlength: 3, maxlength: 64, required: true }),
-    name = el("input", { id: "create-display-name", class: "field", autocomplete: "off", maxlength: 160, required: true }),
-    error = el("p", { class: "dialog-error", role: "alert" }),
-    submit = el("button", { type: "submit", class: "primary" }, t("create")),
-    own = generation;
-  openDialog(el("form", {
-    onsubmit: async (event) => {
-      event.preventDefault();
-      if (submit.disabled) return;
-      submit.disabled = true;
-      try {
-        requireThat(usernameValid(username.value), "invalidUsername");
-        const result = await api("/api/admin/local-users", {
-          method: "POST",
-          status: 201,
-          body: { username: username.value, displayName: name.value.trim() },
-          csrf: account.csrfToken,
-        });
-        if (own !== generation) return;
-        closeDialog();
-        await render();
-        if (own === generation) secretDialog(result);
-      } catch (e) {
-        if (own === generation) error.textContent = t(dictionary[e.code] ? e.code : "invalid");
-      } finally {
-        submit.disabled = false;
-      }
-    },
-  },
-  el("h2", {}, t("createLocalUser")),
-  paragraph("createUserText"),
-  el("label", { class: "label", for: "create-username" }, t("username")),
-  username,
-  paragraph("usernameHelp", "helper"),
-  el("label", { class: "label", for: "create-display-name" }, t("displayName")),
-  name,
-  error,
-  el("div", { class: "button-row" }, button(t("cancel"), closeDialog), submit)));
-}
-function secretDialog(result) {
-  const secret = el("input", { id: "one-use-secret", class: "field", readonly: true, value: result.setupToken, autocomplete: "off", spellcheck: false });
-  openDialog(el("div", {},
-    el("h2", {}, t("activationSecretTitle")),
-    el("p", { class: "lede" }, t("activationSecretText", { date: date(result.expiresAt) })),
-    el("label", { class: "label", for: "one-use-secret" }, t("setupToken")),
-    secret,
-    el("div", { class: "button-row" }, button(t("close"), () => {
-      secret.value = "";
-      closeDialog();
-    }))));
-}
 function welcomeActions() {
   if (!config?.enabled) return [paragraph("ssoDisabled", "warning-box")];
   const actions = [];

@@ -2,6 +2,7 @@
 <resources>
     <plurals name="swipe_removed">
         <item quantity="one">Se ha eliminado %1$d artículo</item>
+        <item quantity="many">Se han eliminado %1$d artículos</item>
         <item quantity="other">Se han eliminado %1$d artículos</item>
     </plurals>
 </resources>

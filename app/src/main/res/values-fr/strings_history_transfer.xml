@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="archive_unlock">Ouvrir la sauvegarde protégée</string>
+    <string name="archive_passphrase">Phrase secrète</string>
+    <string name="archive_export_summary">%1$s\n%2$s</string>
+    <string name="archive_sensitive">Cette sauvegarde contient les achats du foyer et les préférences personnelles en clair. Les identifiants, les membres et les caches produits sont exclus. Choisissez un emplacement privé ou une phrase secrète.</string>
+    <string name="archive_include_photos">Inclure les photos de reçus</string>
+    <string name="archive_protect">Protéger par phrase secrète (ZIP AES-256)</string>
+    <string name="archive_passphrase_help">Utilisez au moins 8 caractères. Conservez la phrase séparément : Usuals ne peut pas la récupérer. Des outils ZIP compatibles peuvent aussi ouvrir cette sauvegarde.</string>
+    <string name="archive_restore_preview">Vérifier la restauration</string>
+    <string name="archive_copy_list">Créer une copie locale : %1$s</string>
+    <string name="archive_merge_list">Restaurer ou fusionner : %1$s</string>
+    <string name="archive_list_counts">%1$s\n%2$s\n%3$s\n%4$s</string>
+    <string name="archive_restore_help">Annuler laisse vos données inchangées. Les listes du compte deviennent des copies locales ; les listes locales existantes fusionnent par identité.</string>
+    <string name="archive_error_size">Cette sauvegarde dépasse 32 Mio. Exportez les achats sans photos de reçus ou répartissez les données source.</string>
+    <string name="archive_error_version">Cette sauvegarde utilise un format non pris en charge. Mettez Usuals à jour ou choisissez une sauvegarde compatible.</string>
+    <string name="archive_error_read">Impossible de lire le fichier. Vérifiez l’accès au dossier ou téléchargez une copie locale, puis réessayez.</string>
+    <string name="archive_error_write">Impossible d’écrire la sauvegarde. Vérifiez l’espace libre et l’accès à la destination. Remplacez tout fichier incomplet.</string>
+    <string name="archive_error_recovery">Une restauration interrompue appartient à un autre compte. Reconnectez ce compte pour la terminer avant d’en démarrer une autre.</string>
+    <string name="archive_error_passphrase">La phrase secrète est incorrecte. Vérifiez-la et réessayez.</string>
+    <string name="history_scoped_title">Historique · %1$s</string>
+    <string name="history_delete_scope">Liste : %1$s\nDate des courses : %2$s</string>
+    <string name="history_retained_since">La mémoire des achats commence le %1$s. Les anciennes courses peuvent être incomplètes ; jusqu’à 5 000 achats sont conservés.</string>
+    <string name="history_partial_trip">Les achats de ces courses ne sont plus conservés. Leur date et le reçu enregistré restent disponibles.</string>
+    <string name="history_retention_import">Seuls les 5 000 derniers achats sont conservés. Importer d’anciennes courses peut supprimer immédiatement certaines lignes.</string>
+    <string name="receipt_remove_confirm">Supprimer la photo du reçu du %1$s ? Les achats resteront dans l’historique.</string>
+    <string name="receipt_model_attempts">Une lecture utilise une requête au modèle, plus une vérification si nécessaire. Jusqu’à deux tentatives doivent être disponibles au départ.</string>
+    <string name="receipt_invalid_line">Impossible d’enregistrer la ligne %1$d. Modifiez-la.</string>
+    <string name="receipt_parsed_line">Ligne %1$d : %2$s %3$s</string>
+    <string name="receipt_zoom_out">Dézoomer</string>
+    <string name="receipt_zoom_in">Zoomer</string>
+    <string name="receipt_zoom_reset">Réinitialiser la vue</string>
+    <string name="receipt_pan_left">Voir à gauche</string>
+    <string name="receipt_pan_right">Voir à droite</string>
+    <string name="receipt_pan_up">Voir en haut</string>
+    <string name="receipt_pan_down">Voir en bas</string>
+    <string name="archive_resume_help">Une restauration a été interrompue. Vos listes restent disponibles. Réessayez depuis la sauvegarde préparée ou abandonnez la récupération en attente.</string>
+    <string name="archive_retry_recovery">Réessayer la restauration</string>
+    <string name="archive_discard_recovery">Abandonner la récupération</string>
+    <string name="archive_discard_help">Cela supprime la sauvegarde préparée pour reprendre la restauration. Les données du téléphone restent. Conservez le fichier original avant de continuer.</string>
+    <string name="archive_existing_destination">Fusionner dans la liste locale existante : %1$s</string>
+    <string name="archive_protection_lost">Les paramètres de protection ont été effacés. Relancez l’exportation et saisissez la phrase secrète. Aucune sauvegarde n’a été écrite.</string>
+    <string name="receipt_connection_changed">La destination du modèle a changé. Vérifiez le destinataire ci-dessus, puis choisissez de nouveau Lire pour envoyer.</string>
+    <plurals name="archive_omitted_photos">
+        <item quantity="one">%1$d photo de reçu sera exclue. Les achats restent inclus.</item>
+        <item quantity="many">%1$d photos de reçus seront exclues. Les achats restent inclus.</item>
+        <item quantity="other">%1$d photos de reçus seront exclues. Les achats restent inclus.</item>
+    </plurals>
+    <plurals name="archive_photo_count">
+        <item quantity="one">%1$d photo de reçu dans la sauvegarde. Les photos existantes sont conservées.</item>
+        <item quantity="many">%1$d photos de reçus dans la sauvegarde. Les photos existantes sont conservées.</item>
+        <item quantity="other">%1$d photos de reçus dans la sauvegarde. Les photos existantes sont conservées.</item>
+    </plurals>
+    <plurals name="archive_retention_warning">
+        <item quantity="one">La limite des achats supprimera %1$d ancienne donnée. Vérifiez les dates avant de continuer.</item>
+        <item quantity="many">La limite des achats supprimera %1$d anciennes données. Vérifiez les dates avant de continuer.</item>
+        <item quantity="other">La limite des achats supprimera %1$d anciennes données. Vérifiez les dates avant de continuer.</item>
+    </plurals>
+    <plurals name="archive_count_lists">
+        <item quantity="one">%1$d liste</item>
+        <item quantity="many">%1$d listes</item>
+        <item quantity="other">%1$d listes</item>
+    </plurals>
+    <plurals name="archive_count_photos">
+        <item quantity="one">%1$d photo de reçu enregistrée</item>
+        <item quantity="many">%1$d photos de reçus enregistrées</item>
+        <item quantity="other">%1$d photos de reçus enregistrées</item>
+    </plurals>
+    <plurals name="archive_count_rows">
+        <item quantity="one">%1$d ligne</item>
+        <item quantity="many">%1$d lignes</item>
+        <item quantity="other">%1$d lignes</item>
+    </plurals>
+    <plurals name="archive_count_shops">
+        <item quantity="one">%1$d course</item>
+        <item quantity="many">%1$d courses</item>
+        <item quantity="other">%1$d courses</item>
+    </plurals>
+    <plurals name="archive_count_purchases">
+        <item quantity="one">%1$d nouvel achat</item>
+        <item quantity="many">%1$d nouveaux achats</item>
+        <item quantity="other">%1$d nouveaux achats</item>
+    </plurals>
+    <plurals name="archive_count_unchanged">
+        <item quantity="one">%1$d donnée inchangée</item>
+        <item quantity="many">%1$d données inchangées</item>
+        <item quantity="other">%1$d données inchangées</item>
+    </plurals>
+</resources>

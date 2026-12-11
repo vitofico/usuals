@@ -21,5 +21,5 @@ data class ScanResult(val gtin: Gtin, val addedName: String?)
 interface ScanStore {
     suspend fun lookup(gtin: Gtin): ScanNameOffer
     /** Adds the confirmed product, or merges it into the open row of the same name. */
-    suspend fun add(offer: ScanNameOffer, name: String): ItemId
+    suspend fun add(offer: ScanNameOffer, name: String, quantity: Quantity? = null): ItemId
 }
