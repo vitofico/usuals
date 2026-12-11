@@ -3,7 +3,6 @@ package io.theficos.usuals.ui.history
 
 import android.Manifest
 import android.content.pm.PackageManager
-import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -122,6 +121,7 @@ fun ReceiptSheet(editor: ReceiptEditor) {
                     label = { Text(stringResource(R.string.history_date_label)) }, modifier = Modifier.fillMaxWidth().testTag("receipt_date"))
                 if (current.image != null && current.text == null) {
                     Text(stringResource(R.string.receipt_model_privacy), style = MaterialTheme.typography.bodyMedium)
+                    Text(io.theficos.usuals.ui.recipe.modelDisclosureText(current.disclosure))
                     Text(stringResource(R.string.receipt_model_attempts), style = MaterialTheme.typography.bodyMedium)
                     Button(onClick = editor::read, enabled = !current.busy, modifier = Modifier.fillMaxWidth().testTag("receipt_read")) { Text(stringResource(R.string.receipt_read)) }
                     TextButton(onClick = { editor.text("") }, enabled = !current.busy, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.receipt_manual)) }
@@ -153,6 +153,7 @@ fun ReceiptSheet(editor: ReceiptEditor) {
                 ReceiptProblem.MODEL -> R.string.receipt_model_failed
                 ReceiptProblem.READ -> R.string.recipe_file_failed
                 ReceiptProblem.SAVE -> R.string.receipt_save_failed
+                ReceiptProblem.CONNECTION_CHANGED -> R.string.receipt_connection_changed
             }), color = MaterialTheme.colorScheme.error) }
             if (current.image != null) {
                 if (!current.existing || current.trip == null) Button(onClick = editor::save,

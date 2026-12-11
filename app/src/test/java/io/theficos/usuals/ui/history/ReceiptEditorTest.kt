@@ -21,6 +21,20 @@ class ReceiptEditorTest {
             saves++; savedText = text; return "shop"
         }
     }
+    @Test fun changing_recipient_requires_review_and_a_second_deliberate_read() = runTest {
+        var recipient = io.theficos.usuals.ui.recipe.ModelDisclosure(true, provider = "first")
+        val backing = Store()
+        val store = object : ReceiptStore by backing { override fun disclosure() = recipient }
+        val editor = ReceiptEditor(this, store, { "2026-10-25" }, ZoneId.of("UTC")) {}
+        editor.open("list"); editor.photo("content://qa/receipt"); runCurrent()
+        recipient = recipient.copy(provider = "second")
+        editor.read(); runCurrent()
+        assertThat(backing.reads).isEqualTo(0)
+        assertThat(editor.state.value!!.problem).isEqualTo(ReceiptProblem.CONNECTION_CHANGED)
+        editor.read(); runCurrent()
+        assertThat(backing.reads).isEqualTo(1)
+    }
+
     @Test fun photo_stays_local_until_read_and_only_edited_lines_are_saved() = runTest {
         val store = Store()
         val saved = mutableListOf<String>()

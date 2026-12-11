@@ -12,7 +12,7 @@ android() {
 }
 
 server() {
-  scripts/retry-gradle-download server/scripts/test-local --no-daemon --no-parallel --max-workers=2
+  scripts/retry-gradle-download server/scripts/test-local -PscaleProfile=true --no-daemon --no-parallel --max-workers=2
 }
 
 case "${1:-all}" in

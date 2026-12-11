@@ -43,4 +43,5 @@
     <string name="archive_discard_help">Cela supprime la sauvegarde préparée pour reprendre la restauration. Les données du téléphone restent. Conservez le fichier original avant de continuer.</string>
     <string name="archive_existing_destination">Fusionner dans la liste locale existante : %1$s</string>
     <string name="archive_protection_lost">Les paramètres de protection ont été effacés. Relancez l’exportation et saisissez la phrase secrète. Aucune sauvegarde n’a été écrite.</string>
+    <string name="receipt_connection_changed">La destination du modèle a changé. Vérifiez le destinataire ci-dessus, puis choisissez de nouveau Lire pour envoyer.</string>
 </resources>

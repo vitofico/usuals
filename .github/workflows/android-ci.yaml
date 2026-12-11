@@ -53,6 +53,16 @@ jobs:
             app/build/outputs/apk/debug/*.apk
             app/build/outputs/apk/androidTest/debug/*.apk
           retention-days: 1
+  device:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.body, '[device-qa]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: scripts/retry-gradle-download scripts/dgradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --no-watch-fs --no-parallel --max-workers=2
+      - run: scripts/browser/device-ci
   server:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -74,6 +84,26 @@ jobs:
             server/build/reports/tests/**
           if-no-files-found: error
           retention-days: 3
+
+      - name: Package the tested relay for operator verification
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        run: |
+          image="usuals-relay:build-$GITHUB_SHA"
+          docker build --network=none --platform linux/amd64 --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$image" -f server/Dockerfile server/build/install/usuals-relay
+          id="$(docker image inspect "$image" --format '{{.Id}}')"
+          tag="usuals-relay:sha256-${id#sha256:}"
+          docker tag "$image" "$tag"
+          docker save "$tag" | gzip > relay-image.tar.gz
+          sha256sum relay-image.tar.gz > relay-image.sha256
+          printf '%s\n' "$tag" > relay-image.tag
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        with:
+          name: relay-candidate
+          path: relay-image.*
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
 
   release:
     needs: [secrets-scan, android, server]

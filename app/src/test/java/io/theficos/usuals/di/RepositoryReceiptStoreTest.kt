@@ -130,6 +130,28 @@ class RepositoryReceiptStoreTest {
         }
     }
 
+    @Test fun streaming_export_does_not_hold_Room_and_keeps_its_original_snapshot() = runTest {
+        Fixture().use { f ->
+            f.list("home")
+            f.items.add(ParsedItem("before"))
+            var changed = false
+            val output = object : ByteArrayOutputStream() {
+                override fun write(value: Int) {
+                    if (!changed) {
+                        changed = true
+                        kotlinx.coroutines.runBlocking { f.items.add(ParsedItem("after")) }
+                    }
+                    super.write(value)
+                }
+            }
+            f.archive.writeArchive(output, includeReceipts = false)
+            val document = Json.parseToJsonElement(output.toString(Charsets.UTF_8.name())).jsonObject
+            assertThat(document.getValue("items").jsonArray.map { it.jsonObject.getValue("name").jsonPrimitive.content }).containsExactly("before")
+            assertThat(f.items.items().map { it.name }).containsExactly("before", "after")
+            assertThat(document.getValue("receipts").jsonArray).isEmpty()
+        }
+    }
+
     @Test fun reviewed_receipt_creates_history_and_photo_without_changing_the_list() = runTest {
         Fixture().use { f ->
             f.list("groceries")

@@ -226,7 +226,10 @@ class ItemTransferTest {
         val source = source()
         connectedDestination()
         assertThat(items.transfer(source, target, move = true) {
-            replica.discard(target, replica.pendingIntents(target, 100).map { it.id })
+            replica.pendingIntents(target, 100).forEach { intent ->
+                replica.fail(target, intent, "too_large")
+                replica.discardFailure(target, intent.id)
+            }
         }).isEqualTo(ItemTransferResult.SOURCE_KEPT)
         originalRemains(source)
     }

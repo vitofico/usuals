@@ -18,6 +18,8 @@ internal class RepositoryReceiptStore(private val database: UsualsDatabase, priv
     private val budget: ModelBudget, private val access: () -> RecipeModelAccess?,
     private val commit: suspend (suspend () -> Unit) -> Unit = { it() }, private val binding: () -> String = { "local" }) : ReceiptStore {
     override val revision = MutableStateFlow(0)
+    override fun disclosure() = runCatching { access()?.let { io.theficos.usuals.ui.recipe.ModelDisclosure(true, it.serverLabel, it.providerLabel) } }
+        .getOrNull() ?: io.theficos.usuals.ui.recipe.ModelDisclosure()
     private data class Inventory(val trips: Set<String>, val revision: Int, val ids: Set<String>)
     private val inventory = mutableMapOf<String, Inventory>()
     private val imageCapabilities = ImageCapabilityCache()

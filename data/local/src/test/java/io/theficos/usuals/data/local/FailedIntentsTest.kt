@@ -55,7 +55,8 @@ class FailedIntentsTest {
     @Test fun failedCommandsReplayBySubmissionOrderEvenWhenTheirIdsSortTheOtherWay() = runTest {
         val name = "failed-order.db"
         context.deleteDatabase(name)
-        UsualsDatabase.build(context, name).use { db ->
+        val db = UsualsDatabase.build(context, name)
+        try {
             val list = ListRepository(db).create("Home")
             val ids = ArrayDeque(listOf("z-capture", "a-edit", "b-check"))
             val replica = LocalReplica(db, newId = { ids.removeFirst() })
@@ -71,8 +72,7 @@ class FailedIntentsTest {
             assertThat(items.find(row)?.quantity?.amount).isEqualTo(3.0)
             assertThat(items.find(row)?.checked).isTrue()
             assertThat(replica.failures().map { it.intentId }).containsExactly("z-capture", "a-edit", "b-check").inOrder()
-        }
-        context.deleteDatabase(name)
+        } finally { db.close(); context.deleteDatabase(name) }
     }
 
     @Test fun migrationKeepsExistingPendingChangesAndAddsAnEmptyRecoveryStore() = runTest {
@@ -91,12 +91,12 @@ class FailedIntentsTest {
             old.execSQL("INSERT INTO sync_outbox VALUES ('home','intent',1,'preserved-command',0)")
             old.version = 10
         }
-        UsualsDatabase.build(context, name).use { db ->
+        val db = UsualsDatabase.build(context, name)
+        try {
             assertThat(db.openHelper.writableDatabase.version).isEqualTo(11)
             assertThat(db.syncDao().pending("home").single().command).isEqualTo("preserved-command")
             assertThat(db.syncDao().failures()).isEmpty()
             assertThat(db.listDao().find("home")?.name).isEqualTo("Home")
-        }
-        context.deleteDatabase(name)
+        } finally { db.close(); context.deleteDatabase(name) }
     }
 }

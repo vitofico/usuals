@@ -43,4 +43,5 @@
     <string name="archive_discard_help">This removes the staged backup used to resume the interrupted restore. Data already on the phone stays. Keep your original backup file before discarding.</string>
     <string name="archive_existing_destination">Merge into existing local list: %1$s</string>
     <string name="archive_protection_lost">Protection settings were cleared. Start export again and enter the passphrase. No backup was written.</string>
+    <string name="receipt_connection_changed">The model destination changed. Review the recipient above, then choose Read again to send.</string>
 </resources>

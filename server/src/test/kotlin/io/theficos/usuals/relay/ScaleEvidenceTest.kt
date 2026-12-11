@@ -103,7 +103,7 @@ class ScaleEvidenceTest {
                 val list = uuid()
                 lists.create(account, list, CreateList(syntheticProjection(size)))
                 val inserted = lists.apply(account, list, IntentBatch(List(10) { capture(list) }))
-                var projection = Wire.json.decodeFromJsonElement<Projection>(inserted.list.projection)
+                var projection = Wire.json.decodeFromString<Projection>(inserted.list.projection.toString())
                 repeat(4) { iteration ->
                     val row = projection.rows.values.first()
                     val check = Intent(uuid(), list, "check", buildJsonObject {
@@ -117,7 +117,7 @@ class ScaleEvidenceTest {
                     val bytes = Wire.json.encodeToString(BatchView.serializer(), reply).toByteArray()
                     val output = ByteArrayOutputStream(); GZIPOutputStream(output).use { it.write(bytes) }
                     println("SCALE_CHECKBOX targetBytes=$size iteration=$iteration rawBytes=${bytes.size} gzipBytes=${output.size()} wallNanos=${System.nanoTime() - started} cpuNanos=${if (bean.isCurrentThreadCpuTimeSupported) bean.currentThreadCpuTime - cpu else -1}")
-                    projection = Wire.json.decodeFromJsonElement(reply.list.projection)
+                    projection = Wire.json.decodeFromString<Projection>(reply.list.projection.toString())
                 }
                 val batch = projection.rows.values.map { row -> Intent(uuid(), list, "check", buildJsonObject {
                     put("target", row.id); put("expected", buildJsonObject { put("check", row.revisions["check"]?.let(::JsonPrimitive) ?: JsonNull) })

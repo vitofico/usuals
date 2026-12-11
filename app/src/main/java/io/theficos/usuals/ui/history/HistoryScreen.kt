@@ -2,8 +2,6 @@
 
 package io.theficos.usuals.ui.history
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.SnackbarHost
@@ -50,11 +48,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -64,17 +59,12 @@ import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.theficos.usuals.R
 import io.theficos.usuals.ui.list.quantityText
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -97,8 +87,6 @@ fun HistoryScreen(vm: HistoryViewModel, onBack: () -> Unit) {
         confirmButton = { TextButton(onClick = { discardRecovery = false; vm.discardRecovery() }) { Text(stringResource(R.string.archive_discard_recovery)) } },
         dismissButton = { TextButton(onClick = { discardRecovery = false }) { Text(stringResource(R.string.edit_cancel)) } })
     ReceiptSheet(vm.receipt)
-    val resolver = LocalContext.current.contentResolver
-    val scope = rememberCoroutineScope()
     var pastOpen by rememberSaveable { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     var statsOpen by rememberSaveable(state.scope) { mutableStateOf(false) }

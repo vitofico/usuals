@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Run only on a fresh hosted runner. Never reuse an installed application or an existing AVD.
+set -euo pipefail
+[[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted && "${RUNNER_OS:-}" == Linux ]]
+export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+export ADB_SERIAL=emulator-5554
+mkdir -m 700 "$ANDROID_AVD_HOME"
+test ! -e server/build || ! compgen -G "server/build/browser-preview.*" >/dev/null
+test -z "$(adb devices | tail -n +2 | grep -v '^$' || true)"
+test -e /dev/kvm
+if [[ ! -w /dev/kvm ]]; then sudo setfacl -m "u:$(id -un):rw" /dev/kvm; fi
+image='system-images;android-33;default;x86_64'
+sdkmanager "$image" emulator platform-tools > "$RUNNER_TEMP/sdk.log"
+echo no | avdmanager create avd --name shopping --package "$image" --device pixel_4
+emulator @shopping -port 5554 -no-boot-anim -no-window -no-snapshot -no-audio -gpu swiftshader_indirect >"$RUNNER_TEMP/emulator.log" 2>&1 &
+emulator_pid=$!
+finish() {
+  if [[ -n "${USUALS_PREVIEW_DIRECTORY:-}" ]]; then
+    (umask 077; : > "$USUALS_PREVIEW_DIRECTORY/stop")
+  fi
+  if kill -0 "$emulator_pid" 2>/dev/null; then adb -s "$ADB_SERIAL" emu kill || true; fi
+}
+trap finish EXIT
+npm install --no-audit --no-fund --ignore-scripts --prefix "$RUNNER_TEMP/pilot" playwright@1.62.1
+export PLAYWRIGHT_MODULE="$RUNNER_TEMP/pilot/node_modules/playwright/index.mjs"
+export BROWSER_EXECUTABLE="$(command -v google-chrome)"
+timeout 240 adb -s "$ADB_SERIAL" wait-for-device
+timeout 240 bash -c 'until adb -s "$ADB_SERIAL" shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
+device() { adb -s "$ADB_SERIAL" "$@"; }
+device shell input keyevent 82
+for setting in window_animation_scale transition_animation_scale animator_duration_scale; do
+  device shell settings put global "$setting" 0
+done
+device install app/build/outputs/apk/debug/app-debug.apk
+device install app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+status=0
+for mode in light dark; do
+  if [[ "$mode" == dark ]]; then
+    device shell cmd uimode night yes
+    device shell wm size 900x2000
+    device shell settings put system font_scale 1.8
+    device shell cmd locale set-app-locales io.theficos.usuals.debug --user 0 --locales de-DE
+  fi
+  echo "Android semantics and restoration ($mode)"
+  device shell am instrument -w -e class io.theficos.usuals.PhoneAccessibilityDeviceTest -e phoneQa synthetic \
+    io.theficos.usuals.debug.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/$mode.log"
+  grep -q 'OK (4 tests)' "$RUNNER_TEMP/$mode.log" || status=1
+done
+device shell pm clear io.theficos.usuals.debug
+server/scripts/preview-local --no-daemon --no-parallel --max-workers=2 > "$RUNNER_TEMP/preview.log" 2>&1 &
+preview_pid=$!
+for _ in {1..300}; do
+  kill -0 "$preview_pid" || { echo "Disposable server startup failed"; exit 1; }
+  if compgen -G "server/build/browser-preview.*/ready.json" >/dev/null; then break; fi
+  sleep 2
+done
+ready=(server/build/browser-preview.*/ready.json)
+test -f "${ready[0]}"
+export USUALS_PREVIEW_DIRECTORY="$PWD/${ready[0]%/*}"
+USUALS_DISPOSABLE_EMULATOR=1 node scripts/browser/cross-client.mjs
+(umask 077; : > "$USUALS_PREVIEW_DIRECTORY/stop")
+wait "$preview_pid"
+exit "$status"

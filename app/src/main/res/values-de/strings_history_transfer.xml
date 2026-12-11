@@ -43,4 +43,5 @@
     <string name="archive_discard_help">Die vorbereitete Sicherung zum Fortsetzen wird entfernt. Bereits vorhandene Daten bleiben auf dem Telefon. Bewahre die ursprüngliche Sicherungsdatei auf.</string>
     <string name="archive_existing_destination">Mit vorhandener lokaler Liste zusammenführen: %1$s</string>
     <string name="archive_protection_lost">Die Schutzeinstellungen wurden gelöscht. Starte den Export erneut und gib die Passphrase ein. Es wurde keine Sicherung geschrieben.</string>
+    <string name="receipt_connection_changed">Das Modellziel wurde geändert. Prüfe den Empfänger oben und wähle erneut Lesen, um zu senden.</string>
 </resources>

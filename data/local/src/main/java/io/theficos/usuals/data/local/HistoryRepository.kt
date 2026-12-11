@@ -147,6 +147,7 @@ class HistoryRepository(
                 purchases = scoped(archive.purchases) { it.listId }, preferences = scoped(archive.preferences) { it.listId },
                 aliases = scoped(archive.aliases) { it.listId }).rebind(destination ?: manifest.id)
             validate(part)
+            validateAliases(destination?.let { dao.aliases(it).associate { alias -> alias.fromKey to alias.toKey } }.orEmpty() + part.aliases.associate { it.fromKey to it.toKey })
             val purchases = destination?.let { dao.purchases(it).associateBy { it.id } }.orEmpty()
             val trips = destination?.let { dao.trips(it).associateBy { it.id } }.orEmpty()
             require(part.purchases.all { purchases[it.id]?.let { saved -> saved == it } ?: true })

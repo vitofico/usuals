@@ -72,7 +72,6 @@ class RepositoryHistoryStore(
     }
     override fun pastItemCount(text: String) = parser.parse(text).size
     override suspend fun importPast(text: String, date: Long) = repository.importPast(parser.parse(text), date)
-    override suspend fun importPast(text: String, date: Long, operationId: String) = repository.importPast(parser.parse(text), date, operationId)
     override suspend fun importPast(text: String, date: Long, operationId: String, scope: String) = repository.importPast(parser.parse(text), date, operationId, scope)
 }
 

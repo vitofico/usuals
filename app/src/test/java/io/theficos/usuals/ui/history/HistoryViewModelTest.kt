@@ -19,7 +19,7 @@ class HistoryViewModelTest {
         val operations = mutableListOf<String>()
         var fail = true
         val store = object : HistoryStore by fake {
-            override suspend fun importPast(text: String, date: Long, operationId: String): io.theficos.usuals.model.FinishedTrip {
+            override suspend fun importPast(text: String, date: Long, operationId: String, scope: String): io.theficos.usuals.model.FinishedTrip {
                 operations += operationId
                 gate.await()
                 if (fail) throw java.io.IOException()

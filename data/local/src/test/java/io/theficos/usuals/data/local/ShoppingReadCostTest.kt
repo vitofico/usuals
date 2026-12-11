@@ -52,6 +52,16 @@ class ShoppingReadCostTest {
         }
     }
 
+    @Test fun variableLengthChecksDoNotShiftAllHistoryChunks() {
+        val history = "x".repeat(3 * PROJECTION_PART)
+        fun parts(value: Boolean) = """{"rows":{"checked":$value},"purchases":{"p":"$history"}}""".projectionParts()
+        val before = parts(false)
+        val after = parts(true)
+        assertThat(before.first()).isNotEqualTo(after.first())
+        assertThat(after.drop(1)).isEqualTo(before.drop(1))
+        assertThat(after.joinToString("")).isEqualTo(before.joinToString("").replace("false", "true"))
+    }
+
     @Test fun unchangedPartsStayPutAndShorterReplacementTrimsBothCopiesIndependently() = runTest {
         val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), UsualsDatabase::class.java)
             .allowMainThreadQueries().build()

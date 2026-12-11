@@ -43,4 +43,5 @@
     <string name="archive_discard_help">Esto elimina la copia preparada para reanudar la restauración. Los datos del teléfono se conservan. Guarda el archivo original antes de descartar.</string>
     <string name="archive_existing_destination">Combinar con la lista local existente: %1$s</string>
     <string name="archive_protection_lost">Se borraron los ajustes de protección. Inicia de nuevo la exportación e introduce la frase. No se escribió ninguna copia.</string>
+    <string name="receipt_connection_changed">Cambió el destino del modelo. Revisa el destinatario y pulsa Leer otra vez para enviar.</string>
 </resources>

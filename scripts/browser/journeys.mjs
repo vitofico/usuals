@@ -102,12 +102,12 @@ try {
     };
     await page.route("**/*", routeHandler);
     const checks = [], accessibilityScans = [];
-    async function scan(label) {
+    async function scan(label, target = page) {
       if (!process.env.AXE_MODULE) return;
-      if (!await page.evaluate(() => !!window.axe)) await page.addScriptTag({ path: process.env.AXE_MODULE });
-      const violations = await page.evaluate(async () => { const result = await axe.run(document, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21aa"] } }); return result.violations.map(({ id, impact, nodes }) => ({ id, impact, nodes: nodes.map(node => ({ target: node.target, summary: node.failureSummary })) })); });
+      if (!await target.evaluate(() => !!window.axe)) await target.addScriptTag({ path: process.env.AXE_MODULE });
+      const violations = await target.evaluate(async () => { const result = await axe.run(document, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21aa"] } }); return result.violations.map(({ id, impact, nodes }) => ({ id, impact, nodes: nodes.map(node => ({ target: node.target, summary: node.failureSummary })) })); });
       accessibilityScans.push({ label, violations });
-      await page.screenshot({ path: path.join(output, `${engine}-${width}-${label}.png`) });
+      await target.screenshot({ path: path.join(output, `${engine}-${width}-${label}.png`) });
     }
     await page.goto(origin);
     for (let failure = 0; failure < 2; failure++) {
@@ -213,9 +213,20 @@ try {
     assert.equal(await page.locator("html").getAttribute("lang"), "de");
     await scan("german-dark-list");
     checks.push("German dark appearance remains accessible at narrow and desktop widths");
-    const accessibility = process.env.AXE_MODULE ? accessibilityScans.flatMap(scan => scan.violations.map(violation => ({ screen: scan.label, ...violation }))) : null;
     await page.screenshot({ path: path.join(output, `${engine}-${width}.png`), fullPage: false });
-    if (width === 1280) { await page.evaluate(() => { document.body.style.zoom = "2"; }); await page.screenshot({ path: path.join(output, `${engine}-${width}-zoom200.png`), fullPage: false }); }
+    if (width === 1280) {
+      // A 640 CSS-pixel viewport at DPR 2 models 200% desktop zoom without bypassing responsive media queries.
+      const reflowContext = await browser.newContext({ viewport: { width: 640, height: 450 }, deviceScaleFactor: 2, colorScheme: "dark", storageState: await context.storageState() });
+      const reflowPage = await reflowContext.newPage(); reflowPage.setDefaultTimeout(15000);
+      reflowPage.on("pageerror", error => errors.push(`reflow: ${error.message}`));
+      await reflowPage.route("**/*", routeHandler); await reflowPage.goto(page.url());
+      await reflowPage.locator("#list-switcher").waitFor();
+      await scan("german-dark-zoom200", reflowPage);
+      assert.equal(await reflowPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true);
+      await reflowPage.screenshot({ path: path.join(output, `${engine}-${width}-zoom200.png`) });
+      await reflowContext.close();
+    }
+    const accessibility = process.env.AXE_MODULE ? accessibilityScans.flatMap(scan => scan.violations.map(violation => ({ screen: scan.label, ...violation }))) : null;
     assert.deepEqual(errors, []);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true, "no horizontal overflow");
     reports.push({ engine, width, checks, history: { ...historyMetrics, searchMs }, accessibility, accessibilityScans: accessibilityScans.map(scan => scan.label), errors });
