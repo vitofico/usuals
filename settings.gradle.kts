@@ -1,6 +1,11 @@
 pluginManagement {
     repositories {
         google()
+        // KSP plugin marker downloads repeatedly failed on clean CI runners.
+        // Use the same Central mirror as Robolectric, scoped to KSP only.
+        maven("https://maven-central.storage-download.googleapis.com/maven2") {
+            content { includeGroup("com.google.devtools.ksp") }
+        }
         mavenCentral()
         gradlePluginPortal()
     }
