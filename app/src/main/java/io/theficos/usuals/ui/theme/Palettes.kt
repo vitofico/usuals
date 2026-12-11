@@ -4,11 +4,9 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
 
 enum class AppPalette(val id: String) {
-    AUBERGINE("aubergine"), GROVE("grove"), TIDE("tide"), PLUM("plum");
+    AUBERGINE("aubergine"), PLUM("plum"), GROVE("grove"), TIDE("tide");
 
     companion object {
-        val selectable = listOf(AUBERGINE, GROVE, TIDE)
-
         fun fromId(id: String?): AppPalette =
             if (id == null) AUBERGINE else entries.firstOrNull { it.id == id } ?: PLUM
     }

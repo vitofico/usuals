@@ -1,5 +1,10 @@
 # Changelog
 
+## Plum palette
+
+- Plum is selectable in Appearance on Android and the web alongside Aubergine,
+  Grove and Tide. Your palette and background are saved independently.
+
 ## Independent background artwork
 
 - Choose Paper collage, Cut-letter print or Plain with any palette. The

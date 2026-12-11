@@ -27,7 +27,7 @@ class ThemePreferencesTest {
     @Test fun `new installs default to Aubergine while saved Plum and unknown values retain the old appearance`() {
         val prefs = context.getSharedPreferences("appearance", Context.MODE_PRIVATE)
         assertThat(ThemePreferences(context).palette.value).isEqualTo(AppPalette.AUBERGINE)
-        assertThat(AppPalette.selectable).containsExactly(AppPalette.AUBERGINE, AppPalette.GROVE, AppPalette.TIDE).inOrder()
+        assertThat(AppPalette.entries).containsExactly(AppPalette.AUBERGINE, AppPalette.PLUM, AppPalette.GROVE, AppPalette.TIDE).inOrder()
         for (stored in listOf("plum", "future")) {
             prefs.edit().putString("palette", stored).commit()
             assertThat(ThemePreferences(context).palette.value).isEqualTo(AppPalette.PLUM)
@@ -53,14 +53,15 @@ class ThemePreferencesTest {
         assertThat(themes.backgroundStyle.value).isEqualTo(BackgroundStyle.ARTWORK)
         themes.selectBackground(BackgroundStyle.PLAIN)
         themes.select(AppPalette.TIDE)
+        themes.select(AppPalette.PLUM)
         assertThat(themes.backgroundStyle.value).isEqualTo(BackgroundStyle.PLAIN)
         val reopened = ThemePreferences(context)
         assertThat(reopened.backgroundStyle.value).isEqualTo(BackgroundStyle.PLAIN)
-        assertThat(reopened.palette.value).isEqualTo(AppPalette.TIDE)
+        assertThat(reopened.palette.value).isEqualTo(AppPalette.PLUM)
         for (style in listOf(BackgroundStyle.CUT_LETTER, BackgroundStyle.ARTWORK)) {
             reopened.selectBackground(style)
             assertThat(ThemePreferences(context).backgroundStyle.value).isEqualTo(style)
-            assertThat(ThemePreferences(context).palette.value).isEqualTo(AppPalette.TIDE)
+            assertThat(ThemePreferences(context).palette.value).isEqualTo(AppPalette.PLUM)
         }
     }
 

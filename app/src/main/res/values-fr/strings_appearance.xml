@@ -4,7 +4,8 @@
     <string name="appearance_hint">Choisissez votre palette. Le mode clair ou sombre suit votre appareil.</string>
     <string name="appearance_aubergine">Aubergine</string>
     <string name="appearance_aubergine_description">Prune et rose sur du papier chaud.</string>
-    <string name="appearance_plum_current">La palette Prune est active.</string>
+    <string name="appearance_plum">Prune</string>
+    <string name="appearance_plum_description">Prune foncé, champagne et papier chaleureux.</string>
     <string name="appearance_grove">Bosquet</string>
     <string name="appearance_grove_description">Verts botaniques et doux tons avoine.</string>
     <string name="appearance_tide">Marée</string>

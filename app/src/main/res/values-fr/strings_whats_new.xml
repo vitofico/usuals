@@ -5,6 +5,8 @@
     <string name="whats_new_latest">Récent</string>
     <string name="whats_new_earlier">Précédemment</string>
     <string name="whats_new_badge">Nouveau</string>
+    <string name="whats_new_plum_title">La palette Prune est de retour</string>
+    <string name="whats_new_plum_body">Choisissez Prune dans Apparence, aux côtés d’Aubergine, de Bosquet et de Marée. Le fond que vous avez choisi reste en place.</string>
     <string name="whats_new_artwork_title">Deux fonds illustrés</string>
     <string name="whats_new_artwork_body">Choisissez Collage de papier, Impression de lettres découpées ou Uni dans Apparence. Chaque fond fonctionne avec toutes les palettes. Le collage de papier est le fond par défaut.</string>
     <string name="whats_new_aubergine_title">La nouvelle palette Aubergine</string>
