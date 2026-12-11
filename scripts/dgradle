@@ -96,6 +96,7 @@ echo "[dgradle] using $GRADLE_CACHE; builds in this checkout run one at a time."
 exec docker run --rm "${RUN_FLAGS[@]}" \
   --platform linux/amd64 \
   --add-host=host.docker.internal:host-gateway \
+  -e USUALS_CI="${GITHUB_ACTIONS:-false}" \
   -e USUALS_OLLAMA_URL="${USUALS_OLLAMA_URL:-}" \
   -e USUALS_OFF_LIVE="${USUALS_OFF_LIVE:-}" \
   -e USUALS_TEST_JDBC_URL="${USUALS_TEST_JDBC_URL:-}" \
