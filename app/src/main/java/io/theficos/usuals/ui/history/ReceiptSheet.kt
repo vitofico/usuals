@@ -36,6 +36,8 @@ fun ReceiptSheet(editor: ReceiptEditor) {
     val current = draft ?: return
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val previewBitmap by rememberReceiptBitmap(current.image)
+    var removing by remember(current.id) { mutableStateOf(false) }
     var correctingLine by remember(current.id) { mutableStateOf<Int?>(null) }
     var viewingPhoto by remember(current.id) { mutableStateOf(false) }
     var capture by rememberSaveable(current.id) { mutableStateOf<String?>(null) }
@@ -73,13 +75,18 @@ fun ReceiptSheet(editor: ReceiptEditor) {
     }
     correctingLine?.let { index ->
         val lines = current.text?.lines().orEmpty()
-        if (index in lines.indices) current.image?.let { image ->
-            ReceiptLineCorrection(image, lines[index], { correctingLine = null }) { value ->
+        if (index in lines.indices) previewBitmap?.let { bitmap ->
+            ReceiptLineCorrection(bitmap, lines[index], { correctingLine = null }) { value ->
                 editor.text(lines.mapIndexed { i, line -> if (i == index) value else line }.joinToString("\n"))
                 correctingLine = null
             }
         }
     }
+    if (removing) AlertDialog(onDismissRequest = { removing = false },
+        title = { Text(stringResource(R.string.receipt_remove)) },
+        text = { Text(stringResource(R.string.receipt_remove_confirm, current.date)) },
+        confirmButton = { TextButton(onClick = { removing = false; editor.remove() }) { Text(stringResource(R.string.receipt_remove)) } },
+        dismissButton = { TextButton(onClick = { removing = false }) { Text(stringResource(R.string.edit_cancel)) } })
     val saving by rememberUpdatedState(current.saving)
     ModalBottomSheet(onDismissRequest = editor::close,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { !saving || it != SheetValue.Hidden })) {
@@ -91,9 +98,7 @@ fun ReceiptSheet(editor: ReceiptEditor) {
             }
             Text(stringResource(R.string.receipt_local), style = MaterialTheme.typography.bodyMedium)
             current.image?.let { image ->
-                val bitmap = remember(image) { image.bytes().let { BitmapFactory.decodeByteArray(it, 0, it.size) } }
-                DisposableEffect(bitmap) { onDispose { bitmap?.recycle() } }
-                bitmap?.let {
+                previewBitmap?.let {
                     if (viewingPhoto) ReceiptPhotoViewer(it) { viewingPhoto = false }
                     Box(Modifier.fillMaxWidth().clickable(onClickLabel = stringResource(R.string.receipt_view)) { viewingPhoto = true }.testTag("receipt_preview")) {
                         Image(it.asImageBitmap(), stringResource(R.string.receipt_preview), Modifier.fillMaxWidth().heightIn(max = 240.dp), contentScale = ContentScale.Fit)
@@ -117,6 +122,7 @@ fun ReceiptSheet(editor: ReceiptEditor) {
                     label = { Text(stringResource(R.string.history_date_label)) }, modifier = Modifier.fillMaxWidth().testTag("receipt_date"))
                 if (current.image != null && current.text == null) {
                     Text(stringResource(R.string.receipt_model_privacy), style = MaterialTheme.typography.bodyMedium)
+                    Text(stringResource(R.string.receipt_model_attempts), style = MaterialTheme.typography.bodyMedium)
                     Button(onClick = editor::read, enabled = !current.busy, modifier = Modifier.fillMaxWidth().testTag("receipt_read")) { Text(stringResource(R.string.receipt_read)) }
                     TextButton(onClick = { editor.text("") }, enabled = !current.busy, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.receipt_manual)) }
                 }
@@ -126,6 +132,11 @@ fun ReceiptSheet(editor: ReceiptEditor) {
                     text.lines().forEachIndexed { index, line ->
                         if (line.isNotBlank()) TextButton(onClick = { correctingLine = index }, enabled = !current.busy,
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(line) }
+                    }
+                    current.preview.forEach { line ->
+                        Text(if (line.item == null) stringResource(R.string.receipt_invalid_line, line.number)
+                            else stringResource(R.string.receipt_parsed_line, line.number, line.item.name, line.item.quantity?.let { io.theficos.usuals.ui.list.quantityText(it) }.orEmpty()),
+                            color = if (line.item == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     OutlinedTextField(text, editor::text, enabled = !current.busy, minLines = 3, maxLines = 8,
                         label = { Text(stringResource(R.string.receipt_items)) }, modifier = Modifier.fillMaxWidth().testTag("receipt_items"))
@@ -145,7 +156,7 @@ fun ReceiptSheet(editor: ReceiptEditor) {
             }), color = MaterialTheme.colorScheme.error) }
             if (current.image != null) {
                 if (!current.existing || current.trip == null) Button(onClick = editor::save,
-                    enabled = !current.busy && (current.trip != null || !current.text.isNullOrBlank()),
+                    enabled = !current.busy && (current.trip != null || !current.text.isNullOrBlank() && current.preview.none { it.item == null }),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("receipt_save")) {
                     Text(stringResource(if (current.trip == null) R.string.receipt_save_purchases else R.string.receipt_save_photo))
                 }
@@ -154,19 +165,17 @@ fun ReceiptSheet(editor: ReceiptEditor) {
                     try { export.launch("usuals-receipt.jpg") } catch (_: Exception) { editor.failed(ReceiptProblem.SAVE) }
                 }, enabled = !current.busy, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.receipt_export)) }
             }
-            if (current.existing) TextButton(onClick = editor::remove, enabled = !current.busy, modifier = Modifier.fillMaxWidth().testTag("receipt_remove")) { Text(stringResource(R.string.receipt_remove)) }
+            if (current.existing) TextButton(onClick = { removing = true }, enabled = !current.busy, modifier = Modifier.fillMaxWidth().testTag("receipt_remove")) { Text(stringResource(R.string.receipt_remove)) }
             Spacer(Modifier.height(16.dp))
         }
     }
 }
 
 @Composable
-private fun ReceiptLineCorrection(image: io.theficos.usuals.llm.ModelImage, line: String,
+private fun ReceiptLineCorrection(bitmap: android.graphics.Bitmap, line: String,
     onDismiss: () -> Unit, save: (String) -> Unit) {
     var text by remember(line) { mutableStateOf(line) }
     var fullImage by remember { mutableStateOf(false) }
-    val bitmap = remember(image) { image.bytes().let { BitmapFactory.decodeByteArray(it, 0, it.size) } }
-    DisposableEffect(bitmap) { onDispose { bitmap?.recycle() } }
     if (fullImage && bitmap != null) ReceiptPhotoViewer(bitmap) { fullImage = false }
     AlertDialog(onDismissRequest = onDismiss, title = { Text(stringResource(R.string.receipt_correct_line)) },
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {

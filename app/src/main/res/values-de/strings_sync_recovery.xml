@@ -1,0 +1,26 @@
+<resources>
+    <string name="account_upload_title">Ersten Upload prüfen</string>
+    <string name="account_upload_destination">Konto: %1$s\nServer: %2$s</string>
+    <string name="account_upload_help">Alle Listen auf diesem Telefon und ihr Einkaufsverlauf werden in diesem Konto gespeichert. Belegfotos bleiben auf diesem Telefon. Neue Listen verwenden dieses Konto ebenfalls, solange du angemeldet bist.</string>
+    <string name="account_upload_approve">Diese Listen hochladen und verbinden</string>
+    <string name="account_export_history">Verlauf zum Exportieren öffnen</string>
+    <string name="account_failed_title">Änderungen prüfen</string>
+    <string name="account_failed_help">Der Server hat diese Änderungen abgelehnt. Sie bleiben auf diesem Telefon. Du kannst sie bearbeiten und erneut senden, unverändert senden oder einzeln verwerfen. Beim Abmelden werden sie entfernt.</string>
+    <string name="account_failed_edit">Bearbeiten und erneut senden</string>
+    <string name="account_failed_retry">Erneut versuchen</string>
+    <string name="account_failed_discard">Änderung verwerfen</string>
+    <string name="account_failed_name">Artikelname</string>
+    <plurals name="account_receipts_removed">
+        <item quantity="one">%d Belegfoto wird von diesem Telefon entfernt. Fotos werden nicht synchronisiert und sind nach der nächsten Anmeldung nicht wieder da. Exportiere deine Daten vorher, um es zu behalten.</item>
+        <item quantity="other">%d Belegfotos werden von diesem Telefon entfernt. Fotos werden nicht synchronisiert und sind nach der nächsten Anmeldung nicht wieder da. Exportiere deine Daten vorher, um sie zu behalten.</item>
+    </plurals>
+    <plurals name="account_upload_lists">
+        <item quantity="one">%d Liste und ihr Verlauf werden hochgeladen.</item>
+        <item quantity="other">%d Listen und ihr Verlauf werden hochgeladen.</item>
+    </plurals>
+    <plurals name="account_upload_archived">
+        <item quantity="one">%d dieser Listen ist archiviert.</item>
+        <item quantity="other">%d dieser Listen sind archiviert.</item>
+    </plurals>
+    <string name="account_failed_generic">Einkaufsänderung</string>
+</resources>

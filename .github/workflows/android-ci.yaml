@@ -27,12 +27,20 @@ jobs:
       - name: Type check Python release tools and tests (advisory)
         continue-on-error: true
         run: uv run --no-project --python 3.12 --with ty==1.3.0 --with apksigcopier==1.1.1 ty check --output-format github scripts
-      - run: scripts/check-ci android
+      - shell: bash
+        run: |
+          set -o pipefail
+          scripts/check-ci android 2>&1 | tee android-checks.log
       - name: Retain unit test results
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: android-unit-results
-          path: '**/build/test-results/*/TEST-*.xml'
+          path: |
+            android-checks.log
+            **/build/test-results/*/TEST-*.xml
+            **/build/reports/lint-results*
+            **/build/reports/tests/**
           if-no-files-found: error
           retention-days: 3
   server:
@@ -40,13 +48,20 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - run: scripts/check-ci server
+      - shell: bash
+        run: |
+          set -o pipefail
+          scripts/check-ci server 2>&1 | tee server-checks.log
 
       - name: Retain relay test results
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: relay-test-results
-          path: '**/test-results/*/TEST-*.xml'
+          path: |
+            server-checks.log
+            **/test-results/*/TEST-*.xml
+            server/build/reports/tests/**
           if-no-files-found: error
           retention-days: 3
 

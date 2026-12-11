@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="archive_unlock">Open protected backup</string>
+    <string name="archive_passphrase">Passphrase</string>
+    <string name="archive_export_summary">%1$d lists and %2$d saved receipt photos.</string>
+    <string name="archive_sensitive">This backup contains readable household shopping data and personal preferences. Credentials, membership and product caches are excluded. Choose a private destination or protect it with a passphrase.</string>
+    <string name="archive_include_photos">Include receipt photos</string>
+    <string name="archive_omitted_photos">%1$d receipt photos will be omitted. Shopping records remain included.</string>
+    <string name="archive_protect">Protect with a passphrase (ZIP AES-256)</string>
+    <string name="archive_passphrase_help">Use at least 8 characters. Keep the passphrase separately: Usuals cannot recover it. Compatible ZIP tools can also open this backup.</string>
+    <string name="archive_restore_preview">Review restore</string>
+    <string name="archive_copy_list">Create a local copy: %1$s</string>
+    <string name="archive_merge_list">Restore or merge: %1$s</string>
+    <string name="archive_list_counts">%1$d rows, %2$d shops, %3$d new purchases, %4$d unchanged records.</string>
+    <string name="archive_photo_count">%1$d receipt photos in this backup. Existing photos are kept.</string>
+    <string name="archive_retention_warning">The purchase limit will discard %1$d older records. Review the dates before continuing.</string>
+    <string name="archive_restore_help">Cancel leaves your data unchanged. Account lists return as local copies; existing local lists merge by identity.</string>
+    <string name="archive_error_size">This backup exceeds 32 MiB. Export shopping data without receipt photos, or split the source data.</string>
+    <string name="archive_error_version">This backup uses an unsupported format version. Update Usuals or choose an older compatible backup.</string>
+    <string name="archive_error_read">The file could not be read. Check access to its folder or download a local copy and try again.</string>
+    <string name="archive_error_write">The backup could not be written. Check free space and destination access. Any incomplete file should be replaced.</string>
+    <string name="archive_error_recovery">An interrupted restore belongs to another account. Reconnect that account to finish it before starting another restore.</string>
+    <string name="archive_error_passphrase">The passphrase is incorrect. Check it and try again.</string>
+    <string name="history_scoped_title">History · %1$s</string>
+    <string name="history_delete_scope">List: %1$s\nShop date: %2$s</string>
+    <string name="history_retained_since">Purchase memory currently starts on %1$s. Older shops may be incomplete; up to 5,000 purchases are retained.</string>
+    <string name="history_partial_trip">This shop’s purchase rows have aged out. Its date and any saved receipt remain.</string>
+    <string name="history_retention_import">Only the latest 5,000 purchases are kept. Importing an older shop may immediately discard some of its rows.</string>
+    <string name="receipt_remove_confirm">Remove the receipt photo for %1$s? Purchases will stay in history.</string>
+    <string name="receipt_model_attempts">A read uses one model request, plus a capability check when needed. Up to two attempts must be available before starting.</string>
+    <string name="receipt_invalid_line">Line %1$d cannot be saved. Edit this line.</string>
+    <string name="receipt_parsed_line">Line %1$d: %2$s %3$s</string>
+    <string name="receipt_zoom_out">Zoom out</string>
+    <string name="receipt_zoom_in">Zoom in</string>
+    <string name="receipt_zoom_reset">Reset view</string>
+    <string name="receipt_pan_left">View left</string>
+    <string name="receipt_pan_right">View right</string>
+    <string name="receipt_pan_up">View top</string>
+    <string name="receipt_pan_down">View bottom</string>
+    <string name="archive_resume_help">A restore was interrupted. Your lists remain available. Retry to finish from the staged backup, or discard the pending recovery.</string>
+    <string name="archive_retry_recovery">Retry restore</string>
+    <string name="archive_discard_recovery">Discard pending recovery</string>
+    <string name="archive_discard_help">This removes the staged backup used to resume the interrupted restore. Data already on the phone stays. Keep your original backup file before discarding.</string>
+</resources>

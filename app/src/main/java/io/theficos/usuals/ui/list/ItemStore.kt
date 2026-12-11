@@ -23,24 +23,24 @@ interface ItemStore {
     /** Every item in the list, checked and unchecked, in any order. */
     fun items(): Flow<List<Item>>
 
-    /**
-     * Appends items to the list. Takes a batch because one utterance can
-     * produce several ("leche, huevos y pan"), and they should land together
-     * rather than as three separate emissions that animate in one at a time.
-     */
-    suspend fun add(items: List<Item>)
+    /** Capture carries source data; storage owns identity, ordering and deduplication. */
+    suspend fun capture(drafts: List<CapturedDraft>): List<Item>
 
     /** Transfers the exact row the person reviewed, retaining it when a move cannot be proved safe. */
     suspend fun transfer(source: io.theficos.usuals.model.ItemVersion, destination: String, move: Boolean): io.theficos.usuals.model.ItemTransferResult =
         io.theficos.usuals.model.ItemTransferResult.DESTINATION_UNAVAILABLE
-    /** Returns authoritative ids and versions after capture deduplication. */
-    suspend fun capture(items: List<Item>): List<Item> { add(items); return items }
 
-    suspend fun setChecked(id: ItemId, checked: Boolean)
-
-    suspend fun setChecked(id: ItemId, checked: Boolean, version: io.theficos.usuals.model.ItemVersion?) = setChecked(id, checked)
-    suspend fun remove(id: ItemId, version: io.theficos.usuals.model.ItemVersion?) = remove(id)
-    suspend fun remove(id: ItemId)
-    /** Removes many rows in one write, so emptying a long list does not rewrite it once per row. */
-    suspend fun removeAll(rows: List<Pair<ItemId, io.theficos.usuals.model.ItemVersion?>>) = rows.forEach { (id, version) -> remove(id, version) }
+    suspend fun setChecked(id: ItemId, checked: Boolean, version: io.theficos.usuals.model.ItemVersion?)
+    suspend fun remove(id: ItemId, version: io.theficos.usuals.model.ItemVersion?)
+    suspend fun removeAll(rows: List<Pair<ItemId, io.theficos.usuals.model.ItemVersion?>>)
 }
+
+/** A parsed capture before storage allocates its authoritative identity and position. */
+data class CapturedDraft(
+    val parsed: io.theficos.usuals.parse.ParsedItem,
+    val rawText: String,
+    val addedBy: io.theficos.usuals.model.MemberId? = null,
+    val gtin: io.theficos.usuals.model.Gtin? = null,
+    val fromSuggestion: Boolean = false,
+    val store: String? = null,
+)

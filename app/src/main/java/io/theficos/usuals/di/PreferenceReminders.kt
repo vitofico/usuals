@@ -18,7 +18,7 @@ import io.theficos.usuals.ui.shopping.ReminderController
 import io.theficos.usuals.widget.EXTRA_OPEN_LIST
 import java.util.concurrent.TimeUnit
 
-private const val CHANNEL = "shopping-reminders"
+const val REMINDER_CHANNEL = "shopping-reminders"
 private const val TAG = "shopping-reminder"
 private const val NOTIFICATION = 710
 
@@ -37,12 +37,12 @@ fun preferenceReminders(context: Context): ReminderController {
         cancel = { work.cancelAllWorkByTag(TAG); NotificationManagerCompat.from(context).cancel(NOTIFICATION) },
         notify = {
             val manager = context.getSystemService(NotificationManager::class.java)
-            manager.createNotificationChannel(NotificationChannel(CHANNEL, context.getString(R.string.reminder_channel), NotificationManager.IMPORTANCE_DEFAULT))
+            manager.createNotificationChannel(NotificationChannel(REMINDER_CHANNEL, context.getString(R.string.reminder_channel), NotificationManager.IMPORTANCE_DEFAULT))
             if ((Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
                 && NotificationManagerCompat.from(context).areNotificationsEnabled()) {
                 val open = Intent(context, MainActivity::class.java).putExtra(EXTRA_OPEN_LIST, true)
                 val pending = PendingIntent.getActivity(context, NOTIFICATION, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-                val notification = NotificationCompat.Builder(context, CHANNEL)
+                val notification = NotificationCompat.Builder(context, REMINDER_CHANNEL)
                     .setSmallIcon(R.drawable.ic_notification).setContentTitle(context.getString(R.string.reminder_notification_title))
                     .setContentText(context.getString(R.string.reminder_notification_body))
                     .setContentIntent(pending).setAutoCancel(true).setVisibility(NotificationCompat.VISIBILITY_PRIVATE).build()

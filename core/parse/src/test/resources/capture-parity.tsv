@@ -1,0 +1,15 @@
+# input	expected name~amount~unit~note~normalized, rows separated by |
+milk (for tea and coffee),bread	milk~~~for tea and coffee~milk|bread~~~~bread
+latte (per tè e caffè) e pane	latte~~~per tè e caffè~latte|pane~~~~pane
+leche (para té y café) y pan	leche~~~para té y café~leche|pan~~~~pan
+lait (pour thé et café) et pain	lait~~~pour thé et café~lait|pain~~~~pain
+Milch (für Tee und Kaffee) und Brot	Milch~~~für Tee und Kaffee~milch|Brot~~~~brot
+milk (tea (black and green), coffee)	milk~~~tea (black and green), coffee~milk
+milk (tea and coffee	milk~~~tea and coffee~milk
+milk,2 eggs	milk~~~~milk|eggs~2~PIECE~~eggs
+milk;2 eggs	milk~~~~milk|eggs~2~PIECE~~eggs
+1,5 l milk,2 eggs	milk~1.5~LITRE~~milk|eggs~2~PIECE~~eggs
+2 litri di latte e pane	latte~2~LITRE~~latte|pane~~~~pane
+2 litres de lait et pain	lait~2~LITRE~~lait|pain~~~~pain
+zwei Liter Milch und Brot	Milch~2~LITRE~~milch|Brot~~~~brot
+milk for tea and coffee,bread	milk~~~for tea and coffee~milk|bread~~~~bread

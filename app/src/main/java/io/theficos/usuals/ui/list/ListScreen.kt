@@ -127,6 +127,19 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.testTag
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -167,6 +180,7 @@ data class ListActions(
     val listDensityIsNew: Boolean = false,
     val onCaptureStart: () -> Unit = {},
     val onCaptureEnd: () -> Unit = {},
+    val onCaptureCancel: () -> Unit = {},
     val onType: () -> Unit = {},
     val onDraftChange: (String) -> Unit = {},
     val onDraftSubmit: () -> Unit = {},
@@ -180,7 +194,7 @@ data class ListActions(
     val onSwipeRemoveRow: ((ListRow) -> Unit)? = null,
     val onUndoSwipeRemoval: (Long) -> Unit = {},
     val onCommitSwipeRemoval: (Long) -> Unit = {},
-    val onHintRow: ((ListRow) -> Unit)? = null,
+    val onHintRow: (ListRow) -> Unit = {},
     val onDismissEdit: () -> Unit = {},
     val onProductInfo: (ListRow) -> Unit = {},
     val onDismissProduct: () -> Unit = {},
@@ -191,7 +205,7 @@ data class ListActions(
     val onDismissTransfer: () -> Unit = {},
     val onDismissTransferResult: () -> Unit = {},
     val onStoreFilter: (String?) -> Unit = {},
-    val onConfirmScanName: (io.theficos.usuals.model.Gtin, String) -> Unit = { _, _ -> },
+    val onConfirmScanName: (io.theficos.usuals.model.Gtin, String, Quantity?) -> Unit = { _, _, _ -> },
     val onSkipScanName: (io.theficos.usuals.model.Gtin) -> Unit = {},
     val onSkipScanNames: () -> Unit = {},
     val onOpenRecipe: () -> Unit = {},
@@ -207,10 +221,13 @@ data class ListActions(
     val onReleaseRecipePhoto: (String) -> Unit = {},
     val onRecipeFileFailure: () -> Unit = {},
     val onEmojiQuantities: (Boolean) -> Unit = {},
+    val onRecipeChoose: (Int) -> Unit = {},
+    val onRecipeEdit: (Int, io.theficos.usuals.parse.ParsedItem) -> Unit = { _, _ -> },
+    val onRecipePantry: (String, Boolean) -> Unit = { _, _ -> },
+    val onRecipeScale: (Double) -> Unit = {},
     val onRecipeToggle: (Int) -> Unit = {},
     val onAddRecipe: () -> Unit = {},
     val onDismissRecipe: () -> Unit = {},
-    val onQuantityHint: (ItemId) -> Unit = {},
     val onCaptureMatchSelect: (ItemId, String?) -> Unit = { _, _ -> },
     val onApplyCaptureMatches: () -> Unit = {},
     val onKeepCaptureWording: () -> Unit = {},
@@ -303,9 +320,12 @@ fun ListScreen(
     var microphoneAsked by rememberSaveable { mutableStateOf(false) }
     val owner = LocalLifecycleOwner.current
     DisposableEffect(owner, vm) {
-        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) vm.onOpened() }
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) vm.onOpened()
+            if (event == Lifecycle.Event.ON_PAUSE) vm.onCaptureCancel()
+        }
         owner.lifecycle.addObserver(observer)
-        onDispose { owner.lifecycle.removeObserver(observer) }
+        onDispose { owner.lifecycle.removeObserver(observer); vm.onCaptureCancel() }
     }
 
     DisposableEffect(owner, view, state.personal.mode, state.personal.keepAwake) {
@@ -359,6 +379,7 @@ fun ListScreen(
                 }
             },
             onCaptureEnd = vm::onCaptureEnd,
+            onCaptureCancel = vm::onCaptureCancel,
             onType = vm::onType,
             onDraftChange = vm::onDraftChange,
             onDraftSubmit = vm::onDraftSubmit,
@@ -391,7 +412,6 @@ fun ListScreen(
             onUndoReview = vm::onUndoReview,
             onMoreReview = vm::onMoreReview,
             onMuteReview = vm::onMuteReview,
-            onQuantityHint = vm::onQuantityHint,
             onStoreFilter = vm::onStoreFilter,
             onConfirmScanName = vm::onConfirmScanName,
             onSkipScanName = vm::onSkipScanName,
@@ -409,6 +429,8 @@ fun ListScreen(
             onReleaseRecipePhoto = vm::releaseRecipePhoto,
             onRecipeFileFailure = vm::onRecipeFileFailure,
             onEmojiQuantities = vm::onEmojiQuantities,
+            onRecipeChoose = vm::onRecipeChoose, onRecipeEdit = vm::onRecipeEdit,
+            onRecipePantry = vm::onRecipePantry, onRecipeScale = vm::onRecipeScale,
             onRecipeToggle = vm::onRecipeToggle,
             onAddRecipe = vm::onAddRecipe,
             onDismissRecipe = vm::onDismissRecipe,
@@ -529,9 +551,10 @@ fun ListContent(
         actions.onRecipeToggle, actions.onAddRecipe, actions.onDismissRecipe,
         actions.onRecipeSource, actions.onRecipeMarkdown, actions.onReadRecipeMarkdown, actions.onRecipeMarkdownFile,
         actions.onRecipePhoto, actions.onCreateRecipePhoto, actions.onReleaseRecipePhoto, actions.onRecipeFileFailure,
-        state.personal.emojiQuantities, actions.onEmojiQuantities) }
+        state.personal.emojiQuantities, actions.onEmojiQuantities,
+        onChoose = actions.onRecipeChoose, onEdit = actions.onRecipeEdit, onPantry = actions.onRecipePantry, onScale = actions.onRecipeScale) }
     if (state.productInfo == null && state.recipe == null && state.editing == null && state.transfer == null && state.transferResult == null) state.scanNames.firstOrNull()?.let {
-        ScanNameSheet(it, state.scanNames.size, state.busy, { name -> actions.onConfirmScanName(it.gtin, name) },
+        ScanNameSheet(it, state.scanNames.size, state.busy, { name, quantity -> actions.onConfirmScanName(it.gtin, name, quantity) },
             { actions.onSkipScanName(it.gtin) }, actions.onSkipScanNames)
     }
     SmartAssistanceDialogs(state, actions)
@@ -615,7 +638,7 @@ fun ListContent(
                     Text(stringResource(R.string.finish_shop_count, state.checked.size))
                 }
             }
-            CaptureBand(capture = state.capture, actions = actions.copy(onMuteAutocomplete = { memory ->
+            CaptureBand(capture = state.capture, speechRoute = state.speechRoute, actions = actions.copy(onMuteAutocomplete = { memory ->
                 if (memory.key in state.repeatSuggestionKeys) repeatToMute = memory
                 else actions.onMuteAutocomplete(memory)
             }), autocomplete = state.autocomplete)
@@ -1037,7 +1060,7 @@ private fun ItemRow(
         } else if (row.quantityHint != null && !row.checked && !actions.shoppingMode) {
             val hint = quantityText(row.quantityHint)
             val label = stringResource(R.string.quantity_hint_use, hint, row.name)
-            TextButton(onClick = { actions.onHintRow?.invoke(row) ?: actions.onQuantityHint(row.id) },
+            TextButton(onClick = { actions.onHintRow(row) },
                 modifier = Modifier.semantics { contentDescription = label }) {
                 Text(hint, style = detailStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -1134,7 +1157,7 @@ private fun CheckedDivider(
 
 /** Voice, keyboard and barcode capture share a reachable bottom dock. */
 @Composable
-private fun CaptureBand(capture: CaptureState, actions: ListActions, autocomplete: List<ItemMemory>) {
+private fun CaptureBand(capture: CaptureState, speechRoute: SpeechRoute, actions: ListActions, autocomplete: List<ItemMemory>) {
     val listening = capture is CaptureState.Listening
     val typing = capture as? CaptureState.Typing
     val current by rememberUpdatedState(actions)
@@ -1150,6 +1173,12 @@ private fun CaptureBand(capture: CaptureState, actions: ListActions, autocomplet
         shape = RoundedCornerShape(22.dp), modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
         BoxWithConstraints(Modifier.fillMaxWidth().padding(10.dp)) {
             val stacked = maxWidth < 308.dp || LocalDensity.current.fontScale > 1.3f
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (typing == null) Text(stringResource(when (speechRoute) {
+                SpeechRoute.DEVICE -> R.string.speech_route_device
+                SpeechRoute.SYSTEM -> R.string.speech_route_system
+                SpeechRoute.UNAVAILABLE -> R.string.speech_route_unavailable
+            }), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (typing != null) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     DraftField(typing, actions, autocomplete, Modifier.weight(1f))
@@ -1161,15 +1190,16 @@ private fun CaptureBand(capture: CaptureState, actions: ListActions, autocomplet
                         CaptureTypeButton(actions.onType, Modifier.weight(1f))
                         CaptureScanButton(actions.onOpenScan)
                     }
-                    CaptureVoiceButton(listening, hold, Modifier.fillMaxWidth())
+                    CaptureVoiceButton(listening, hold, current.onCaptureStart, current.onCaptureEnd, current.onCaptureCancel, Modifier.fillMaxWidth())
                 }
             } else Row(Modifier.height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 // Hold-to-speak labels run longer than add labels in every language; one that still
                 // wraps must not leave its neighbour shorter.
                 CaptureTypeButton(actions.onType, Modifier.weight(1f).fillMaxHeight())
-                CaptureVoiceButton(listening, hold, Modifier.weight(1.3f).fillMaxHeight())
+                CaptureVoiceButton(listening, hold, current.onCaptureStart, current.onCaptureEnd, current.onCaptureCancel, Modifier.weight(1.3f).fillMaxHeight())
                 CaptureScanButton(actions.onOpenScan)
+            }
             }
         }
     }
@@ -1188,10 +1218,24 @@ private fun CaptureTypeButton(onType: () -> Unit, modifier: Modifier) {
 }
 
 @Composable
-private fun CaptureVoiceButton(listening: Boolean, hold: Modifier, modifier: Modifier) {
+private fun CaptureVoiceButton(listening: Boolean, hold: Modifier, start: () -> Unit, stop: () -> Unit, cancel: () -> Unit, modifier: Modifier) {
+    val cancelLabel = stringResource(R.string.capture_cancel_voice)
+    val action = stringResource(if (listening) R.string.capture_stop_voice else R.string.capture_start_voice)
     val label = stringResource(if (listening) R.string.capture_listening else R.string.capture_hint)
     Row(modifier.clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.primary).then(hold)
-        .semantics { contentDescription = label }.testTag(CaptureBandTag)
+        .onPreviewKeyEvent { event ->
+            if (event.key == Key.Enter || event.key == Key.Spacebar) {
+                if (event.type == KeyEventType.KeyUp) { if (listening) stop() else start() }
+                true
+            } else false
+        }.focusable().clearAndSetSemantics {
+            contentDescription = label
+            role = Role.Button
+            testTag = CaptureBandTag
+            onClick(label = action) { if (listening) stop() else start(); true }
+            liveRegion = LiveRegionMode.Polite
+            if (listening) customActions = listOf(CustomAccessibilityAction(cancelLabel) { cancel(); true })
+        }
         .heightIn(min = 52.dp).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Outlined.Mic, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(20.dp))
         Text(label,
@@ -1223,7 +1267,9 @@ private fun DraftField(
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
 
+    val fieldLabel = stringResource(R.string.capture_field_label)
     Column(modifier = modifier) {
+        if (typing.unrecognized) Text(stringResource(R.string.capture_unrecognized), color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         if (typing.becauseSpeechIsUnavailable) {
             Text(
                 text = stringResource(R.string.capture_speech_unavailable),
@@ -1239,6 +1285,7 @@ private fun DraftField(
                         text = stringResource(R.string.capture_write_hint),
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.clearAndSetSemantics { },
                     )
                 }
                 BasicTextField(
@@ -1248,6 +1295,7 @@ private fun DraftField(
                         color = MaterialTheme.colorScheme.onSurface,
                     ),
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    enabled = !typing.saving,
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(
                         capitalization = KeyboardCapitalization.Sentences,
@@ -1257,12 +1305,13 @@ private fun DraftField(
                     modifier = Modifier
                         .fillMaxWidth()
                         .focusRequester(focus)
+                        .semantics { contentDescription = fieldLabel }
                         .testTag(DraftFieldTag),
                 )
             }
             TextButton(
                 onClick = actions.onDraftSubmit,
-                enabled = typing.draft.isNotBlank(),
+                enabled = typing.draft.isNotBlank() && !typing.saving,
             ) {
                 Text(
                     text = stringResource(R.string.capture_add),

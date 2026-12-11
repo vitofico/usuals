@@ -35,6 +35,7 @@ data class ListUiState(
     val busy: Boolean = false,
     val historyError: Boolean = false,
     val capture: CaptureState = CaptureState.Idle,
+    val speechRoute: SpeechRoute = SpeechRoute.UNAVAILABLE,
     /** The row being edited, if any. */
     val editing: ListRow? = null,
     val transfer: ItemTransferRequest? = null,
@@ -109,6 +110,7 @@ data class ListRow(
     val grade: io.theficos.usuals.enrich.NutriScore? = null,
     /** Avoided allergens the cached record lists; null when there is nothing to flag. */
     val allergens: io.theficos.usuals.smart.AllergenMatch? = null,
+    val useRepeatDetails: Boolean = false,
 )
 
 /**
@@ -129,6 +131,8 @@ sealed interface CaptureState {
     data class Typing(
         val draft: String = "",
         val becauseSpeechIsUnavailable: Boolean = false,
+        val unrecognized: Boolean = false,
+        val saving: Boolean = false,
     ) : CaptureState
 }
 

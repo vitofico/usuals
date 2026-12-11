@@ -1,0 +1,26 @@
+<resources>
+    <string name="account_upload_title">Controlla il primo caricamento</string>
+    <string name="account_upload_destination">Account: %1$s\nServer: %2$s</string>
+    <string name="account_upload_help">Tutte le liste di questo telefono e la cronologia della spesa verranno salvate in questo account. Le foto degli scontrini restano su questo telefono. Anche le nuove liste useranno questo account mentre hai effettuato l’accesso.</string>
+    <string name="account_upload_approve">Carica queste liste e connetti</string>
+    <string name="account_export_history">Apri Cronologia per esportare</string>
+    <string name="account_failed_title">Modifiche da controllare</string>
+    <string name="account_failed_help">Il server ha rifiutato queste modifiche. Restano su questo telefono. Puoi modificarle e riprovare, riprovare senza cambiamenti o scartarle. Uscendo dall’account verranno eliminate.</string>
+    <string name="account_failed_edit">Modifica e riprova</string>
+    <string name="account_failed_retry">Riprova</string>
+    <string name="account_failed_discard">Scarta modifica</string>
+    <string name="account_failed_name">Nome del prodotto</string>
+    <plurals name="account_receipts_removed">
+        <item quantity="one">Verrà eliminata %d foto di scontrino da questo telefono. Le foto non si sincronizzano e non torneranno al prossimo accesso. Esporta prima i dati per conservarla.</item>
+        <item quantity="other">Verranno eliminate %d foto di scontrini da questo telefono. Le foto non si sincronizzano e non torneranno al prossimo accesso. Esporta prima i dati per conservarle.</item>
+    </plurals>
+    <plurals name="account_upload_lists">
+        <item quantity="one">Verrà caricata %d lista con la sua cronologia.</item>
+        <item quantity="other">Verranno caricate %d liste con la loro cronologia.</item>
+    </plurals>
+    <plurals name="account_upload_archived">
+        <item quantity="one">%d di queste liste è archiviata.</item>
+        <item quantity="other">%d di queste liste sono archiviate.</item>
+    </plurals>
+    <string name="account_failed_generic">Modifica alla spesa</string>
+</resources>

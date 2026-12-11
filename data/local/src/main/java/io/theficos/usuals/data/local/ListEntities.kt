@@ -52,3 +52,7 @@ data class FeedEntity(@PrimaryKey val singleton: Int = 1, val cursor: String? = 
 /** Local review choices never reach the server or a shopping archive. */
 @Entity(tableName = "conflict_dismissal", primaryKeys = ["listId", "intentId"])
 data class ConflictDismissalEntity(val listId: String, val intentId: String)
+
+/** Rejected transport commands remain recoverable without being retried automatically. */
+@Entity(tableName = "sync_failed", primaryKeys = ["listId", "intentId"])
+data class FailedIntentEntity(val listId: String, val intentId: String, val ordinal: Long, val command: String, val code: String)

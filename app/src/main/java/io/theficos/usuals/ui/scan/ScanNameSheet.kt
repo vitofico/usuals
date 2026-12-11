@@ -19,9 +19,16 @@ import io.theficos.usuals.ui.list.categoryLabel
 import io.theficos.usuals.ui.components.DisclosureSection
 
 @Composable
-fun ScanNameSheet(offer: ScanNameOffer, remaining: Int, busy: Boolean, onConfirm: (String) -> Unit, onSkip: () -> Unit, onSkipAll: () -> Unit,
+fun ScanNameSheet(offer: ScanNameOffer, remaining: Int, busy: Boolean, onConfirm: (String, io.theficos.usuals.model.Quantity?) -> Unit, onSkip: () -> Unit, onSkipAll: () -> Unit,
     onEnableLookup: (() -> Unit)? = null, onRetry: (() -> Unit)? = null) {
-    var name by rememberSaveable(offer.gtin.value, offer.name) { mutableStateOf(offer.name.orEmpty()) }
+    var name by rememberSaveable(offer.gtin.value) { mutableStateOf(offer.name.orEmpty()) }
+    var dirty by rememberSaveable(offer.gtin.value) { mutableStateOf(false) }
+    var amount by rememberSaveable(offer.gtin.value) { mutableStateOf("") }
+    var unit by rememberSaveable(offer.gtin.value) { mutableStateOf(io.theficos.usuals.model.MeasureUnit.PIECE) }
+    var unitsOpen by remember { mutableStateOf(false) }
+    val number = amount.replace(',', '.').toDoubleOrNull()
+    val validAmount = amount.isBlank() || number?.let { it.isFinite() && it >= 0 } == true
+    LaunchedEffect(offer.gtin, offer.name) { if (!dirty) name = offer.name.orEmpty() }
     val scroll = key(offer.gtin, offer.name, offer.problem) { rememberScrollState() }
     val uri = LocalUriHandler.current
     var lookupExpanded by rememberSaveable(offer.gtin.value) { mutableStateOf(false) }
@@ -30,8 +37,19 @@ fun ScanNameSheet(offer: ScanNameOffer, remaining: Int, busy: Boolean, onConfirm
         Column(Modifier.fillMaxWidth().imePadding()) {
           Column(Modifier.weight(1f, fill = false).verticalScroll(scroll).padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text(stringResource(if (offer.name == null) R.string.scan_name_manual else R.string.scan_name_offer), style = MaterialTheme.typography.headlineSmall)
-            OutlinedTextField(name, { name = it.take(160) }, label = { Text(stringResource(R.string.edit_name)) },
+            OutlinedTextField(name, { name = it.take(160); dirty = true }, label = { Text(stringResource(R.string.edit_name)) },
                 singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(amount, { amount = it }, singleLine = true, enabled = !busy,
+                    label = { Text(stringResource(R.string.edit_quantity)) }, isError = !validAmount,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal),
+                    modifier = Modifier.weight(1f))
+                Box { OutlinedButton(onClick = { unitsOpen = true }, enabled = !busy) { Text(stringResource(quantityUnitLabel(unit))) }
+                    DropdownMenu(unitsOpen, { unitsOpen = false }) { io.theficos.usuals.model.MeasureUnit.entries.forEach { choice ->
+                        DropdownMenuItem(text = { Text(stringResource(quantityUnitLabel(choice))) }, onClick = { unit = choice; unitsOpen = false })
+                    } }
+                }
+            }
             offer.category?.let { Text(stringResource(R.string.scan_name_category, categoryLabel(it)),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             Text(stringResource(R.string.scan_name_barcode, offer.gtin.value), style = MaterialTheme.typography.bodySmall,
@@ -72,8 +90,17 @@ fun ScanNameSheet(offer: ScanNameOffer, remaining: Int, busy: Boolean, onConfirm
               horizontalArrangement = Arrangement.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (remaining > 1) TextButton(onClick = onSkipAll, enabled = !busy) { Text(stringResource(R.string.scan_name_skip_all)) }
                 TextButton(onClick = onSkip, enabled = !busy) { Text(stringResource(R.string.scan_name_skip)) }
-                Button(onClick = { onConfirm(name.trim()) }, enabled = name.any(Char::isLetter) && !busy) { Text(stringResource(R.string.scan_name_confirm)) }
+                Button(onClick = { onConfirm(name.trim(), number?.let { io.theficos.usuals.model.Quantity(it, unit) }) }, enabled = name.any(Char::isLetter) && validAmount && !busy) { Text(stringResource(R.string.scan_name_confirm)) }
           }
         }
     }
+}
+
+private fun quantityUnitLabel(unit: io.theficos.usuals.model.MeasureUnit): Int = when (unit) {
+    io.theficos.usuals.model.MeasureUnit.PIECE -> R.string.unit_pieces
+    io.theficos.usuals.model.MeasureUnit.GRAM -> R.string.unit_gram
+    io.theficos.usuals.model.MeasureUnit.KILOGRAM -> R.string.unit_kilogram
+    io.theficos.usuals.model.MeasureUnit.MILLILITRE -> R.string.unit_millilitre
+    io.theficos.usuals.model.MeasureUnit.LITRE -> R.string.unit_litre
+    io.theficos.usuals.model.MeasureUnit.PACK -> R.string.unit_pack
 }

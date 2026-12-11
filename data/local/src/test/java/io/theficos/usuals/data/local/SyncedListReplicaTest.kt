@@ -454,7 +454,7 @@ class SyncedListReplicaTest {
 /** Prefixes both stored copies with whitespace, which decodes the same but disappears when a copy is rewritten. */
 internal suspend fun UsualsDatabase.markStored(list: String) = listOf(false, true).forEach { optimistic ->
     val text = " " + syncDao().projection(list, optimistic).joinToString("")
-    syncDao().clearProjection(list, optimistic)
+    syncDao().trimProjection(list, optimistic, 0)
     syncDao().insertProjection(text.projectionParts().mapIndexed { part, value -> ProjectionPartEntity(list, optimistic, part, value) })
 }
 internal suspend fun UsualsDatabase.storedUnchanged(list: String) = listOf(false, true).all { syncDao().projection(list, it).first().startsWith(" ") }

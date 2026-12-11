@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="archive_unlock">Abrir copia protegida</string>
+    <string name="archive_passphrase">Frase de contraseña</string>
+    <string name="archive_export_summary">%1$d listas y %2$d fotos de recibos guardadas.</string>
+    <string name="archive_sensitive">Esta copia contiene datos de compra del hogar y preferencias personales legibles. No incluye credenciales, miembros ni cachés de productos. Elige un destino privado o protégela con una frase de contraseña.</string>
+    <string name="archive_include_photos">Incluir fotos de recibos</string>
+    <string name="archive_omitted_photos">Se omitirán %1$d fotos de recibos. Los registros de compra se conservan.</string>
+    <string name="archive_protect">Proteger con frase de contraseña (ZIP AES-256)</string>
+    <string name="archive_passphrase_help">Usa al menos 8 caracteres. Guarda la frase por separado: Usuals no puede recuperarla. Otras herramientas ZIP compatibles también pueden abrir esta copia.</string>
+    <string name="archive_restore_preview">Revisar restauración</string>
+    <string name="archive_copy_list">Crear copia local: %1$s</string>
+    <string name="archive_merge_list">Restaurar o combinar: %1$s</string>
+    <string name="archive_list_counts">%1$d filas, %2$d compras, %3$d artículos comprados nuevos, %4$d registros sin cambios.</string>
+    <string name="archive_photo_count">%1$d fotos de recibos en esta copia. Se conservan las fotos existentes.</string>
+    <string name="archive_retention_warning">El límite de compras descartará %1$d registros antiguos. Revisa las fechas antes de continuar.</string>
+    <string name="archive_restore_help">Cancelar deja tus datos sin cambios. Las listas de cuenta vuelven como copias locales; las listas locales existentes se combinan por identidad.</string>
+    <string name="archive_error_size">Esta copia supera 32 MiB. Exporta los datos sin fotos de recibos o divide los datos de origen.</string>
+    <string name="archive_error_version">Esta copia usa una versión no compatible. Actualiza Usuals o elige una copia compatible anterior.</string>
+    <string name="archive_error_read">No se pudo leer el archivo. Comprueba el acceso a la carpeta o descarga una copia local e inténtalo de nuevo.</string>
+    <string name="archive_error_write">No se pudo escribir la copia. Comprueba el espacio libre y el acceso al destino. Sustituye cualquier archivo incompleto.</string>
+    <string name="archive_error_recovery">Una restauración interrumpida pertenece a otra cuenta. Vuelve a conectarla para terminar antes de iniciar otra restauración.</string>
+    <string name="archive_error_passphrase">La frase de contraseña es incorrecta. Revísala e inténtalo de nuevo.</string>
+    <string name="history_scoped_title">Historial · %1$s</string>
+    <string name="history_delete_scope">Lista: %1$s\nFecha de compra: %2$s</string>
+    <string name="history_retained_since">La memoria de compras empieza el %1$s. Las compras antiguas pueden estar incompletas; se conservan hasta 5.000 artículos comprados.</string>
+    <string name="history_partial_trip">Los artículos de esta compra han caducado del historial. Su fecha y el recibo guardado se conservan.</string>
+    <string name="history_retention_import">Solo se conservan los 5.000 artículos comprados más recientes. Una compra antigua importada puede perder artículos inmediatamente.</string>
+    <string name="receipt_remove_confirm">¿Eliminar la foto del recibo del %1$s? Los artículos comprados seguirán en el historial.</string>
+    <string name="receipt_model_attempts">La lectura usa una solicitud al modelo y, si hace falta, una comprobación. Deben quedar hasta dos intentos antes de empezar.</string>
+    <string name="receipt_invalid_line">La línea %1$d no se puede guardar. Edítala.</string>
+    <string name="receipt_parsed_line">Línea %1$d: %2$s %3$s</string>
+    <string name="receipt_zoom_out">Alejar</string>
+    <string name="receipt_zoom_in">Acercar</string>
+    <string name="receipt_zoom_reset">Restablecer vista</string>
+    <string name="receipt_pan_left">Ver izquierda</string>
+    <string name="receipt_pan_right">Ver derecha</string>
+    <string name="receipt_pan_up">Ver arriba</string>
+    <string name="receipt_pan_down">Ver abajo</string>
+    <string name="archive_resume_help">Se interrumpió una restauración. Tus listas siguen disponibles. Reintenta para terminar desde la copia preparada o descarta la recuperación pendiente.</string>
+    <string name="archive_retry_recovery">Reintentar restauración</string>
+    <string name="archive_discard_recovery">Descartar recuperación pendiente</string>
+    <string name="archive_discard_help">Esto elimina la copia preparada para reanudar la restauración. Los datos del teléfono se conservan. Guarda el archivo original antes de descartar.</string>
+</resources>

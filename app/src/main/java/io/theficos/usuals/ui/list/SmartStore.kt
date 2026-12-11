@@ -5,8 +5,8 @@ import io.theficos.usuals.smart.Category
 import io.theficos.usuals.smart.ItemMemory
 import io.theficos.usuals.smart.RepeatOffer
 
-data class ItemPresentation(val category: Category, val override: Category?, val repeatEveryDays: Int?, val quantityHint: Quantity? = null)
-data class ItemEdit(val id: ItemId, val name: String, val quantity: Quantity?, val category: Category?, val repeatEveryDays: Int?, val store: String? = null, val version: ItemVersion? = null, val changeCategory: Boolean = true, val changeRepeat: Boolean = true, val note: String? = null) {
+data class ItemPresentation(val category: Category, val override: Category?, val repeatEveryDays: Int?, val quantityHint: Quantity? = null, val useRepeatDetails: Boolean = false)
+data class ItemEdit(val id: ItemId, val name: String, val quantity: Quantity?, val category: Category?, val repeatEveryDays: Int?, val store: String? = null, val version: ItemVersion? = null, val changeCategory: Boolean = true, val changeRepeat: Boolean = true, val note: String? = null, val useRepeatDetails: Boolean = false) {
     companion object { const val MAX_NOTE = 500 }
 }
 
@@ -21,9 +21,7 @@ interface SmartStore {
     fun nameMatches(name: String, history: HistorySnapshot, active: List<Item>): List<io.theficos.usuals.smart.NameMatch> = emptyList()
     fun repeatOffers(active: List<Item>, history: HistorySnapshot): List<RepeatOffer> = emptyList()
     suspend fun setRepeat(offer: RepeatOffer) = Unit
-    suspend fun applyQuantityHint(id: ItemId) = Unit
-    suspend fun applyQuantityHint(id: ItemId, version: ItemVersion?) = applyQuantityHint(id)
-    suspend fun acceptQuantityHint(id: ItemId, quantity: Quantity, version: ItemVersion?) = applyQuantityHint(id, version)
+    suspend fun acceptQuantityHint(id: ItemId, quantity: Quantity, version: ItemVersion?) = Unit
     suspend fun matchCaptures(choices: List<CaptureMatchChoice>, remember: Boolean): List<Item>? = null
     suspend fun muteSuggestion(key: String, scope: String) = Unit
     fun present(items: List<Item>, history: HistorySnapshot): Map<ItemId, ItemPresentation>

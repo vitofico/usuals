@@ -45,19 +45,11 @@ fun Application.relayModule(relay: Relay, operations: RelayMetrics = RelayMetric
     // A stored list is up to 7 MB encoded and several times that decoded, so at most two requests hold one.
     val listWork = Semaphore(2)
     install(StatusPages) {
-        exception<RelayError> { call, e ->
-            if (e.status == 429) call.response.headers.append(HttpHeaders.RetryAfter, "60")
-            call.respondText(Wire.json.encodeToString(ErrorResponse.serializer(), e.response()), ContentType.Application.Json, HttpStatusCode.fromValue(e.status))
-        }
-        exception<WireTooLarge> { call, _ -> call.respondText("{\"code\":\"too_large\"}", ContentType.Application.Json, HttpStatusCode.PayloadTooLarge) }
-        exception<IllegalArgumentException> { call, _ -> call.respondText("{\"code\":\"invalid\"}", ContentType.Application.Json, HttpStatusCode.BadRequest) }
-        exception<java.nio.BufferUnderflowException> { call, _ -> call.respondText("{\"code\":\"invalid\"}", ContentType.Application.Json, HttpStatusCode.BadRequest) }
         exception<Throwable> { call, error ->
-            if (error is kotlinx.coroutines.CancellationException) throw error
-            // Never log exceptions carrying JDBC parameters, bearer headers or bodies.
-            val invalid = error is java.sql.SQLException && error.sqlState?.startsWith("23") == true
-            call.respondText(if (invalid) "{\"code\":\"invalid\"}" else "{\"code\":\"unavailable\"}", ContentType.Application.Json,
-                if (invalid) HttpStatusCode.BadRequest else HttpStatusCode.ServiceUnavailable)
+            val classified = classifyFailure(error)
+            if (classified.status == 429) call.response.headers.append(HttpHeaders.RetryAfter, "60")
+            call.respondText(Wire.json.encodeToString(ErrorResponse.serializer(), classified.response()), ContentType.Application.Json,
+                HttpStatusCode.fromValue(classified.status))
         }
     }
     /** One of the request slots, the 15 s limit and the database dispatcher. */
@@ -66,28 +58,27 @@ fun Application.relayModule(relay: Relay, operations: RelayMetrics = RelayMetric
         expect(admission.tryAcquire(), "unavailable", 503)
         try { return withTimeout(15000) { withContext(if (identity) identityIo else io) { block() } } } finally { admission.release() }
     }
-    suspend fun RoutingContext.run(identity: Boolean = false, admitted: Boolean = true, block: suspend RoutingContext.() -> Unit) {
+    suspend fun RoutingContext.run(identity: Boolean = false, admitted: Boolean = true, family: OperationFamily = OperationFamily.OTHER, block: suspend RoutingContext.() -> Unit) {
         val started = System.nanoTime(); var status = 200
         operations.active.incrementAndGet()
         try {
             if (admitted) admit(identity) { block() } else block()
             status = call.response.status()?.value ?: 200
         } catch (error: Throwable) {
-            status = when (error) {
-                is RelayError -> error.status
-                is WireTooLarge -> 413
-                is IllegalArgumentException, is java.nio.BufferUnderflowException -> 400
-                is java.sql.SQLException -> if (error.sqlState?.startsWith("23") == true) 400 else 503
-                else -> 503
-            }
+            status = if (error is CancellationException) 503 else classifyFailure(error).status
             throw error
         } finally {
-            operations.active.decrementAndGet(); operations.finished(status, System.nanoTime() - started - (call.attributes.getOrNull(idle) ?: 0))
+            operations.active.decrementAndGet(); operations.finished(status, System.nanoTime() - started - (call.attributes.getOrNull(idle) ?: 0), if (identity) OperationFamily.IDENTITY else family)
         }
     }
     /** Builds and encodes a list response under [listWork]; the bytes are written after it is released. */
     suspend fun <T> ApplicationCall.listed(serializer: KSerializer<T>, status: () -> HttpStatusCode = { HttpStatusCode.OK }, block: suspend () -> T) {
-        val bytes = listWork.withPermit { Wire.json.encodeToString(serializer, block()).toByteArray() }
+        val queued = System.nanoTime()
+        val bytes = listWork.withPermit {
+            operations.queueWait(System.nanoTime() - queued)
+            Wire.json.encodeToString(serializer, block()).toByteArray()
+        }
+        operations.payload(bytes.size)
         respondBytes(bytes, ContentType.Application.Json, status())
     }
     routing {
@@ -151,7 +142,7 @@ fun Application.relayModule(relay: Relay, operations: RelayMetrics = RelayMetric
             } }
             route("/api/lists") {
                 install(Compression) { mode = CompressionConfig.Mode.CompressResponse; gzip { minimumSize(1024) } }
-                get("changes") { run(admitted = false) {
+                get("changes") { run(admitted = false, family = OperationFamily.FEED) {
                     call.privateResponse()
                     val cursor = call.request.queryParameters["cursor"]
                     val includeActivity = call.request.queryParameters["activity"] == "1"
@@ -162,11 +153,13 @@ fun Application.relayModule(relay: Relay, operations: RelayMetrics = RelayMetric
                     val waiter = if (wait > 0) lists.waiters.register(access.user) else null
                     try {
                         suspend fun answer(always: Boolean) = admit {
+                            val queued = System.nanoTime()
                             val bytes = listWork.withPermit {
+                                operations.queueWait(System.nanoTime() - queued)
                                 lists.changes(access, cursor, limit, includeActivity).takeIf { always || it.reset || it.lists.isNotEmpty() || it.removed.isNotEmpty() }
                                     ?.let { Wire.json.encodeToString(ListPage.serializer(), it).toByteArray() }
                             }
-                            bytes?.let { call.respondBytes(it, ContentType.Application.Json) } != null
+                            bytes?.let { operations.payload(it.size); call.respondBytes(it, ContentType.Application.Json) } != null
                         }
                         // Waiting holds no request slot and runs outside the 15 s limit.
                         if (!answer(waiter == null)) {
@@ -182,14 +175,14 @@ fun Application.relayModule(relay: Relay, operations: RelayMetrics = RelayMetric
                     } finally { if (waiter != null) lists.waiters.release(access.user, waiter) }
                 } }
                 // Uploads are read before taking a list-work permit, so a slow sender cannot hold one.
-                put("{id}") { run {
+                put("{id}") { run(family = OperationFamily.LIST_WRITE) {
                     call.privateResponse(); val access = call.accountAccess(); val list = call.routeId("id"); var created = false
                     val body = call.bytes(8 * 1024 * 1024)
                     call.listed(ListView.serializer(), { if (created) HttpStatusCode.Created else HttpStatusCode.OK }) {
                         lists.create(access, list, decode(body, 8 * 1024 * 1024, payload = true)).also { created = it.second }.first
                     }
                 } }
-                post("{id}/intents") { run {
+                post("{id}/intents") { run(family = OperationFamily.LIST_WRITE) {
                     call.privateResponse(); val access = call.accountAccess(); val list = call.routeId("id"); val body = call.bytes(2 * 1024 * 1024)
                     call.listed(BatchView.serializer()) { lists.apply(access, list, decode(body, 2 * 1024 * 1024, payload = true)) }
                 } }
@@ -260,7 +253,7 @@ fun Application.relayModule(relay: Relay, operations: RelayMetrics = RelayMetric
         }
 
         get("/auth/config") { run { call.privateResponse(); call.json(WebAuthConfig(webIdentity != null, if (webIdentity?.config?.oidc != null) "/auth/login" else null, webIdentity?.config?.oidc != null, webIdentity?.config?.localEnabled == true,
-            if (webIdentity?.config?.oidc?.registrationEnabled == true) "/auth/register" else null, webIdentity?.invitations != null, webIdentity?.config?.invitationOnly == true)) } }
+            if (webIdentity?.config?.oidc?.registrationEnabled == true) "/auth/register" else null, webIdentity?.invitations != null, webIdentity?.config?.invitationOnly == true, webIdentity?.config?.directory ?: "all")) } }
         if (webIdentity != null) {
             for (register in listOf(false, true)) get(if (register) "/auth/register" else "/auth/login") { run(identity = true) {
                 call.privateResponse()

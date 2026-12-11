@@ -10,6 +10,7 @@ internal fun Route.webAssets(models: BrowserModels = BrowserModels()) {
     get("/") { call.browserAsset("index.html", models) }
     get("/connect") { call.browserAsset("index.html", models) }
     get("/join") { call.browserAsset("index.html", models) }
+    get("/api/locale-inventory") { call.browserAsset("locale-inventory.json", models) }
     get("/locales.json") { call.browserAsset("locales.json", models) }
     get("/model-origins.json") {
         call.response.headers.append(HttpHeaders.CacheControl, "no-store")

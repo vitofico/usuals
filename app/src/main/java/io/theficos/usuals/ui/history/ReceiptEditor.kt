@@ -13,9 +13,13 @@ class ReceiptFailure(val problem: ReceiptProblem) : Exception(problem.name)
 
 data class ReceiptDraft(val id: String = UUID.randomUUID().toString(), val scope: String, val trip: String? = null,
     val date: String, val image: ModelImage? = null, val text: String? = null, val busy: Boolean = false,
-    val saving: Boolean = false, val existing: Boolean = false, val problem: ReceiptProblem? = null)
+    val saving: Boolean = false, val existing: Boolean = false, val problem: ReceiptProblem? = null,
+    val preview: List<ReceiptLinePreview> = emptyList())
+
+data class ReceiptLinePreview(val number: Int, val source: String, val item: io.theficos.usuals.parse.ParsedItem?)
 
 interface ReceiptStore {
+    fun preview(text: String): List<ReceiptLinePreview> = emptyList()
     val revision: StateFlow<Int>
     suspend fun ids(scope: String): Set<String>
     suspend fun load(scope: String, trip: String): ModelImage?
@@ -54,7 +58,7 @@ class ReceiptEditor(private val scope: CoroutineScope, private val store: Receip
     }
     fun close() { if (mutable.value?.saving != true) { job?.cancel(); mutable.value = null } }
     fun date(value: String) { mutable.value?.takeUnless { it.busy }?.let { mutable.value = it.copy(date = value, problem = null) } }
-    fun text(value: String) { if (value.length <= 30_000) mutable.value?.takeUnless { it.busy }?.let { mutable.value = it.copy(text = value, problem = null) } }
+    fun text(value: String) { if (value.length <= 30_000) mutable.value?.takeUnless { it.busy }?.let { mutable.value = it.copy(text = value, problem = null, preview = store.preview(value)) } }
     fun cameraUri(): String? = try { store.cameraUri() } catch (_: Exception) { failed(ReceiptProblem.READ); null }
     fun releaseCamera(uri: String) = store.releaseCamera(uri)
     fun failed(problem: ReceiptProblem = ReceiptProblem.READ) { mutable.value = mutable.value?.copy(busy = false, saving = false, problem = problem) }
@@ -73,7 +77,7 @@ class ReceiptEditor(private val scope: CoroutineScope, private val store: Receip
                 catch (cancelled: CancellationException) { throw cancelled }
                 catch (failure: ReceiptFailure) { throw failure }
                 catch (_: Exception) { throw ReceiptFailure(ReceiptProblem.MODEL) }
-            draft.copy(text = text, busy = false)
+            draft.copy(text = text, busy = false, preview = store.preview(text))
         }
     }
     fun save() {

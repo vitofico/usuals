@@ -30,7 +30,7 @@ export function importDialog({ el, button, t, openDialog, closeDialog, dialog, p
   const cancel = button(t("cancel"), closeDialog);
   const review = el("section", { hidden: true }), reviewList = el("ul", { class: "import-review" });
   const reviewHeading = el("h3", { tabindex: -1 }, t("importReviewTitle"));
-  const reviewHelp = el("p", { class: "helper" });
+  const reviewHelp = el("p", { class: "helper" }), importProgress = el("p", { class: "helper", role: "status" });
   const reviewPhoto = el("a", { target: "_blank", rel: "noopener", class: "review-original", hidden: true },
     el("span", {}, t("receipt_compare")));
   const textPane = el("section", { hidden: true }), recipeText = el("textarea", { class: "field", rows: 8, maxlength: 30000, "aria-label": t("importRecipeText") });
@@ -67,7 +67,7 @@ export function importDialog({ el, button, t, openDialog, closeDialog, dialog, p
     controls.hidden = reviewing; markdownPane.hidden = reviewing || mode !== "markdown"; photoPane.hidden = reviewing || mode !== "photo";
     textPane.hidden = reviewing || mode !== "text";
     sourceButtons.forEach((node, i) => { node.className = `source-choice${sources[i] === mode ? " active" : ""}`; node.setAttribute("aria-pressed", String(sources[i] === mode)); });
-    root.querySelectorAll("input, textarea, button").forEach(node => { node.disabled = busy; });
+    root.querySelectorAll("input, textarea, select, button").forEach(node => { node.disabled = busy; });
     cancel.disabled = committing;
     photoFile.disabled = busy || (!server && !model.status.verified);
     startCamera.disabled = busy || (!server && !model.status.verified) || !!camera;
@@ -78,6 +78,9 @@ export function importDialog({ el, button, t, openDialog, closeDialog, dialog, p
     add.disabled = busy || !selected.size;
     add.textContent = t("importAdd", { count: selected.size });
     reviewList.querySelectorAll("input[data-existing]").forEach(node => { node.disabled = true; });
+    rows.filter(row => row.completed).forEach(row => row.controls?.forEach(node => { node.disabled = true; }));
+    reviewList.querySelectorAll("input[type=checkbox]").forEach((node, index) => { if (rows[index]?.completed) { node.disabled = true; node.checked = false; } });
+    importProgress.textContent = rows.some(row => row.completed) ? t("importProgress", { count: rows.filter(row => row.completed).length }) : "";
     if (server || !model.status.configured) status.textContent = "";
     else status.textContent = t(model.status.verified ? "importModelReady" : "importModelNotReady", { used: model.status.used, limit: model.status.limit });
   }
@@ -97,21 +100,37 @@ export function importDialog({ el, button, t, openDialog, closeDialog, dialog, p
         previous.original += "; " + row.original;
       } else grouped.set(itemKey, { ...row, key: itemKey, existing: existing.has(itemKey) });
     }
-    rows = [...grouped.values()]; selected = new Set(rows.map((r, i) => !r.existing ? i : null).filter(i => i !== null));
+    rows = [...grouped.values()]; selected = new Set(rows.map((r, i) => !r.existing && !r.completed ? i : null).filter(i => i !== null));
     reviewList.replaceChildren(...rows.map((row, index) => {
       const checkbox = el("input", { type: "checkbox", checked: selected.has(index), ...(row.existing ? { "data-existing": "true", disabled: true } : {}),
         onchange: () => { if (checkbox.checked) selected.add(index); else selected.delete(index); update(); } });
-      const correction = mode === "photo" ? el("details", { class: "receipt-line-correction" },
+      const labelName = el("strong", {}, row.name), labelQuantity = el("span", { class: "helper" }), availability = el("span", { class: "helper" });
+      const refreshRow = () => {
+        row.key = canonical(normalize(row.name), projection()?.aliases ?? {});
+        row.existing = present(projection() ?? { rows: {}, tombstones: {}, aliases: {} }).has(row.key) || rows.some((other, otherIndex) => otherIndex < index && !other.completed && other.key === row.key);
+        checkbox.disabled = !!row.existing || !!row.completed;
+        if (row.existing || row.completed) { selected.delete(index); checkbox.checked = false; }
+        if (row.existing) checkbox.setAttribute("data-existing", "true"); else checkbox.removeAttribute("data-existing");
+        labelName.textContent = row.name;
+        labelQuantity.textContent = row.quantity == null ? "" : t("quantityLabel", { amount: row.quantity, unit: t(row.unit) });
+        availability.textContent = row.completed ? t("importAccepted") : row.existing ? t("importAlreadyOnList") : "";
+        add.disabled = busy || !selected.size; add.textContent = t("importAdd", { count: selected.size });
+      };
+      const correction = el("details", { class: "receipt-line-correction" },
         el("summary", {}, t("receipt_correct_line")),
-        el("a", { href: blobUrl, target: "_blank", rel: "noopener" }, t("receipt_compare")),
+        mode === "photo" ? el("a", { href: blobUrl, target: "_blank", rel: "noopener" }, t("receipt_compare")) : null,
         el("label", { class: "label" }, t("name"), el("input", { class: "field", value: row.name, maxlength: 500,
-          oninput: event => { row.name = event.target.value; row.key = canonical(normalize(row.name), projection()?.aliases ?? {}); } })),
+          oninput: event => { row.name = event.target.value; row.key = canonical(normalize(row.name), projection()?.aliases ?? {}); rows.forEach(item => item.refresh?.()); } })),
         el("label", { class: "label" }, t("quantity"), el("input", { class: "field", type: "number", min: 0, step: "any", value: row.quantity ?? "",
-          oninput: event => { row.quantity = event.target.value === "" ? null : Number(event.target.value); if (row.quantity !== null && !row.unit) row.unit = "PIECE"; } }))) : null;
-      return el("li", {}, el("label", { class: "check-row" }, checkbox, el("span", {}, el("strong", {}, row.name),
-        row.quantity === null ? null : el("span", { class: "helper" }, t("quantityLabel", { amount: row.quantity, unit: t(row.unit) })),
-        row.original.trim() === row.name.trim() ? null : el("span", { class: "helper" }, row.original),
-        row.existing ? el("span", { class: "helper" }, t("importAlreadyOnList")) : null)), correction);
+          oninput: event => { row.quantity = event.target.value === "" ? null : Number(event.target.value); if (row.quantity !== null && !row.unit) row.unit = "PIECE"; refreshRow(); } })),
+        el("label", { class: "label" }, t("unit"), el("select", { class: "field", onchange: event => { row.unit = event.target.value; refreshRow(); } },
+          ["PIECE", "PACK", "GRAM", "KILOGRAM", "MILLILITRE", "LITRE"].map(value => el("option", { value, selected: value === row.unit || null }, t(value))))),
+        el("label", { class: "label" }, t("note"), el("input", { class: "field", value: row.note ?? "", maxlength: 8000, oninput: event => { row.note = event.target.value || null; } })));
+      row.controls = correction.querySelectorAll("input, select, button");
+      row.refresh = refreshRow;
+      refreshRow();
+      return el("li", {}, el("label", { class: "check-row" }, checkbox, el("span", {}, labelName, labelQuantity,
+        row.original.trim() === row.name.trim() ? null : el("span", { class: "helper" }, row.original), availability)), correction);
     }));
     empty.hidden = rows.length > 0; review.hidden = false; stopCamera(); update();
     reviewHeading.focus({ preventScroll: true }); dialog.scrollTop = 0;
@@ -172,15 +191,25 @@ export function importDialog({ el, button, t, openDialog, closeDialog, dialog, p
       // An item someone added meanwhile is left alone rather than having its quantity raised.
       requireThat(rows.filter((row, index) => selected.has(index)).every(row => row.name.trim() && row.name.length <= 500 &&
         (row.quantity === null || Number.isFinite(row.quantity) && row.quantity >= 0)), "importFailed");
-      const added = present(p), items = rows.filter((row, index) => selected.has(index) && !added.has(row.key)).map(row => ({
+      const added = present(p), submitting = rows.filter((row, index) => selected.has(index) && !row.completed && !added.has(row.key)), items = submitting.map(row => ({
         key: row.key, name: row.name, rawText: row.original.slice(0, 1000), note: row.note,
         quantity: row.quantity === null ? null : decimal(row.quantity), unit: row.unit,
       }));
-      if (items.length) await send(items);
+      let outcomes = null;
+      if (items.length) outcomes = await send(items, results => {
+        for (const result of results) if (["applied", "merged", "no_op"].includes(result.outcome)) {
+          const row = submitting[result.index]; if (row) { row.completed = true; selected.delete(rows.indexOf(row)); }
+        }
+        rows.forEach(row => row.refresh?.());
+        importProgress.textContent = t("importProgress", { count: rows.filter(row => row.completed).length });
+      });
+      if (outcomes?.results?.some(result => !["applied", "merged", "no_op"].includes(result.outcome))) {
+        throw new Problem("importFailed");
+      }
       if (current()) { closeDialog(); await finished(); }
     } finally { committing = false; }
   }), "primary");
-  review.append(reviewHeading, reviewHelp, reviewPhoto, reviewList, empty);
+  review.append(reviewHeading, reviewHelp, importProgress, reviewPhoto, reviewList, empty);
   const readText = server ? button(t("importRecipeText"), () => run(async () => { await showReview(await model.text(recipeText.value)); }), "primary") : null;
   recipeText.addEventListener("input", update);
   if (server) textPane.append(el("p", {}, t("importRecipeTextHelp")), textServerDescription,

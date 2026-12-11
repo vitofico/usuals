@@ -98,6 +98,7 @@ fun SettingsScreen(
     reminders: io.theficos.usuals.ui.shopping.ReminderController? = null,
     onOpenWhatsNew: (() -> Unit)? = null,
     whatsNewUnread: Boolean = false,
+    speechPreferences: io.theficos.usuals.di.SpeechPreferences? = null,
 ) {
     val state by vm.state.collectAsState()
     var panel by rememberSaveable { mutableStateOf<String?>(null) }
@@ -157,6 +158,7 @@ fun SettingsScreen(
                             unread = whatsNewUnread, onClick = it)
                     }
                 }
+                speechPreferences?.let { SpeechSettingsSection(it) }
                 CaptureMatchingSection(state, vm::setAutomaticMatching)
             }
             Spacer(Modifier.height(32.dp))

@@ -72,8 +72,8 @@ internal fun NamedListPicker(name: String?, directory: ListDirectory, busy: Bool
             }
         } },
         confirmButton = { TextButton(onClick = { syncInfo = false }) { Text(stringResource(R.string.history_dismiss)) } },
-        dismissButton = { if (directory.status == SyncStatus.SIGN_IN) TextButton(onClick = { syncInfo = false; actions.onOpenAccount() }) {
-            Text(stringResource(R.string.account_expired_title))
+        dismissButton = { if (directory.status == SyncStatus.SIGN_IN || directory.status == SyncStatus.CAPACITY) TextButton(onClick = { syncInfo = false; actions.onOpenAccount() }) {
+            Text(stringResource(if (directory.status == SyncStatus.CAPACITY) R.string.account_title else R.string.account_expired_title))
         } })
     if (review) directory.conflicts.firstOrNull()?.let { conflict ->
         AlertDialog(onDismissRequest = { review = false }, title = { Text(stringResource(R.string.lists_review_title)) },

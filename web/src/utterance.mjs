@@ -30,8 +30,23 @@ export function utteranceParser(packs) {
   const conjunctions = set("conjunctions");
   const nonNames = new Set([...connectors, ...articles, ...conjunctions, ...words(packs, "non-names")]);
   const noteMarkers = [...set("note-markers")].map((marker) => new RegExp(escape(` ${marker} `), "iu"));
-  const separator = new RegExp(String.raw`\s*[\r\n]+\s*|\s*(?<![0-9])[,;](?![0-9])\s*|\s+(?:` +
-    [...conjunctions].sort().map(escape).join("|") + String.raw`)\s+`, "iu");
+  const conjunction = new RegExp(String.raw`^\s+(?:` + [...conjunctions].sort().map(escape).join("|") + String.raw`)\s+`, "iu");
+  function segments(text) {
+    const result = []; let depth = 0, start = 0, inNote = false;
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (ch === "(") depth++;
+      if (ch === ")" && depth > 0) depth--;
+      if (depth) continue;
+      const decimal = ch === "," && /[0-9]/.test(text[i - 1] ?? "") && /[0-9]/.test(text[i + 1] ?? "");
+      if (noteMarkers.some(marker => marker.exec(text.slice(i))?.index === 0)) inNote = true;
+      const join = !inNote && /\s/u.test(ch) && conjunction.exec(text.slice(i));
+      if (ch === ";" || ch === "," && !decimal || ch === "\n" || ch === "\r" || join) {
+        result.push(text.slice(start, i)); i += join ? join[0].length - 1 : 0; start = i + 1; inNote = false;
+      }
+    }
+    result.push(text.slice(start)); return result;
+  }
 
   const decimal = (token) => DECIMAL.test(token) ? Number(token.replace(",", ".")) : null;
   const numberValue = (token) => numbers.get(token) ?? decimal(token);
@@ -76,7 +91,15 @@ export function utteranceParser(packs) {
   function segment(raw) {
     const notes = [];
     let text = raw.trim();
-    if (text.includes("(")) text = text.replace(/\(([^)]*)\)/g, (_, inner) => { if (inner.trim()) notes.push(inner.trim()); return " "; }).trim();
+    let main = "", parenthetical = "", depth = 0;
+    for (const ch of text) {
+      if (ch === "(") { if (depth++ > 0) parenthetical += ch; }
+      else if (ch === ")" && depth > 0) { if (--depth === 0) { notes.push(parenthetical.trim()); parenthetical = ""; main += " "; } else parenthetical += ch; }
+      else if (depth > 0) parenthetical += ch;
+      else main += ch;
+    }
+    if (parenthetical) notes.push(parenthetical.trim());
+    text = main.trim();
     // A trailing "for ..." keeps its marker: the note reads back as a phrase.
     for (const marker of noteMarkers) {
       const index = marker.exec(text)?.index ?? -1;
@@ -111,6 +134,6 @@ export function utteranceParser(packs) {
 
   return (utterance) => {
     if (typeof utterance !== "string" || !utterance.trim()) return [];
-    return utterance.split(separator).map(segment).filter(Boolean);
+    return segments(utterance).map(segment).filter(Boolean);
   };
 }

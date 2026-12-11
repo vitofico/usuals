@@ -8,3 +8,13 @@ class RelayError(val code: String, val status: Int) : RuntimeException(code) {
 internal fun reject(code: String = "invalid", status: Int = 400): Nothing = throw RelayError(code, status)
 internal fun expect(condition: Boolean, code: String = "invalid", status: Int = 400) { if (!condition) reject(code, status) }
 @Serializable data class ErrorResponse(val code: String, val retryAfterSeconds: Int? = null)
+
+/** One redacted classification for the wire response and request accounting. */
+internal fun classifyFailure(error: Throwable): RelayError = when (error) {
+    is kotlinx.coroutines.CancellationException -> throw error
+    is RelayError -> error
+    is io.theficos.usuals.sync.WireTooLarge -> RelayError("too_large", 413)
+    is IllegalArgumentException, is java.nio.BufferUnderflowException -> RelayError("invalid", 400)
+    is java.sql.SQLException -> if (error.sqlState?.startsWith("23") == true) RelayError("invalid", 400) else RelayError("unavailable", 503)
+    else -> RelayError("unavailable", 503)
+}

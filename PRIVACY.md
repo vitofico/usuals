@@ -98,3 +98,13 @@ The connection key and photo remain in memory only until the import dialog
 closes; they are never stored on the server or in the browser.
 The provider receives the photo pixels and network metadata when you explicitly
 read it. A model may make mistakes, so every proposal needs review.
+
+Photo import consent identifies the route before reading: a direct configured
+provider receives the prepared photo from the phone; with server AI, the
+selected Usuals server receives it and forwards it to its selected provider.
+When the server has not supplied a provider label, the app says that the name
+is unavailable. Selecting or preparing a photo does not submit it. Reading may
+use a capability test and the photo request, up to two model calls. Successful
+image checks may be reused briefly for the same configuration. Local personal
+pantry overrides and optional repeat details stay on this device; shopping rows
+explicitly created from those settings follow the selected list's normal sync.

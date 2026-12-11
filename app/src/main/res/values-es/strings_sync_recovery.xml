@@ -1,0 +1,26 @@
+<resources>
+    <string name="account_upload_title">Revisar la primera subida</string>
+    <string name="account_upload_destination">Cuenta: %1$s\nServidor: %2$s</string>
+    <string name="account_upload_help">Todas las listas de este teléfono y su historial de compras se guardarán en esta cuenta. Las fotos de recibos se quedan en este teléfono. Las listas nuevas también usarán esta cuenta mientras tengas la sesión iniciada.</string>
+    <string name="account_upload_approve">Subir estas listas y conectar</string>
+    <string name="account_export_history">Abrir Historial para exportar</string>
+    <string name="account_failed_title">Cambios que requieren atención</string>
+    <string name="account_failed_help">El servidor rechazó estos cambios. Siguen en este teléfono. Puedes editarlos y reintentarlo, reintentarlo sin cambios o descartar cada cambio. Se eliminan al cerrar la sesión.</string>
+    <string name="account_failed_edit">Editar y reintentar</string>
+    <string name="account_failed_retry">Reintentar</string>
+    <string name="account_failed_discard">Descartar cambio</string>
+    <string name="account_failed_name">Nombre del producto</string>
+    <plurals name="account_receipts_removed">
+        <item quantity="one">Se eliminará %d foto de recibo de este teléfono. Las fotos no se sincronizan y no volverán al iniciar sesión de nuevo. Exporta tus datos antes para conservarla.</item>
+        <item quantity="other">Se eliminarán %d fotos de recibos de este teléfono. Las fotos no se sincronizan y no volverán al iniciar sesión de nuevo. Exporta tus datos antes para conservarlas.</item>
+    </plurals>
+    <plurals name="account_upload_lists">
+        <item quantity="one">Se subirá %d lista y su historial guardado.</item>
+        <item quantity="other">Se subirán %d listas y su historial guardado.</item>
+    </plurals>
+    <plurals name="account_upload_archived">
+        <item quantity="one">%d de estas listas está archivada.</item>
+        <item quantity="other">%d de estas listas están archivadas.</item>
+    </plurals>
+    <string name="account_failed_generic">Cambio en la compra</string>
+</resources>

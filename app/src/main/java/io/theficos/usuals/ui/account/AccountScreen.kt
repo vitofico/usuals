@@ -28,10 +28,9 @@ internal const val RETURNED_FROM_SIGN_IN = "usuals://connected"
 /** Settings > Account: connect this phone to a server account, or see and leave the one it uses. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AccountScreen(vm: AccountViewModel, onBack: () -> Unit, link: String? = null, onLinkConsumed: () -> Unit = {}) {
+fun AccountScreen(vm: AccountViewModel, onBack: () -> Unit, link: String? = null, onLinkConsumed: () -> Unit = {}, onExport: () -> Unit = {}) {
     val state by vm.state.collectAsState()
     var scanning by remember { mutableStateOf(false) }
-    var signingOut by remember { mutableStateOf(false) }
     LaunchedEffect(vm) { vm.load() }
     LaunchedEffect(link) {
         if (link == null) return@LaunchedEffect
@@ -60,7 +59,8 @@ fun AccountScreen(vm: AccountViewModel, onBack: () -> Unit, link: String? = null
             val saved = state.connection
             val offer = state.offer
             when {
-                saved != null -> SignedIn(state, vm) { signingOut = true }
+                state.uploadReview != null -> UploadReview(state, vm, onExport)
+                saved != null -> SignedIn(state, vm, onSignOut = vm::prepareSignOut)
                 pending != null -> Connecting(state, vm)
                 offer != null -> SectionCard {
                     Text(stringResource(R.string.account_offer_title, offer.origin), style = MaterialTheme.typography.titleLarge)
@@ -68,20 +68,27 @@ fun AccountScreen(vm: AccountViewModel, onBack: () -> Unit, link: String? = null
                     Button(enabled = !state.busy, onClick = vm::connectOffer, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.account_connect)) }
                     TextButton(enabled = !state.busy, onClick = vm::dismissOffer) { Text(stringResource(R.string.account_not_now)) }
                 }
-                else -> AccountSignIn(state, vm::field, vm::signInInBrowser, onScan = { scanning = true }, onSignOut = { signingOut = true })
+                else -> AccountSignIn(state, vm::field, vm::signInInBrowser, onScan = { scanning = true }, onSignOut = vm::prepareSignOut)
             }
+            if (state.failedChanges.isNotEmpty()) FailedChanges(state, vm)
             Spacer(Modifier.height(32.dp))
         }
     }
     if (scanning) QrCameraDialog(onDismiss = { scanning = false }) { code -> scanning = false; vm.scanned(code) }
     val unsent = state.unsent
-    if (signingOut || unsent != null) AlertDialog(onDismissRequest = { signingOut = false; vm.keepSignedIn() },
+    if (state.signOutReview || unsent != null) AlertDialog(onDismissRequest = vm::keepSignedIn,
         title = { Text(stringResource(R.string.account_sign_out_title)) },
-        text = { Text(if (unsent != null) pluralStringResource(R.plurals.account_unsent, unsent, unsent) else stringResource(R.string.account_sign_out_help)) },
-        confirmButton = { TextButton(enabled = !state.busy, onClick = { signingOut = false; vm.signOut(force = unsent != null) }) {
+        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(if (unsent != null) pluralStringResource(R.plurals.account_unsent, unsent, unsent) else stringResource(R.string.account_sign_out_help))
+            if (state.receiptPhotos > 0) {
+                Text(pluralStringResource(R.plurals.account_receipts_removed, state.receiptPhotos, state.receiptPhotos))
+                TextButton(onClick = { vm.keepSignedIn(); onExport() }) { Text(stringResource(R.string.account_export_history)) }
+            }
+        } },
+        confirmButton = { TextButton(enabled = !state.busy, onClick = { vm.signOut(force = unsent != null) }) {
             Text(stringResource(if (unsent != null) R.string.account_sign_out_anyway else R.string.account_sign_out))
         } },
-        dismissButton = { TextButton(onClick = { signingOut = false; vm.keepSignedIn() }) { Text(stringResource(R.string.edit_cancel)) } })
+        dismissButton = { TextButton(onClick = vm::keepSignedIn) { Text(stringResource(R.string.edit_cancel)) } })
 }
 
 @Composable
@@ -185,3 +192,43 @@ private fun accountProblem(problem: AccountProblem) = stringResource(when (probl
     AccountProblem.UPGRADE -> R.string.account_problem_upgrade
     AccountProblem.REFUSED -> R.string.account_problem_refused
 })
+
+@Composable
+private fun UploadReview(state: AccountState, vm: AccountViewModel, onExport: () -> Unit) {
+    val review = state.uploadReview ?: return
+    val account = state.connection ?: return
+    SectionCard {
+        Text(stringResource(R.string.account_upload_title), style = MaterialTheme.typography.titleLarge)
+        Text(stringResource(R.string.account_upload_destination, account.account?.label ?: account.userId, account.origin))
+        Text(pluralStringResource(R.plurals.account_upload_lists, review.lists, review.lists))
+        Text(pluralStringResource(R.plurals.account_upload_archived, review.archived, review.archived))
+        Text(stringResource(R.string.account_upload_help))
+        Button(enabled = !state.busy, onClick = vm::approveUpload, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.account_upload_approve)) }
+        TextButton(enabled = !state.busy, onClick = onExport) { Text(stringResource(R.string.account_export_history)) }
+        TextButton(enabled = !state.busy, onClick = vm::cancelUpload) { Text(stringResource(R.string.settings_back)) }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FailedChanges(state: AccountState, vm: AccountViewModel) {
+    var editing by remember { mutableStateOf<FailedChange?>(null) }
+    var name by remember { mutableStateOf("") }
+    SectionCard {
+        Text(stringResource(R.string.account_failed_title), style = MaterialTheme.typography.titleLarge)
+        Text(stringResource(R.string.account_failed_help))
+        state.failedChanges.forEach { change ->
+            Text(change.listName + ": " + change.name.ifBlank { stringResource(R.string.account_failed_generic) }, style = MaterialTheme.typography.titleMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (change.editable) TextButton(enabled = !state.busy, onClick = { name = change.name; editing = change }) { Text(stringResource(R.string.account_failed_edit)) }
+                TextButton(enabled = !state.busy, onClick = { vm.retryChange(change) }) { Text(stringResource(R.string.account_failed_retry)) }
+                TextButton(enabled = !state.busy, onClick = { vm.discardChange(change) }) { Text(stringResource(R.string.account_failed_discard)) }
+            }
+        }
+    }
+    editing?.let { change -> AlertDialog(onDismissRequest = { editing = null },
+        title = { Text(stringResource(R.string.account_failed_edit)) },
+        text = { OutlinedTextField(name, { name = it.take(500) }, label = { Text(stringResource(R.string.account_failed_name)) }) },
+        confirmButton = { TextButton(enabled = name.isNotBlank() && !state.busy, onClick = { editing = null; vm.retryChange(change, name) }) { Text(stringResource(R.string.account_failed_retry)) } },
+        dismissButton = { TextButton(onClick = { editing = null }) { Text(stringResource(R.string.edit_cancel)) } }) }
+}

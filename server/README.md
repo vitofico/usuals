@@ -145,3 +145,68 @@ and review.
 The optional [account policy and lifecycle interfaces](../docs/sync/account-policy-and-lifecycle.md)
 cover per-account limits, paginated export, fresh closure authorization and
 operator execution keys.
+
+### Choose account visibility before inviting people
+
+Select a profile explicitly and explain it to people before they create an account:
+
+| Setup | Who can find whom | Requirements |
+| --- | --- | --- |
+| [Trusted household](examples/household.env.example) | Every signed-in eligible account can search names and email addresses on this server. Shared-list members see each other. | Operator-created local accounts, or configured OIDC. |
+| [Private community](examples/community.env.example) | Search is limited to people already sharing a list. A list still shows member names and its owner's email address. New people can receive direct email invitations. | OIDC, verified email and configured SMTP invitation delivery for invitation-only admission. |
+
+`USUALS_DIRECTORY=collaborators` also restricts operator-created local accounts.
+Without email invitations, previously unrelated accounts cannot establish their
+first collaboration through search; use the household profile for local-only
+households that need to create new shared lists. Invite-only admission and account
+search are independent controls: invitation-only admission alone does not hide the directory.
+The default remains `all` for existing household installations. These examples
+are partial environment files, not deploy commands; use the documented key,
+database and origin configuration separately. `/auth/config` reports the selected
+`directoryVisibility` so the browser can explain the actual policy.
+
+### Local performance and recovery evidence
+
+`server/scripts/test-local -PscaleProfile=true` runs bounded synthetic size and
+contention measurements alongside the normal test gate. `ScaleEvidenceTest`
+reports SQL counts at 1, 10 and 50 changed lists, raw/gzip checkbox bytes, CPU
+and elapsed times for small, medium and near-limit projections, and four-writer
+latency/heap samples for shared versus independent lists. Measurements are
+reports, not machine-dependent pass thresholds. They are local evidence only;
+use `server/scripts/profile-local` for container memory/cgroup evidence. Retain
+full logs with the source revision, CPU/memory limits, JVM and PostgreSQL versions
+when comparing results. Compare a warm repeated run before drawing conclusions.
+
+The global counter still determines commit order. Encryption and response
+membership preparation for intent batches now happen before taking that lock;
+the list lock remains held throughout. Do not replace the counter with an
+ordinary sequence: allocation order alone does not establish commit visibility.
+Existing concurrent feed/rollback tests remain part of the server gate.
+
+`RecoveryEvidenceTest` restores a synthetic encrypted logical snapshot into a
+fresh schema using separately held identity/list-key files, checks hard stops
+for missing identity and missing/wrong keys, fences old credentials and verifies
+client cursor reset and data equality. It reports snapshot age and elapsed local
+recovery time. `server/scripts/drill-local` separately exercises physical base/WAL
+restore and retention. Neither proves lost-host/off-site recovery; the runbook's
+wider-hosting gate still requires the approved timed off-site rehearsal.
+
+Keep one application replica. Cross-instance wakeups are deliberately not
+implemented by this sweep: before scale-out, add a shared notifier carrying only
+opaque account-change wakeups, re-read the durable cursor after every wakeup,
+and re-read on notifier reconnect and the existing 25-second timeout. Prove with
+two local instances that a write on A wakes B, reconnect does not lose committed
+changes, rollback does not publish a change, and duplicate wakeups remain harmless.
+Only then change the single-replica deployment. No live operations are authorized
+by these local checks.
+
+Metrics preserve the existing aggregate series. Additional fixed operation
+families (`feed`, `list_write`, `identity`, `other`), list-work queue wait and
+response-size histograms contain no identities, item text or URL labels. Feed
+idle time remains excluded from request duration. Storage totals refresh at most
+once per minute, including after failed probes. Check `usuals_storage_probe_ok`,
+`usuals_storage_sample_available`, `usuals_storage_sample_age_seconds` and
+`usuals_storage_probe_failures_total` before interpreting cached byte totals.
+The storage probe duration measures its own database cost. List response sizes
+are encoded bytes before transport compression; the synthetic fixture reports
+gzip bytes separately.

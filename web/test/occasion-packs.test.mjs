@@ -33,7 +33,7 @@ test("local pack preferences persist and isolate accounts and lists without disc
   assert.throws(() => alice.write(value => ({ ...value, packs: [{ ...pack, name: " " }] })));
   assert.deepEqual(alice.read().packs, [pack]);
   data.set(alice.key, "broken");
-  assert.throws(() => alice.write(value => value), { code: "shoppingStorageUnavailable" });
+  assert.throws(() => alice.write(value => value), { code: "shoppingRecoveryRequired" });
   assert.equal(data.get(alice.key), "broken");
 });
 test("bounds and quantities reject invalid imports without guessing units or conversions", () => {
@@ -42,4 +42,20 @@ test("bounds and quantities reject invalid imports without guessing units or con
   }
   assert.throws(() => validatePacks([pack, pack]));
   assert.throws(() => validatePacks([{ ...pack, items: Array.from({ length: 201 }, (_, i) => ({ ...pack.items[0], id: String(i) })) }]));
+});
+
+test("damaged packs preserve valid favourites and archive the original only after recovery", () => {
+  const data = new Map(), storage = { getItem: key => data.get(key) ?? null, setItem: (key, value) => data.set(key, value) };
+  const choices = new ShoppingChoices(storage, "recovery:list");
+  const original = JSON.stringify({ favorites: [{ name: "Bread" }], muted: ["milk"], packs: [pack, { id: "bad" }] });
+  data.set(choices.key, original);
+  assert.equal(choices.read().damaged, true);
+  assert.equal(choices.read().favorites[0].name, "Bread");
+  assert.deepEqual(choices.read().packs, [pack]);
+  assert.equal(data.get(choices.key), original);
+  assert.throws(() => choices.write(value => value), { code: "shoppingRecoveryRequired" });
+  choices.recover();
+  assert.equal(data.get(`${choices.key}:recovery`), original);
+  assert.equal(choices.read().damaged, undefined);
+  assert.deepEqual(choices.read().muted, ["milk"]);
 });

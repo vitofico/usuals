@@ -193,3 +193,26 @@ its pause on hidden tabs, intents and their payloads, sharing permissions, the
 connect QR golden vector, legacy cleanup, locale parity and a syntax check of
 every module. See [the browser boundary](PROTOCOL.md) for what the browser relies
 on from the server.
+
+## Recovery and navigation
+
+List and account navigation use browser history. The URL contains only the view
+and selected list ID. Missing, archived or inaccessible lists fall back to an
+active list. Shopping rows remain server-held.
+
+Checks of different items queue while the server is busy. A pending row is
+marked and disabled until its result arrives; a failed check stays marked for
+retry. Finish shows the total across stores and keeps its Undo action separate
+from ordinary notices until dismissed, replaced by another finish or signed out.
+
+Item Save keeps the draft until both item and shared preference changes finish.
+A partial save explains which details are already stored. Import review supports
+name, amount, unit and note correction for every source. Confirmed batches stay
+marked as added; retries preserve IDs for requests whose response was lost.
+
+History initially mounts 30 shop summaries and only the contents of open shops;
+Show more reveals further summaries. Search still considers every shop.
+
+If personal browser preferences are damaged, List options offers recovery of
+valid sections. Recovery requires confirmation and saves the original under a
+separate local recovery key. Lists and purchases are unaffected.

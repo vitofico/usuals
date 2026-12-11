@@ -1,0 +1,26 @@
+<resources>
+    <string name="account_upload_title">Review the first upload</string>
+    <string name="account_upload_destination">Account: %1$s\nServer: %2$s</string>
+    <string name="account_upload_help">Every list on this phone and its saved shopping history will be stored in this account. Receipt photos stay on this phone. New lists will also use this account while signed in.</string>
+    <string name="account_upload_approve">Upload these lists and connect</string>
+    <string name="account_export_history">Open History to export</string>
+    <string name="account_failed_title">Changes that need attention</string>
+    <string name="account_failed_help">The server refused these changes. They remain on this phone. Edit and retry, retry unchanged, or discard each change. Signing out removes them.</string>
+    <string name="account_failed_edit">Edit and retry</string>
+    <string name="account_failed_retry">Retry</string>
+    <string name="account_failed_discard">Discard change</string>
+    <string name="account_failed_name">Item name</string>
+    <plurals name="account_receipts_removed">
+        <item quantity="one">%d receipt photo will be removed from this phone. Photos do not sync and will not return when you sign back in. Export your data first to keep it.</item>
+        <item quantity="other">%d receipt photos will be removed from this phone. Photos do not sync and will not return when you sign back in. Export your data first to keep them.</item>
+    </plurals>
+    <plurals name="account_upload_lists">
+        <item quantity="one">%d list and its saved history will be uploaded.</item>
+        <item quantity="other">%d lists and their saved history will be uploaded.</item>
+    </plurals>
+    <plurals name="account_upload_archived">
+        <item quantity="one">%d of these lists is archived.</item>
+        <item quantity="other">%d of these lists are archived.</item>
+    </plurals>
+    <string name="account_failed_generic">Shopping change</string>
+</resources>

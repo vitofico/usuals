@@ -36,7 +36,7 @@ class LocalUtteranceParser(
 
     override fun parse(utterance: String): List<ParsedItem> {
         if (utterance.isBlank()) return emptyList()
-        return grammar.segmentSeparator.split(utterance).mapNotNull { parseSegment(it) }
+        return grammar.segments(utterance).mapNotNull { parseSegment(it) }
     }
 
     internal fun parseIngredientLine(line: String): ParsedItem? = parseSegment(line)
@@ -182,12 +182,17 @@ class LocalUtteranceParser(
     }
 
     private fun takeParentheticals(text: String, notes: MutableList<String>): String {
-        if ('(' !in text) return text
-        return PARENTHETICAL.replace(text) { match ->
-            val inner = match.groupValues[1].trim()
-            if (inner.isNotEmpty()) notes += inner
-            " "
-        }.trim()
+        val main = StringBuilder()
+        val note = StringBuilder()
+        var depth = 0
+        for (ch in text) when {
+            ch == '(' -> { if (depth++ > 0) note.append(ch) }
+            ch == ')' && depth > 0 -> { if (--depth == 0) { notes += note.toString().trim(); note.clear(); main.append(' ') } else note.append(ch) }
+            depth > 0 -> note.append(ch)
+            else -> main.append(ch)
+        }
+        if (note.isNotEmpty()) notes += note.toString().trim()
+        return main.toString().trim()
     }
 
     /**
@@ -224,7 +229,6 @@ class LocalUtteranceParser(
 }
 
 private val WHITESPACE = Regex("\\s+")
-private val PARENTHETICAL = Regex("\\(([^)]*)\\)")
 private val DECIMAL = Regex("\\d+(?:[.,]\\d+)?")
 private val GLUED_QUANTITY = Regex("(\\d+(?:[.,]\\d+)?)([a-zñ]+)")
 private val TIMES_COUNT = Regex("[x×](\\d+)")

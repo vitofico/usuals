@@ -34,18 +34,19 @@ function el(tag, attributes = {}, ...children) {
 function descendants(node) {
   return node.children.flatMap(child => typeof child === "object" ? [child, ...descendants(child)] : []);
 }
-function fixture(server = null) {
-  let root, cleanup;
+function fixture(server = null, overrides = {}) {
+  let root, cleanup, closed = false;
   const sent = [], dialog = el("dialog");
   const button = (name, onclick) => el("button", { onclick }, name);
   importDialog({ el, button, t, dialog, packs, origins: [], server,
     projection: () => ({ rows: {}, tombstones: {}, aliases: {} }),
     valid: () => true, capture: async items => { sent.push(items); }, finished: async () => {},
-    openDialog: (content, dispose) => { root = content; cleanup = dispose; }, closeDialog: () => cleanup(),
+    openDialog: (content, dispose) => { root = content; cleanup = dispose; }, closeDialog: () => { closed = true; cleanup(); },
+    ...overrides,
   });
   const find = predicate => descendants(root).find(predicate);
   const review = () => find(node => node.tag === "section" && node.children[0]?.tag === "h3");
-  return { sent, find, review, close: () => cleanup(),
+  return { sent, find, review, isClosed: () => closed, close: () => cleanup(),
     click: text => find(node => node.tag === "button" && node.textContent === text).onclick(),
     source: text => find(node => node.class === "source-choices").children.find(node => node.textContent === text).onclick(),
   };
@@ -59,7 +60,7 @@ test("local review explains confirmation, omits duplicate labels, and preserves 
   assert.equal(ui.review().children[1].textContent, t("importMarkdownReviewHelp"));
   assert.doesNotMatch(ui.review().textContent, /Model results can be wrong/);
   const rows = ui.find(node => node.class === "import-review").children;
-  assert.deepEqual(rows.map(row => descendants(row).filter(node => node.class === "helper").map(node => node.textContent)),
+  assert.deepEqual(rows.map(row => descendants(row).filter(node => node.class === "helper").map(node => node.textContent).filter(Boolean)),
     [[], [], [t("quantityLabel", { amount: 2, unit: t("KILOGRAM") }), "2 kg potatoes, washed"]]);
   await ui.click(t("importAdd", { count: 3 }));
   assert.deepEqual(ui.sent[0].map(({ name, rawText, note, quantity, unit }) => ({ name, rawText, note, quantity, unit })), [
@@ -99,7 +100,56 @@ test("photo and server-text modes retain the model warning after a local review"
     assert.equal(sent[1].path, "/v1/ai/text");
     assert.equal(JSON.parse(sent[1].options.body).text, input.value);
     const row = ui.find(node => node.class === "import-review").children[0];
-    assert.deepEqual(descendants(row).filter(node => node.class === "helper").map(node => node.textContent),
+    assert.deepEqual(descendants(row).filter(node => node.class === "helper").map(node => node.textContent).filter(Boolean),
       [t("quantityLabel", { amount: 2, unit: t("PIECE") })]);
   } finally { ui?.close(); globalThis.fetch = previous; }
+});
+
+test("mixed import outcomes retain only unresolved selections and corrections for retry", async () => {
+  const batches = [];
+  const ui = fixture(null, { capture: async (items, progress) => {
+    batches.push(items);
+    const results = items.map((_, index) => ({ index, outcome: batches.length === 1 && index === 1 ? "rejected" : "applied" }));
+    progress(results);
+    return { results };
+  } });
+  ui.find(node => node.id === "import-markdown").value = "Carrots\nApples";
+  await ui.click(t("importReview"));
+  await ui.click(t("importAdd", { count: 2 }));
+  assert.equal(ui.isClosed(), false);
+  assert.equal(ui.find(node => node.class === "dialog-error").textContent, t("importFailed"));
+  await ui.click(t("importAdd", { count: 1 }));
+  assert.equal(ui.isClosed(), true);
+  assert.deepEqual(batches.map(items => items.map(item => item.name)), [["Carrots", "Apples"], ["Apples"]]);
+});
+
+test("correcting an existing Markdown item recomputes alias availability without rebuilding the input", async () => {
+  const ui = fixture(null, { projection: () => ({ rows: { milk: { id: "milk", facts: { key: "milk", name: "Milk" } } }, tombstones: {}, aliases: { leche: "milk" } }) });
+  ui.find(node => node.id === "import-markdown").value = "Leche";
+  await ui.click(t("importReview"));
+  const row = ui.find(node => node.class === "import-review").children[0];
+  const checkbox = descendants(row).find(node => node.type === "checkbox");
+  assert.equal(checkbox.disabled, true);
+  const correction = descendants(row).find(node => node.tag === "input" && node.value === "Leche");
+  correction.oninput({ target: { value: "Apples" } });
+  assert.equal(checkbox.disabled, false);
+  assert.equal(descendants(row).find(node => node.tag === "strong").textContent, "Apples");
+  checkbox.onchange(); // Explicit selection remains the person's choice.
+  ui.close();
+});
+
+test("confirmed first import batch remains recorded when a later network request fails", async () => {
+  let calls = 0;
+  const ui = fixture(null, { capture: async (_items, progress) => {
+    calls++;
+    if (calls === 1) { progress([{ index: 0, outcome: "applied" }]); throw new Error("offline"); }
+    return undefined;
+  } });
+  ui.find(node => node.id === "import-markdown").value = "Carrots\nApples";
+  await ui.click(t("importReview"));
+  await ui.click(t("importAdd", { count: 2 }));
+  assert.equal(ui.isClosed(), false);
+  assert.match(ui.find(node => node.class === "helper" && node.role === "status" && node.textContent.includes("accepted")).textContent, /1 rows accepted/);
+  await ui.click(t("importAdd", { count: 1 }));
+  assert.equal(ui.isClosed(), true);
 });

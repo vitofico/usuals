@@ -1,5 +1,7 @@
 package io.theficos.usuals.ui.list
 
+import io.theficos.usuals.parse.toItem
+
 import io.theficos.usuals.model.Item
 import io.theficos.usuals.model.ItemId
 import io.theficos.usuals.model.Quantity
@@ -40,20 +42,33 @@ class FakeItemStore(
 
     override fun items(): Flow<List<Item>> = rows
 
-    override suspend fun add(items: List<Item>) {
+    private var minted = 0
+    override suspend fun capture(drafts: List<CapturedDraft>): List<Item> {
+        val first = (rows.value.maxOfOrNull { it.position } ?: 0.0) + 1.0
+        val items = drafts.mapIndexed { index, draft ->
+            io.theficos.usuals.parse.ParsedItem(draft.parsed.name, draft.parsed.quantity, draft.parsed.note).toItem(
+                ItemId("item-${++minted}"), draft.rawText, draft.addedBy, first + index, draft.gtin,
+                clock = { 1_700_000_000_000L }).copy(fromSuggestion = draft.fromSuggestion, store = draft.store)
+        }
+        add(items)
+        return items
+    }
+    suspend fun add(items: List<Item>) {
         batches += items
         rows.update { it + items }
     }
 
-    override suspend fun setChecked(id: ItemId, checked: Boolean) {
-        rows.update { list -> list.map { if (it.id == id) it.copy(checked = checked) else it } }
+    override suspend fun setChecked(id: ItemId, checked: Boolean, version: io.theficos.usuals.model.ItemVersion?) {
+        rows.update { list -> list.map { if (it.id == id && (version == null || it.version == version)) it.copy(checked = checked) else it } }
     }
+
+    override suspend fun removeAll(rows: List<Pair<ItemId, io.theficos.usuals.model.ItemVersion?>>) { rows.forEach { (id, version) -> remove(id, version) } }
 
     fun replace(item: Item) { rows.update { list -> list.map { if (it.id == item.id) item else it } } }
 
-    override suspend fun remove(id: ItemId) {
+    override suspend fun remove(id: ItemId, version: io.theficos.usuals.model.ItemVersion?) {
         removed += id
-        rows.update { list -> list.filterNot { it.id == id } }
+        rows.update { list -> list.filterNot { it.id == id && (version == null || it.version == version) } }
     }
 }
 

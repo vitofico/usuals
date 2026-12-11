@@ -3,6 +3,7 @@ package io.theficos.usuals.ui.account
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.theficos.usuals.sync.*
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,11 +18,18 @@ interface AccountSession {
     /** The signed-in person's own account label, including accounts without lists. */
     suspend fun name(): String?
     suspend fun refresh() {}
+    fun needsUploadApproval(): Boolean = false
+    suspend fun uploadSummary() = UploadSummary(0, 0)
+    suspend fun receiptPhotos(): Int = 0
+    suspend fun failedChanges(): List<FailedChange> = emptyList()
+    suspend fun retryChange(list: String, id: String, name: String?) {}
+    suspend fun discardChange(list: String, id: String) {}
+    suspend fun cancelUpload() {}
     suspend fun connected()
     suspend fun signOut(force: Boolean): Int
 }
 
-class AccountViewModel(private val connection: ConnectionClient, private val session: AccountSession) : ViewModel() {
+class AccountViewModel(private val connection: ConnectionClient, private val session: AccountSession, private val worker: CoroutineDispatcher = Dispatchers.IO) : ViewModel() {
     private val mutable = MutableStateFlow(AccountState())
     val state = mutable.asStateFlow()
     private var identityRefresh: Job? = null
@@ -52,28 +60,33 @@ class AccountViewModel(private val connection: ConnectionClient, private val ses
     fun check() = work(quiet = true) { complete() }
     fun cancel() { connection.cancel(); work { reload() } }
 
+    fun prepareSignOut() = work {
+        mutable.update { it.copy(receiptPhotos = session.receiptPhotos(), signOutReview = true) }
+    }
+    fun approveUpload() = work { session.connected(); mutable.update { it.copy(done = true) }; reload() }
+    fun cancelUpload() = work { session.cancelUpload(); reload() }
+    fun retryChange(change: FailedChange, name: String? = null) = work { session.retryChange(change.list, change.id, name); reload() }
+    fun discardChange(change: FailedChange) = work { session.discardChange(change.list, change.id); reload() }
     fun signOut(force: Boolean) = work {
         val unsent = session.signOut(force)
-        mutable.update { it.copy(unsent = unsent.takeIf { count -> count > 0 }, done = false) }
+        mutable.update { it.copy(unsent = unsent.takeIf { count -> count > 0 }, done = false, signOutReview = false) }
         reload()
     }
-    fun keepSignedIn() = mutable.update { it.copy(unsent = null) }
+    fun keepSignedIn() = mutable.update { it.copy(unsent = null, signOutReview = false) }
 
     fun loadAi() = work(quiet = true) { mutable.update { it.copy(ai = connection.request<AiSettings>("GET", "/v1/ai/settings")) } }
     fun enableAi(enabled: Boolean) { connection.enableAi(enabled, state.value.ai?.revision); work { reload() } }
 
     private suspend fun complete() {
         if (connection.pending() == null) return
-        if (connection.finish() != null) {
-            session.connected()
-            mutable.update { it.copy(done = true) }
-        }
+        connection.finish()
+        // The persisted grant stays inactive until this phone approves its initial upload.
         reload()
     }
     private suspend fun reload() {
         identityRefresh?.cancel()
         publish()
-        if (connection.current() != null) identityRefresh = viewModelScope.launch(Dispatchers.IO) {
+        if (connection.current() != null) identityRefresh = viewModelScope.launch(worker) {
             try { session.refresh(); publish() }
             catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (_: Exception) { }
@@ -83,13 +96,16 @@ class AccountViewModel(private val connection: ConnectionClient, private val ses
         val saved = connection.current()
         val name = if (saved == null) null else session.name()
         val current = connection.current()
-        mutable.update { it.copy(connection = current, connecting = connection.pending(), expired = current == null && session.expired(),
+        val review = if (current != null && session.needsUploadApproval()) session.uploadSummary() else null
+        val failures = session.failedChanges()
+        mutable.update { it.copy(connection = current, connecting = connection.pending(), uploadReview = review, failedChanges = failures,
+            expired = current == null && session.expired(),
             name = name.takeIf { current?.token == saved?.token && current?.origin == saved?.origin }) }
     }
     private fun work(quiet: Boolean = false, block: suspend () -> Unit) {
         if (state.value.busy) return
         if (!quiet) mutable.update { it.copy(busy = true, problem = null) }
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(worker) {
             try { block() }
             catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (problem: RelayProblem) { if (!quiet) mutable.update { it.copy(problem = when {
@@ -111,7 +127,12 @@ class AccountViewModel(private val connection: ConnectionClient, private val ses
  */
 data class AccountState(val origin: String = "", val connection: ServerConnection? = null, val connecting: PendingConnection? = null,
     val expired: Boolean = false, val name: String? = null, val offer: ConnectScan.Offer? = null, val done: Boolean = false, val unsent: Int? = null,
+    val uploadReview: UploadSummary? = null, val receiptPhotos: Int = 0, val signOutReview: Boolean = false,
+    val failedChanges: List<FailedChange> = emptyList(),
     val ai: AiSettings? = null, val busy: Boolean = false, val problem: AccountProblem? = null) {
     override fun toString() = "AccountState([redacted])"
 }
 enum class AccountProblem { NOT_USUALS, OUTDATED, ALREADY, OFFLINE, EXPIRED_CODE, UPGRADE, REFUSED }
+
+data class UploadSummary(val lists: Int, val archived: Int)
+data class FailedChange(val list: String, val id: String, val listName: String, val name: String, val editable: Boolean)

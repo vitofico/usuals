@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="archive_unlock">Geschützte Sicherung öffnen</string>
+    <string name="archive_passphrase">Passphrase</string>
+    <string name="archive_export_summary">%1$d Listen und %2$d gespeicherte Belegfotos.</string>
+    <string name="archive_sensitive">Diese Sicherung enthält lesbare Einkaufsdaten des Haushalts und persönliche Einstellungen. Zugangsdaten, Mitgliedschaften und Produktcache sind ausgeschlossen. Wähle einen privaten Speicherort oder eine Passphrase.</string>
+    <string name="archive_include_photos">Belegfotos einschließen</string>
+    <string name="archive_omitted_photos">%1$d Belegfotos werden ausgelassen. Einkaufsdaten bleiben enthalten.</string>
+    <string name="archive_protect">Mit Passphrase schützen (ZIP AES-256)</string>
+    <string name="archive_passphrase_help">Verwende mindestens 8 Zeichen. Bewahre die Passphrase separat auf: Usuals kann sie nicht wiederherstellen. Kompatible ZIP-Programme können die Sicherung ebenfalls öffnen.</string>
+    <string name="archive_restore_preview">Wiederherstellung prüfen</string>
+    <string name="archive_copy_list">Lokale Kopie erstellen: %1$s</string>
+    <string name="archive_merge_list">Wiederherstellen oder zusammenführen: %1$s</string>
+    <string name="archive_list_counts">%1$d Zeilen, %2$d Einkäufe, %3$d neue Käufe, %4$d unveränderte Datensätze.</string>
+    <string name="archive_photo_count">%1$d Belegfotos in dieser Sicherung. Vorhandene Fotos bleiben erhalten.</string>
+    <string name="archive_retention_warning">Durch die Kaufgrenze entfallen %1$d ältere Datensätze. Prüfe die Daten vor dem Fortfahren.</string>
+    <string name="archive_restore_help">Abbrechen lässt deine Daten unverändert. Kontolisten werden lokale Kopien; vorhandene lokale Listen werden anhand ihrer Identität zusammengeführt.</string>
+    <string name="archive_error_size">Diese Sicherung ist größer als 32 MiB. Exportiere Einkaufsdaten ohne Belegfotos oder teile die Quelldaten auf.</string>
+    <string name="archive_error_version">Diese Sicherung verwendet ein nicht unterstütztes Format. Aktualisiere Usuals oder wähle eine ältere kompatible Sicherung.</string>
+    <string name="archive_error_read">Die Datei konnte nicht gelesen werden. Prüfe den Ordnerzugriff oder lade eine lokale Kopie herunter und versuche es erneut.</string>
+    <string name="archive_error_write">Die Sicherung konnte nicht geschrieben werden. Prüfe freien Speicher und Zielzugriff. Ersetze unvollständige Dateien.</string>
+    <string name="archive_error_recovery">Eine unterbrochene Wiederherstellung gehört zu einem anderen Konto. Verbinde dieses Konto erneut, um sie vor einer weiteren Wiederherstellung abzuschließen.</string>
+    <string name="archive_error_passphrase">Die Passphrase ist falsch. Prüfe sie und versuche es erneut.</string>
+    <string name="history_scoped_title">Verlauf · %1$s</string>
+    <string name="history_delete_scope">Liste: %1$s\nEinkaufsdatum: %2$s</string>
+    <string name="history_retained_since">Die Kaufhistorie beginnt derzeit am %1$s. Ältere Einkäufe können unvollständig sein; bis zu 5.000 Käufe bleiben gespeichert.</string>
+    <string name="history_partial_trip">Die Kaufzeilen dieses Einkaufs sind nicht mehr gespeichert. Datum und gespeicherter Beleg bleiben erhalten.</string>
+    <string name="history_retention_import">Nur die letzten 5.000 Käufe bleiben erhalten. Beim Import eines älteren Einkaufs können Zeilen sofort entfallen.</string>
+    <string name="receipt_remove_confirm">Belegfoto vom %1$s entfernen? Die Käufe bleiben im Verlauf.</string>
+    <string name="receipt_model_attempts">Das Lesen benötigt eine Modellanfrage und bei Bedarf eine Funktionsprüfung. Vor dem Start müssen bis zu zwei Versuche verfügbar sein.</string>
+    <string name="receipt_invalid_line">Zeile %1$d kann nicht gespeichert werden. Bearbeite diese Zeile.</string>
+    <string name="receipt_parsed_line">Zeile %1$d: %2$s %3$s</string>
+    <string name="receipt_zoom_out">Verkleinern</string>
+    <string name="receipt_zoom_in">Vergrößern</string>
+    <string name="receipt_zoom_reset">Ansicht zurücksetzen</string>
+    <string name="receipt_pan_left">Links anzeigen</string>
+    <string name="receipt_pan_right">Rechts anzeigen</string>
+    <string name="receipt_pan_up">Oben anzeigen</string>
+    <string name="receipt_pan_down">Unten anzeigen</string>
+    <string name="archive_resume_help">Eine Wiederherstellung wurde unterbrochen. Deine Listen bleiben verfügbar. Wiederhole den Vorgang aus der vorbereiteten Sicherung oder verwirf die ausstehende Wiederherstellung.</string>
+    <string name="archive_retry_recovery">Wiederherstellung wiederholen</string>
+    <string name="archive_discard_recovery">Ausstehende Wiederherstellung verwerfen</string>
+    <string name="archive_discard_help">Die vorbereitete Sicherung zum Fortsetzen wird entfernt. Bereits vorhandene Daten bleiben auf dem Telefon. Bewahre die ursprüngliche Sicherungsdatei auf.</string>
+</resources>

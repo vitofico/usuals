@@ -8,6 +8,7 @@ class IngredientLineParser(
     private val measures = packs.flatMap { it.words("recipe-measures") }.map(::foldToken).toSet()
     private val measureWords = measures.maxOfOrNull { it.split(' ').size } ?: 0
     private val numberWords = packs.flatMap { it.pairs("numbers").keys }.toSet()
+    private val unitWords = packs.flatMap { it.pairs("units").keys }.toSet()
     private val connectors = packs.flatMap { it.words("connectors") }.toSet()
 
     fun parse(line: String): ParsedItem? {
@@ -62,7 +63,10 @@ class IngredientLineParser(
                 '⅛' to 0.125, '⅜' to 0.375, '⅝' to 0.625, '⅞' to 0.875).getValue(unicode.groupValues[2].single())
             return ((unicode.groupValues[1].toDoubleOrNull() ?: 0.0) + part).toString() + " " + raw.substring(unicode.range.last + 1).trimStart()
         }
-        val fraction = Regex("^(?:(\\d+)\\s+)?(\\d+)/(\\d+)\\b").find(raw) ?: return raw
+        val fraction = Regex("^(?:(\\d+)\\s+)?(\\d+)/(\\d+)(?=\\s|$|[a-zA-Z])").find(raw) ?: return raw
+        val suffix = raw.substring(fraction.range.last + 1)
+        val gluedUnit = suffix.takeWhile { it.isLetter() }
+        if (gluedUnit.isNotEmpty() && foldToken(gluedUnit) !in unitWords) return raw
         val divisor = fraction.groupValues[3].toDouble()
         if (divisor == 0.0) return raw
         val amount = (fraction.groupValues[1].toDoubleOrNull() ?: 0.0) + fraction.groupValues[2].toDouble() / divisor

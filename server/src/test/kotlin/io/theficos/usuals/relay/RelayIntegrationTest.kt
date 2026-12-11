@@ -24,6 +24,28 @@ class RelayIntegrationTest {
     }
     @After fun after() = database.close()
 
+    @Test fun responseCodesAndAggregateCountersAgreeForRejectedListRequests() = testApplication {
+        val account = f.account("Synthetic errors")
+        val metrics = RelayMetrics(db)
+        application { relayModule(f.relay, operations = metrics, webIdentity = f.web) }
+        val invalidId = client.put("/api/lists/not-a-uuid") {
+            bearerAuth(account.bearer); contentType(ContentType.Application.Json); setBody("{}")
+        }
+        assertThat(invalidId.status.value).isEqualTo(400)
+        assertThat(invalidId.bodyAsText()).contains("\"code\":\"invalid\"")
+        val oversized = client.post("/api/lists/${uuid()}/intents") {
+            bearerAuth(account.bearer); contentType(ContentType.Application.Json); setBody("x".repeat(2 * 1024 * 1024 + 1))
+        }
+        assertThat(oversized.status.value).isEqualTo(413)
+        assertThat(oversized.bodyAsText()).contains("too_large")
+        val denied = client.get("/api/lists/changes")
+        assertThat(denied.status.value).isEqualTo(401)
+        val rendered = metrics.render()
+        assertThat(rendered).contains("usuals_requests_total 3")
+        assertThat(rendered).contains("usuals_request_client_errors_total 3")
+        assertThat(rendered).contains("usuals_request_server_errors_total 0")
+    }
+
     @Test fun normalStartupAndRestorePreflightRejectUnsupportedSchemaWithoutChangingEitherBoundary() {
         db.checkSchema()
         val directory = java.nio.file.Files.createTempDirectory("usuals-schema-fence")

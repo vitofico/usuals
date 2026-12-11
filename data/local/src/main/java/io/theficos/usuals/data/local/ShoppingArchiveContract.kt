@@ -1,0 +1,13 @@
+package io.theficos.usuals.data.local
+
+/** Shared byte boundary for legacy and current portable shopping formats. */
+object ShoppingArchiveContract {
+    const val MAX_BYTES = 32 * 1024 * 1024
+    fun checkSize(text: String) { if (text.toByteArray(Charsets.UTF_8).size > MAX_BYTES) throw ShoppingArchiveFailure(ArchiveProblem.SIZE) }
+}
+enum class ArchiveProblem { SIZE, VERSION, INVALID, READ, WRITE, RECOVERY }
+class ShoppingArchiveFailure(val problem: ArchiveProblem) : IllegalArgumentException(problem.name)
+data class ArchiveListPreview(val name: String, val copy: Boolean, val items: Int, val shops: Int, val purchases: Int, val skipped: Int)
+data class ShoppingArchivePreview(val lists: List<ArchiveListPreview>, val receipts: Int = 0, val agedOut: Int = 0) {
+    val skipped get() = lists.sumOf { it.skipped }
+}

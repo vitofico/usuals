@@ -51,7 +51,7 @@ object UsualsViewModelFactories {
     }
 
     fun account(): ViewModelProvider.Factory = viewModelFactory {
-        initializer<AccountViewModel> { AccountViewModel(ServiceLocator.connectionClient, AccountWiring) }
+        initializer<AccountViewModel> { AccountViewModel(ServiceLocator.connectionClient, AccountWiring(ServiceLocator.listSync)) }
     }
     fun share(list: String): ViewModelProvider.Factory = viewModelFactory {
         initializer<ShareViewModel> { ShareViewModel(list, ServiceLocator.shareStore) }
@@ -92,10 +92,9 @@ object UsualsViewModelFactories {
 }
 
 /** The account screen's session: the sync engine, and a sync as soon as a connection completes. */
-private object AccountWiring : AccountSession {
-    override suspend fun expired() = ServiceLocator.listSync.expired()
-    override suspend fun name() = ServiceLocator.listSync.name()
-    override suspend fun refresh() = ServiceLocator.listSync.refresh()
-    override suspend fun connected() { ServiceLocator.listSync.connected(); ServiceLocator.listSyncScheduler.request() }
-    override suspend fun signOut(force: Boolean) = ServiceLocator.listSync.signOut(force)
+private class AccountWiring(private val session: AccountSession) : AccountSession by session {
+    override suspend fun connected() {
+        session.connected()
+        ServiceLocator.listSyncScheduler.request()
+    }
 }

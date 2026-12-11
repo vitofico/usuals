@@ -13,6 +13,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -33,12 +37,26 @@ fun ReminderSheet(controller: ReminderController, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
     val scope = rememberCoroutineScope()
-    var day by remember(settings.day) { mutableIntStateOf(settings.day) }
-    var hour by remember(settings.hour) { mutableIntStateOf(settings.hour) }
-    var minute by remember(settings.minute) { mutableIntStateOf(settings.minute) }
+    var day by rememberSaveable(settings.day) { mutableIntStateOf(settings.day) }
+    var hour by rememberSaveable(settings.hour) { mutableIntStateOf(settings.hour) }
+    var minute by rememberSaveable(settings.minute) { mutableIntStateOf(settings.minute) }
     var chooseDay by remember { mutableStateOf(false) }
     var denied by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
+    val owner = LocalLifecycleOwner.current
+    fun notificationAccess(): Boolean {
+        val manager = context.getSystemService(android.app.NotificationManager::class.java)
+        val channel = if (Build.VERSION.SDK_INT >= 26) manager.getNotificationChannel(io.theficos.usuals.di.REMINDER_CHANNEL) else null
+        return NotificationManagerCompat.from(context).areNotificationsEnabled() &&
+            (Build.VERSION.SDK_INT < 33 || androidx.core.content.ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED) &&
+            (channel == null || channel.importance != android.app.NotificationManager.IMPORTANCE_NONE)
+    }
+    var deliverable by remember { mutableStateOf(notificationAccess()) }
+    DisposableEffect(owner, context) {
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) { deliverable = notificationAccess(); denied = !deliverable } }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
     fun save(enabled: Boolean) {
         scope.launch {
             try {
@@ -49,8 +67,9 @@ fun ReminderSheet(controller: ReminderController, onDismiss: () -> Unit) {
         }
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        denied = !granted
-        if (granted) save(true)
+        deliverable = granted && notificationAccess()
+        denied = !deliverable
+        if (deliverable) save(true)
     }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -58,7 +77,7 @@ fun ReminderSheet(controller: ReminderController, onDismiss: () -> Unit) {
             Text(stringResource(R.string.reminder_help))
             if (settings.unavailable) Text(stringResource(R.string.shopping_preferences_unavailable))
             else {
-                Text(stringResource(if (settings.enabled) R.string.reminder_on else R.string.reminder_off), style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(if (settings.enabled && !deliverable) R.string.reminder_blocked else if (settings.enabled) R.string.reminder_on else R.string.reminder_off), style = MaterialTheme.typography.titleMedium)
                 Box {
                     OutlinedButton(onClick = { chooseDay = true }) { Text(DayOfWeek.of(day).getDisplayName(TextStyle.FULL, locale)) }
                     DropdownMenu(expanded = chooseDay, onDismissRequest = { chooseDay = false }) {
@@ -75,13 +94,13 @@ fun ReminderSheet(controller: ReminderController, onDismiss: () -> Unit) {
                 Button(onClick = {
                     if (Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
                         permission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    else if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) denied = true
+                    else if (!notificationAccess()) { deliverable = false; denied = true }
                     else save(true)
                 }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(if (settings.enabled) R.string.reminder_save else R.string.reminder_enable)) }
                 if (settings.enabled) TextButton(onClick = { save(false) }) { Text(stringResource(R.string.reminder_disable)) }
-                if (denied) {
+                if (denied || settings.enabled && !deliverable) {
                     Text(stringResource(R.string.reminder_permission))
-                    TextButton(onClick = { context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)) }) {
+                    TextButton(onClick = { context.startActivity(Intent(if (Build.VERSION.SDK_INT >= 26 && context.getSystemService(android.app.NotificationManager::class.java).getNotificationChannel(io.theficos.usuals.di.REMINDER_CHANNEL)?.importance == android.app.NotificationManager.IMPORTANCE_NONE) Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS else Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName).putExtra(Settings.EXTRA_CHANNEL_ID, io.theficos.usuals.di.REMINDER_CHANNEL)) }) {
                         Text(stringResource(R.string.reminder_notification_settings))
                     }
                 }

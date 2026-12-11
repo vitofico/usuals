@@ -14,7 +14,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 enum class RecipeProblem { INVALID_URL, BLOCKED, HTTP, UNREACHABLE, TIMEOUT, TOO_LARGE, NOT_HTML }
 sealed interface RecipeFetch {
-    data class Read(val url: String, val document: RecipeDocument?, val prose: String) : RecipeFetch
+    data class Read(val url: String, val document: RecipeDocument?, val prose: String, val documents: List<RecipeDocument> = listOfNotNull(document)) : RecipeFetch
     data class Failed(val problem: RecipeProblem, val httpCode: Int? = null) : RecipeFetch
 }
 
@@ -52,11 +52,12 @@ class RecipeFetcher(
         source.request(MAX_BYTES + 1)
         if (source.buffer.size > MAX_BYTES) return RecipeFetch.Failed(RecipeProblem.TOO_LARGE)
         val html = source.readString(body.contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8)
-        val document = extractor.extract(html)
+        val documents = extractor.extractAll(html)
+        val document = documents.firstOrNull()
         if (document == null && Regex("cf-chl-|verify you are human|captcha", RegexOption.IGNORE_CASE).containsMatchIn(html)) {
             return RecipeFetch.Failed(RecipeProblem.BLOCKED, response.code)
         }
-        return RecipeFetch.Read(response.request.url.toString(), document, if (document == null) HtmlText.prose(html) else "")
+        return RecipeFetch.Read(response.request.url.toString(), document, if (document == null) HtmlText.prose(html) else "", documents)
     }
 
     private fun failure(error: IOException) = RecipeFetch.Failed(

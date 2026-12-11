@@ -1,9 +1,17 @@
 # Roadmap
 
-The ordered smart-list implementation phases are complete. The private GitHub
-source preview does not include a signed APK release or a deployed service.
-The [release record](release-check.md) documents the final checks and remaining
-limits. The local `internal/pivot-plan.md`, when available, is the detailed spec.
+## Current distribution
+
+The signed Android APK is available from [GitHub Releases](https://github.com/vitofico/usuals/releases/latest).
+See [installation and updates](../README.md) for Obtainium and [known issues](known-issues.md)
+for upgrade support. The [release workflow](../.github/workflows/release-apk.yaml)
+uses the version in [gradle.properties](../gradle.properties). Verify each release
+candidate on a device and check native 16 KB alignment on both APK variants.
+
+## Historical implementation record
+
+These phases describe the original smart-list pivot. The [release record](release-check.md)
+captures checks at that time. Repeat them on the current candidate before signing.
 
 | Phase | Implemented scope | Verification |
 |---|---|---|
@@ -16,16 +24,6 @@ limits. The local `internal/pivot-plan.md`, when available, is the detailed spec
 | 5 | Structured recipes and optional reviewed model fallback | Ten real device URLs, blocked-page message, real local model |
 | 6 | Opt-in scan naming, store tags, home-screen widget | Zero traffic while off, ten immediate rows, offline naming, widget updates |
 | 7 | Current docs, ADRs and final release checks | Docker suite, secret scans and emulator run-through |
-
-## Before distribution
-
-The pivot is ready for source publication. No release tag, APK distribution or
-store listing has been created. Native 16 KB alignment now passes in both APK
-variants and is checked in both APK workflows. A Motorola Android 15 smoke test
-also passes. Repeat build and device checks for the actual release artifact
-before distributing an APK. The API 37.1 emulator previously
-showed rendering/input delays. These limits are tracked in
-[known issues](known-issues.md).
 
 ## Next evidence and later features
 

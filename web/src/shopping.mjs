@@ -86,18 +86,40 @@ export function guardedRemoval(row, now) {
 export class ShoppingChoices {
   constructor(storage, scope) { this.storage = storage; this.key = `usuals-shopping-v1:${scope}`; }
   read() {
+    let value = {}, damaged = false;
+    try { value = JSON.parse(this.storage?.getItem(this.key) ?? "null") ?? {}; }
+    catch { damaged = true; }
+    const favorites = Array.isArray(value.favorites) ? value.favorites.filter(item =>
+      typeof item?.name === "string" && item.name.trim() && item.name.length <= 1000 &&
+      (item.quantity == null || typeof item.quantity === "string" && Number.isFinite(Number(item.quantity)) && Number(item.quantity) >= 0) &&
+      (item.quantity == null || ["PIECE", "PACK", "GRAM", "KILOGRAM", "MILLILITRE", "LITRE"].includes(item.unit))).slice(0, 500) : [];
+    const muted = Array.isArray(value.muted) ? value.muted.filter(key => typeof key === "string").slice(0, 500) : [];
+    const packs = [];
+    if (value.packs != null) {
+      if (!Array.isArray(value.packs)) damaged = true;
+      else for (const pack of value.packs) {
+        try { validatePacks([...packs, pack]); packs.push(pack); } catch { damaged = true; }
+      }
+    }
+    damaged ||= value.favorites != null && (!Array.isArray(value.favorites) || favorites.length !== value.favorites.length) ||
+      value.muted != null && (!Array.isArray(value.muted) || muted.length !== value.muted.length);
+    return { favorites, muted, ...(value.packs != null ? { packs } : {}), ...(damaged ? { damaged: true } : {}) };
+  }
+  recover() {
+    const value = this.read();
     try {
-      const value = JSON.parse(this.storage?.getItem(this.key) ?? "null");
-      return { favorites: Array.isArray(value?.favorites) ? value.favorites.filter((item) =>
-        typeof item?.name === "string" && item.name.trim() && item.name.length <= 1000 &&
-        (item.quantity == null || typeof item.quantity === "string" && Number.isFinite(Number(item.quantity)) && Number(item.quantity) >= 0) &&
-        (item.quantity == null || ["PIECE", "PACK", "GRAM", "KILOGRAM", "MILLILITRE", "LITRE"].includes(item.unit))).slice(0, 500) : [],
-      ...(value?.packs ? { packs: validatePacks(value.packs) } : {}),
-      muted: Array.isArray(value?.muted) ? value.muted.filter((key) => typeof key === "string").slice(0, 500) : [] };
+      if (!this.storage) throw new Error();
+      const original = this.storage.getItem(this.key);
+      if (original != null) this.storage.setItem(`${this.key}:recovery`, original);
+      delete value.damaged;
+      this.storage.setItem(this.key, JSON.stringify(value));
     } catch { throw Object.assign(new Error(), { code: "shoppingStorageUnavailable" }); }
+    return value;
   }
   write(update) {
-    const value = update(this.read());
+    const saved = this.read();
+    if (saved.damaged) throw Object.assign(new Error(), { code: "shoppingRecoveryRequired" });
+    const value = update(saved);
     if (value.packs) validatePacks(value.packs);
     try {
       if (!this.storage) throw new Error();

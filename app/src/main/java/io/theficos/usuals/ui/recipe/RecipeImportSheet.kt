@@ -34,6 +34,12 @@ import androidx.compose.ui.unit.dp
 import io.theficos.usuals.R
 import io.theficos.usuals.recipe.IngredientReason
 import io.theficos.usuals.recipe.RecipeProblem
+import io.theficos.usuals.recipe.RecipeScaling
+import io.theficos.usuals.parse.ParsedItem
+import io.theficos.usuals.model.Quantity
+import io.theficos.usuals.model.MeasureUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import io.theficos.usuals.ui.list.quantityText
 
 @Composable
@@ -43,8 +49,14 @@ fun RecipeImportSheet(state: RecipeUiState, onUrl: (String) -> Unit, onRead: () 
                       onReadMarkdown: () -> Unit = {}, onMarkdownFile: (String) -> Unit = {},
                       onPhoto: (String) -> Unit = {}, cameraUri: () -> String? = { null },
                       releasePhoto: (String) -> Unit = {}, onFileFailure: () -> Unit = {},
-                      emojiQuantities: Boolean = false, onEmojiQuantities: (Boolean) -> Unit = {}) {
+                      emojiQuantities: Boolean = false, onEmojiQuantities: (Boolean) -> Unit = {},
+                      onChoose: (Int) -> Unit = {}, onEdit: (Int, ParsedItem) -> Unit = { _, _ -> },
+                      onPantry: (String, Boolean) -> Unit = { _, _ -> }, onScale: (Double) -> Unit = {}) {
     val context = LocalContext.current
+    var editing by remember { mutableStateOf<Pair<Int, ParsedItem>?>(null) }
+    var scaling by remember { mutableStateOf(false) }
+    editing?.let { (index, item) -> IngredientEditor(item, { editing = null }) { onEdit(index, it); editing = null } }
+    if (scaling) ServingEditor({ scaling = false }) { onScale(it); scaling = false }
     var capture by rememberSaveable { mutableStateOf<String?>(null) }
     val photo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { onPhoto(it.toString()) } }
     val markdown = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { onMarkdownFile(it.toString()) } }
@@ -95,7 +107,8 @@ fun RecipeImportSheet(state: RecipeUiState, onUrl: (String) -> Unit, onRead: () 
                         Button(enabled = !state.busy && state.markdown.isNotBlank(), onClick = onReadMarkdown) { Text(stringResource(R.string.recipe_read_markdown)) }
                     }
                     RecipeSource.PHOTO -> {
-                        Text(stringResource(R.string.recipe_photo_help))
+                        Text(modelDisclosureText(state.disclosure))
+                        Text(stringResource(R.string.recipe_model_attempts))
                         OutlinedButton(enabled = !state.busy, onClick = { photo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text(stringResource(R.string.recipe_choose_photo)) }
                         OutlinedButton(enabled = !state.busy, onClick = {
                             if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) takePhoto()
@@ -112,9 +125,29 @@ fun RecipeImportSheet(state: RecipeUiState, onUrl: (String) -> Unit, onRead: () 
                         Button(onClick = onModel, enabled = !state.busy && result.text.isNotBlank()) { Text(stringResource(R.string.recipe_use_model)) }
                     }
                     is RecipeLoad.Photo -> {
-                        val bitmap = remember(result.image) { result.image.bytes().let { BitmapFactory.decodeByteArray(it, 0, it.size).asImageBitmap() } }
-                        Image(bitmap, stringResource(R.string.recipe_photo_preview), Modifier.fillMaxWidth().height(180.dp))
+                        val bitmap by produceState<android.graphics.Bitmap?>(null, result.image) {
+                            var owned: android.graphics.Bitmap? = null
+                            try {
+                                withContext(Dispatchers.IO) {
+                                    val bytes = result.image.bytes()
+                                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                                    val options = BitmapFactory.Options().apply {
+                                        while (bounds.outWidth / inSampleSize > 1280 || bounds.outHeight / inSampleSize > 1280) inSampleSize *= 2
+                                    }
+                                    owned = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+                                }
+                                value = owned
+                                awaitDispose { }
+                            } finally { owned?.recycle() }
+                        }
+                        bitmap?.let { Image(it.asImageBitmap(), stringResource(R.string.recipe_photo_preview), Modifier.fillMaxWidth().height(180.dp)) }
                         Button(enabled = !state.busy, onClick = onModel) { Text(stringResource(R.string.recipe_read_photo)) }
+                    }
+                    is RecipeLoad.Choices -> result.documents.forEachIndexed { index, document ->
+                        OutlinedButton(onClick = { onChoose(index) }, enabled = !state.busy) {
+                            Text(stringResource(R.string.recipe_choice, document.title ?: stringResource(R.string.recipe_title), document.sourceIngredientCount))
+                        }
                     }
                     is RecipeLoad.Review -> Unit
                 }
@@ -123,6 +156,12 @@ fun RecipeImportSheet(state: RecipeUiState, onUrl: (String) -> Unit, onRead: () 
                 is RecipeLoad.Review -> {
                     result.title?.let { Text(it, style = MaterialTheme.typography.headlineSmall) }
                     result.servings?.let { Text(stringResource(R.string.recipe_servings, it)) }
+                    if (RecipeScaling.servings(result.servings) != null) TextButton(onClick = { scaling = true }, enabled = !state.busy) { Text(stringResource(R.string.recipe_scale)) }
+                    if (result.sourceIngredientCount > 150 && result.url.isNotBlank()) {
+                        Text(stringResource(R.string.recipe_truncated, result.rows.size, result.sourceIngredientCount))
+                        val uri = androidx.compose.ui.platform.LocalUriHandler.current
+                        TextButton(onClick = { uri.openUri(result.url) }) { Text(stringResource(R.string.recipe_continue_source)) }
+                    }
                     if (state.source == RecipeSource.MARKDOWN && state.markdown.isNotBlank()) EmojiQuantitySwitch(emojiQuantities, onEmojiQuantities, !state.busy)
                     Text(stringResource(if (result.viaModel) R.string.recipe_model_review else R.string.recipe_review_hint), style = MaterialTheme.typography.bodySmall)
                     LazyColumn(Modifier.weight(1f, fill = false)) {
@@ -137,6 +176,13 @@ fun RecipeImportSheet(state: RecipeUiState, onUrl: (String) -> Unit, onRead: () 
                                 Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
                                     Text(row.item.name, style = MaterialTheme.typography.bodyLarge)
                                     Text(row.original, style = MaterialTheme.typography.bodySmall)
+                                    TextButton(onClick = { editing = index to row.item }, enabled = !state.busy) { Text(stringResource(R.string.recipe_edit_ingredient)) }
+                                    if (row.reason != IngredientReason.ON_LIST) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Checkbox(row.reason == IngredientReason.PANTRY, { onPantry(row.key, it) }, enabled = !state.busy)
+                                            Text(stringResource(R.string.recipe_usually_keep), style = MaterialTheme.typography.bodySmall)
+                                        }
+                                    }
                                     row.item.quantity?.let { Text(quantityText(it), style = MaterialTheme.typography.labelMedium) }
                                     if (row.checked) Text(stringResource(R.string.recipe_ticked), style = MaterialTheme.typography.labelSmall)
                                     if (row.reason != IngredientReason.NONE) Text(stringResource(when (row.reason) {
@@ -197,4 +243,43 @@ private fun recipeProblem(result: RecipeLoad.Failed): String {
         null -> R.string.recipe_failed
     }
 }, result.httpCode ?: 0)
+}
+
+@Composable
+fun modelDisclosureText(disclosure: ModelDisclosure): String = when {
+    !disclosure.configured -> stringResource(R.string.recipe_recipient_none)
+    disclosure.server != null -> stringResource(R.string.recipe_recipient_server, disclosure.server,
+        disclosure.provider ?: stringResource(R.string.recipe_recipient_unknown))
+    else -> stringResource(R.string.recipe_recipient_direct, disclosure.provider ?: stringResource(R.string.recipe_recipient_unknown))
+}
+
+@Composable
+private fun IngredientEditor(item: ParsedItem, close: () -> Unit, save: (ParsedItem) -> Unit) {
+    var name by remember(item) { mutableStateOf(item.name) }
+    var amount by remember(item) { mutableStateOf(item.quantity?.amount?.toString().orEmpty()) }
+    var unit by remember(item) { mutableStateOf(item.quantity?.unit ?: MeasureUnit.PIECE) }
+    var note by remember(item) { mutableStateOf(item.note.orEmpty()) }
+    val numeric = amount.replace(',', '.').toDoubleOrNull()
+    val valid = name.any(Char::isLetter) && (amount.isBlank() || numeric?.let { it.isFinite() && it > 0 && it <= 1e9 } == true)
+    AlertDialog(onDismissRequest = close, title = { Text(stringResource(R.string.recipe_edit_ingredient)) }, text = {
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            OutlinedTextField(name, { name = it.take(160) }, label = { Text(stringResource(R.string.edit_name)) })
+            OutlinedTextField(amount, { amount = it }, label = { Text(stringResource(R.string.pack_quantity)) })
+            Row(Modifier.horizontalScroll(rememberScrollState())) { MeasureUnit.entries.forEach { value ->
+                FilterChip(unit == value, { unit = value }, label = { Text(quantityText(Quantity(1.0, value))) })
+            } }
+            OutlinedTextField(note, { note = it.take(500) }, label = { Text(stringResource(R.string.pack_note)) })
+        }
+    }, confirmButton = { TextButton(onClick = { save(ParsedItem(name.trim(), numeric?.let { Quantity(it, unit) }, note.ifBlank { null })) }, enabled = valid) { Text(stringResource(R.string.pack_save)) } },
+        dismissButton = { TextButton(onClick = close) { Text(stringResource(R.string.pack_cancel)) } })
+}
+
+@Composable
+private fun ServingEditor(close: () -> Unit, save: (Double) -> Unit) {
+    var amount by remember { mutableStateOf("") }
+    val target = amount.replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 && it <= 10000 }
+    AlertDialog(onDismissRequest = close, title = { Text(stringResource(R.string.recipe_scale)) }, text = {
+        Column { Text(stringResource(R.string.recipe_scale_hint)); OutlinedTextField(amount, { amount = it }, label = { Text(stringResource(R.string.recipe_target_servings)) }) }
+    }, confirmButton = { TextButton(onClick = { target?.let(save) }, enabled = target != null) { Text(stringResource(R.string.pack_save)) } },
+        dismissButton = { TextButton(onClick = close) { Text(stringResource(R.string.pack_cancel)) } })
 }

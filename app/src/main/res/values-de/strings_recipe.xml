@@ -39,7 +39,6 @@
     <string name="recipe_markdown_text">Liste einfügen</string>
     <string name="recipe_markdown_file">Text- oder Markdown-Datei öffnen</string>
     <string name="recipe_read_markdown">Artikel prüfen</string>
-    <string name="recipe_photo_help">Wähle oder fotografiere eine gut lesbare Einkaufsliste oder Zutatenliste. Das Modell wird zuerst mit einem Testbild geprüft. Zum Lesen wird das vorbereitete Foto direkt an den Anbieter gesendet. Das benötigt bis zu zwei Modellaufrufe.</string>
     <string name="recipe_choose_photo">Foto auswählen</string>
     <string name="recipe_take_photo">Foto aufnehmen</string>
     <string name="recipe_photo_preview">Für den Import vorbereitetes Foto</string>
@@ -49,4 +48,17 @@
     <string name="recipe_file_large">Die Quelle ist zu groß. Markdown unterstützt 30.000 Zeichen und 500 Einträge; Fotos dürfen höchstens 10 MB groß sein.</string>
     <string name="recipe_image_invalid">Dieses Bild konnte nicht gelesen werden. Wähle JPEG, PNG oder ein anderes vom Gerät unterstütztes Foto.</string>
     <string name="recipe_markdown_invalid">Dies ist keine UTF-8-Textdatei. Wähle eine Markdown- oder Textdatei.</string>
+    <string name="recipe_choice">%1$s · %2$d Zutaten</string>
+    <string name="recipe_edit_ingredient">Zutat bearbeiten</string>
+    <string name="recipe_usually_keep">Meist vorrätig</string>
+    <string name="recipe_scale">Portionen ändern</string>
+    <string name="recipe_scale_hint">Nur ausdrückliche Mengen ändern sich. Originalzeilen bleiben sichtbar und unklare Maße unverändert.</string>
+    <string name="recipe_target_servings">Gewünschte Portionen</string>
+    <string name="recipe_truncated">%1$d geprüfte Zutaten aus %2$d Originalzeilen. Ergänze die übrigen Zutaten manuell.</string>
+    <string name="recipe_continue_source">Vollständiges Rezept öffnen</string>
+    <string name="recipe_recipient_none">Kein Modell eingerichtet. Die Fotoauswahl sendet nichts. Richte zum Lesen ein Modell ein.</string>
+    <string name="recipe_recipient_direct">Beim Lesen wird das vorbereitete Foto direkt an %1$s gesendet. Die Fotoauswahl sendet nichts.</string>
+    <string name="recipe_recipient_server">Beim Lesen wird das vorbereitete Foto an %1$s gesendet und von dort an %2$s weitergeleitet. Die Fotoauswahl sendet nichts.</string>
+    <string name="recipe_recipient_unknown">den eingerichteten Anbieter (Name nicht verfügbar)</string>
+    <string name="recipe_model_attempts">Das Lesen benötigt bis zu zwei Modellaufrufe: eine Bildprüfung und das Lesen des Fotos. Eine kürzlich erfolgreiche Prüfung kann wiederverwendet werden.</string>
 </resources>

@@ -120,10 +120,12 @@ class ModelClients(
     private val build: (ProviderConfig) -> LlmClient = { OpenAiCompatibleClient.forConfig(it) },
 ) {
 
-    fun current(): LlmClient? {
-        val configured = settings() ?: return null
-        val config = wireConfigOf(configured, apiKey) ?: return null
-        return build(config)
+    private var cached: Pair<ProviderConfig, LlmClient>? = null
+
+    @Synchronized fun current(): LlmClient? {
+        val configured = settings() ?: run { cached = null; return null }
+        val config = wireConfigOf(configured, apiKey) ?: run { cached = null; return null }
+        return cached?.takeIf { it.first == config }?.second ?: build(config).also { cached = config to it }
     }
 }
 
@@ -183,15 +185,15 @@ internal fun unusableProblem(settings: ProviderSettings): ModelProblem = ModelPr
 })
 
 /** Binds the selected route and its budget for the entire import, including a vision probe. */
-internal class RecipeModelAccess(val client: LlmClient, val serverManaged: Boolean = false, val isCurrent: () -> Boolean = { true }) {
+internal class RecipeModelAccess(val client: LlmClient, val serverManaged: Boolean = false, val isCurrent: () -> Boolean = { true }, val serverLabel: String? = null, val providerLabel: String? = null) {
     override fun toString() = "RecipeModelAccess([redacted])"
 }
 
 /** A connected server owns AI routing, including the user's choice to keep AI off. */
 internal fun connectedModelAccess(current: () -> io.theficos.usuals.sync.ServerConnection?, legacy: () -> LlmClient?,
-    gateway: (io.theficos.usuals.sync.ServerConnection) -> LlmClient): RecipeModelAccess? {
+    gateway: (io.theficos.usuals.sync.ServerConnection) -> LlmClient, providerLabel: () -> String? = { null }): RecipeModelAccess? {
     val saved = current()
-    if (saved == null) return legacy()?.let { RecipeModelAccess(it, isCurrent = { current() == null }) }
+    if (saved == null) return legacy()?.let { client -> RecipeModelAccess(client, isCurrent = { current() == null && legacy() === client }) }
     if (!saved.aiEnabled) return null
-    return RecipeModelAccess(gateway(saved), serverManaged = true, isCurrent = { current() == saved })
+    return RecipeModelAccess(gateway(saved), serverManaged = true, isCurrent = { current() == saved }, serverLabel = saved.origin)
 }

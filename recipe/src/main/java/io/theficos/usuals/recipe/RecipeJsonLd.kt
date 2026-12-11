@@ -2,11 +2,15 @@ package io.theficos.usuals.recipe
 
 import kotlinx.serialization.json.*
 
-data class RecipeDocument(val title: String?, val ingredients: List<String>, val servings: String?, val instructions: List<String>, val checked: Set<Int> = emptySet())
+data class RecipeDocument(val title: String?, val ingredients: List<String>, val servings: String?, val instructions: List<String>, val checked: Set<Int> = emptySet(), val sourceIngredientCount: Int = ingredients.size)
 
 /** Reads embedded data only. No scripts execute and no linked context is fetched. */
 class RecipeJsonLd {
-    fun extract(html: String): RecipeDocument? {
+    fun extract(html: String): RecipeDocument? = extractAll(html).firstOrNull()
+
+    fun extractAll(html: String): List<RecipeDocument> {
+        val documents = mutableListOf<RecipeDocument>()
+        val seen = mutableSetOf<List<String>>()
         for (script in SCRIPT.findAll(html)) {
             if (!JSON_TYPE.containsMatchIn(script.groupValues[1])) continue
             val data = runCatching { Json.parseToJsonElement(script.groupValues[2].trim().removePrefix("<!--").removeSuffix("-->")) }.getOrNull() ?: continue
@@ -14,14 +18,16 @@ class RecipeJsonLd {
                 val types = strings(node["@type"])
                 if (types.none { it.substringAfterLast('/').substringAfterLast('#') == "Recipe" }) continue
                 val ingredients = ingredients(node["recipeIngredient"] ?: node["ingredients"]).map(HtmlText::clean)
-                    .filter { it.isNotBlank() }.take(150)
+                    .filter { it.isNotBlank() }
                 if (ingredients.isEmpty()) continue
-                return RecipeDocument(strings(node["name"]).firstOrNull()?.let(HtmlText::clean), ingredients,
+                val document = RecipeDocument(strings(node["name"]).firstOrNull()?.let(HtmlText::clean), ingredients.take(150),
                     strings(node["recipeYield"]).distinct().joinToString(", ").ifBlank { null },
-                    instructions(node["recipeInstructions"]).map(HtmlText::clean).filter { it.isNotBlank() }.take(150))
+                    instructions(node["recipeInstructions"]).map(HtmlText::clean).filter { it.isNotBlank() }.take(150), sourceIngredientCount = ingredients.size)
+                if (seen.add(ingredients)) documents += document
+                if (documents.size == 12) return documents
             }
         }
-        return null
+        return documents
     }
 
     private fun objects(value: JsonElement, depth: Int = 0): Sequence<JsonObject> = sequence {

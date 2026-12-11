@@ -16,35 +16,18 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flowOn
 
-/**
- * `SpeechRecognizer` behind the [SpeechSource] port.
- *
- * On API 33 and later this asks for the on-device recogniser first, which is
- * the whole reason capture can claim to be private: the audio never leaves the
- * phone, it works on the metro, and it costs nothing per utterance. Where that
- * is not available it falls back to whatever recogniser the phone has, which on
- * most devices means Google's, and that is a cloud round trip. The fallback is
- * deliberate and it is worth naming in settings when settings grows a privacy
- * section, because "on device" has an edge here and the app is supposed to
- * state its edges.
- *
- * What counts as a failure is not decided here. `:capture` already collapses
- * the recogniser's fifteen error codes into the handful of situations that lead
- * to different behaviour, and that table has a test suite, so this class asks
- * it rather than keeping a second opinion. A second opinion is exactly what
- * this file used to hold, and it got two cases wrong in the direction that
- * hurts: another app holding the microphone, or a recognition service having a
- * bad moment, both ended dictation for the rest of the session.
- *
- * Threading: `SpeechRecognizer` must be created, started and stopped on the
- * main thread. [listen] runs its whole body there through `flowOn`, and [stop]
- * is only ever called from the view model, which runs on the main dispatcher.
- */
-class AndroidSpeechSource(private val context: Context) : SpeechSource {
+/** Android recognizers run on the main dispatcher. A local-only preference never falls back. */
+class AndroidSpeechSource(private val context: Context, private val preferences: SpeechPreferences = SpeechPreferences(context)) : SpeechSource {
 
     private var recognizer: SpeechRecognizer? = null
 
-    override fun isAvailable(): Boolean = SpeechRecognizer.isRecognitionAvailable(context)
+    override fun route(): io.theficos.usuals.ui.list.SpeechRoute = when {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && SpeechRecognizer.isOnDeviceRecognitionAvailable(context) -> io.theficos.usuals.ui.list.SpeechRoute.DEVICE
+        preferences.state.value.localOnly -> io.theficos.usuals.ui.list.SpeechRoute.UNAVAILABLE
+        SpeechRecognizer.isRecognitionAvailable(context) -> io.theficos.usuals.ui.list.SpeechRoute.SYSTEM
+        else -> io.theficos.usuals.ui.list.SpeechRoute.UNAVAILABLE
+    }
+    override fun isAvailable(): Boolean = route() != io.theficos.usuals.ui.list.SpeechRoute.UNAVAILABLE
 
     override fun listen(): Flow<Transcript> = callbackFlow {
         val speech = createRecognizer()
@@ -86,27 +69,21 @@ class AndroidSpeechSource(private val context: Context) : SpeechSource {
         recognizer?.stopListening()
     }
 
-    private fun createRecognizer(): SpeechRecognizer =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
-        ) {
+    private fun createRecognizer(): SpeechRecognizer {
+        val selected = route()
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && selected == io.theficos.usuals.ui.list.SpeechRoute.DEVICE) {
             SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
-        } else {
+        } else if (selected == io.theficos.usuals.ui.list.SpeechRoute.SYSTEM) {
             SpeechRecognizer.createSpeechRecognizer(context)
-        }
+        } else error("on-device speech unavailable")
+    }
 
-    /**
-     * No `EXTRA_LANGUAGE`: the recogniser uses the phone's language, which is
-     * the right default and the only one that does not need a settings screen
-     * to correct. A household that writes its list in a language the phone is
-     * not set to will need that setting, and it belongs in settings rather than
-     * hardcoded here.
-     */
-    private fun recognitionIntent(): Intent =
+    internal fun recognitionIntent(): Intent =
         Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
+            preferences.state.value.language.takeIf { it.isNotBlank() }?.let { putExtra(RecognizerIntent.EXTRA_LANGUAGE, it) }
         }
 
     private fun bestGuess(results: Bundle?): String =

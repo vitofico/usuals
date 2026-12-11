@@ -39,7 +39,6 @@
     <string name="recipe_markdown_text">Paste your list</string>
     <string name="recipe_markdown_file">Open text or Markdown file</string>
     <string name="recipe_read_markdown">Review items</string>
-    <string name="recipe_photo_help">Choose or take a clear photo of a written list or recipe ingredients. Your configured model is checked with a test image first. Reading sends the prepared photo directly to that provider and uses up to two model calls.</string>
     <string name="recipe_choose_photo">Choose photo</string>
     <string name="recipe_take_photo">Take photo</string>
     <string name="recipe_photo_preview">Photo prepared for import</string>
@@ -49,4 +48,17 @@
     <string name="recipe_file_large">This source is too large. Markdown supports 30,000 characters and 500 entries; photos must be at most 10 MB.</string>
     <string name="recipe_image_invalid">Could not read this image. Choose a JPEG, PNG or another photo supported by your device.</string>
     <string name="recipe_markdown_invalid">This is not a UTF-8 text file. Choose a Markdown or plain text file.</string>
+    <string name="recipe_choice">%1$s · %2$d ingredients</string>
+    <string name="recipe_edit_ingredient">Edit ingredient</string>
+    <string name="recipe_usually_keep">Usually keep this</string>
+    <string name="recipe_scale">Change servings</string>
+    <string name="recipe_scale_hint">Only explicit quantities change. Original lines stay visible; ambiguous measures stay unchanged.</string>
+    <string name="recipe_target_servings">Servings to prepare</string>
+    <string name="recipe_truncated">Showing %1$d reviewed ingredients from %2$d source lines. Continue manually for the remaining ingredients.</string>
+    <string name="recipe_continue_source">Open full recipe</string>
+    <string name="recipe_recipient_none">No model is configured. Choosing a photo sends nothing. Configure a model before reading.</string>
+    <string name="recipe_recipient_direct">Reading sends the prepared photo directly to %1$s. Choosing a photo sends nothing.</string>
+    <string name="recipe_recipient_server">Reading sends the prepared photo to %1$s, which forwards it to %2$s. Choosing a photo sends nothing.</string>
+    <string name="recipe_recipient_unknown">the configured provider (name unavailable)</string>
+    <string name="recipe_model_attempts">Reading uses up to two model calls: an image capability check and the photo read. A recent successful check can be reused.</string>
 </resources>
