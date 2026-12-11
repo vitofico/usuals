@@ -55,6 +55,13 @@ class QuietHistoryScreenTest {
     }
     @After fun clear() { compose.runOnIdle { models.clear() } }
 
+    @Test fun `purchase text toggles one accessible history selection`() {
+        render()
+        compose.onNodeWithText("Milk").assertIsToggleable().performClick().assertIsOn()
+        compose.onAllNodes(isToggleable()).assertCountEquals(1)
+        compose.onNodeWithText("Add selected (1)").assertExists()
+    }
+
     @Test fun `deleting a shop requires confirmation and removes selected purchases`() {
         val store = FakeHistoryStore().also { it.data.value = snapshot }
         val vm = render(store = store)

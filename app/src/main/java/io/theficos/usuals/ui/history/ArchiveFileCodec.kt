@@ -6,7 +6,6 @@ import net.lingala.zip4j.ZipFile
 import net.lingala.zip4j.model.ZipParameters
 import net.lingala.zip4j.model.enums.AesKeyStrength
 import net.lingala.zip4j.model.enums.EncryptionMethod
-import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
@@ -14,6 +13,7 @@ import java.io.PushbackInputStream
 
 class ArchivePassphraseRequired : Exception()
 class ArchivePassphraseRejected : Exception()
+class ArchiveProtectionLost : Exception()
 
 /** ZIP AES-256 keeps portable protection in an established format; readable legacy JSON stays supported. */
 internal object ArchiveFileCodec {

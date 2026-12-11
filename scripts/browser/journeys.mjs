@@ -147,6 +147,12 @@ try {
     await peer.locator("#capture-name").press("Enter");
     await page.waitForFunction(() => document.querySelectorAll("button.check").length === 12);
     assert.equal(await page.evaluate(() => document.activeElement.id), "list-menu-button"); console.log("progress", width, checks.length); checks.push("live refresh preserves keyboard focus");
+    const keyboardRow = page.locator('button.check[aria-checked="false"]').first();
+    const keyboardId = await keyboardRow.getAttribute("id");
+    await keyboardRow.focus(); await page.keyboard.press("Space");
+    await page.waitForFunction(id => document.getElementById(id)?.getAttribute("aria-checked") === "true", keyboardId);
+    assert.equal(checked.filter(id => `check-${id}` === keyboardId).length, 1);
+    checks.push("keyboard Space records one check while native focus remains usable");
     await page.locator("#history-shortcut").click();
     await page.locator("#history-search").waitFor();
     const start = performance.now();

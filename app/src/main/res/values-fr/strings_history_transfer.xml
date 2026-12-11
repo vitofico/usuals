@@ -41,4 +41,6 @@
     <string name="archive_retry_recovery">Réessayer la restauration</string>
     <string name="archive_discard_recovery">Abandonner la récupération</string>
     <string name="archive_discard_help">Cela supprime la sauvegarde préparée pour reprendre la restauration. Les données du téléphone restent. Conservez le fichier original avant de continuer.</string>
+    <string name="archive_existing_destination">Fusionner dans la liste locale existante : %1$s</string>
+    <string name="archive_protection_lost">Les paramètres de protection ont été effacés. Relancez l’exportation et saisissez la phrase secrète. Aucune sauvegarde n’a été écrite.</string>
 </resources>

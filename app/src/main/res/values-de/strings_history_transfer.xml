@@ -41,4 +41,6 @@
     <string name="archive_retry_recovery">Wiederherstellung wiederholen</string>
     <string name="archive_discard_recovery">Ausstehende Wiederherstellung verwerfen</string>
     <string name="archive_discard_help">Die vorbereitete Sicherung zum Fortsetzen wird entfernt. Bereits vorhandene Daten bleiben auf dem Telefon. Bewahre die ursprüngliche Sicherungsdatei auf.</string>
+    <string name="archive_existing_destination">Mit vorhandener lokaler Liste zusammenführen: %1$s</string>
+    <string name="archive_protection_lost">Die Schutzeinstellungen wurden gelöscht. Starte den Export erneut und gib die Passphrase ein. Es wurde keine Sicherung geschrieben.</string>
 </resources>

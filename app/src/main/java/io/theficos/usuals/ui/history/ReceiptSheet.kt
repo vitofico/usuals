@@ -76,7 +76,7 @@ fun ReceiptSheet(editor: ReceiptEditor) {
     correctingLine?.let { index ->
         val lines = current.text?.lines().orEmpty()
         if (index in lines.indices) previewBitmap?.let { bitmap ->
-            ReceiptLineCorrection(bitmap, lines[index], { correctingLine = null }) { value ->
+            ReceiptLineCorrection(bitmap, current.image, lines[index], { correctingLine = null }) { value ->
                 editor.text(lines.mapIndexed { i, line -> if (i == index) value else line }.joinToString("\n"))
                 correctingLine = null
             }
@@ -99,7 +99,7 @@ fun ReceiptSheet(editor: ReceiptEditor) {
             Text(stringResource(R.string.receipt_local), style = MaterialTheme.typography.bodyMedium)
             current.image?.let { image ->
                 previewBitmap?.let {
-                    if (viewingPhoto) ReceiptPhotoViewer(it) { viewingPhoto = false }
+                    if (viewingPhoto) ReceiptPhotoViewer(it, image) { viewingPhoto = false }
                     Box(Modifier.fillMaxWidth().clickable(onClickLabel = stringResource(R.string.receipt_view)) { viewingPhoto = true }.testTag("receipt_preview")) {
                         Image(it.asImageBitmap(), stringResource(R.string.receipt_preview), Modifier.fillMaxWidth().heightIn(max = 240.dp), contentScale = ContentScale.Fit)
                         Icon(Icons.Outlined.ZoomIn, null, Modifier.align(Alignment.BottomEnd).background(MaterialTheme.colorScheme.surface, MaterialTheme.shapes.small).padding(8.dp))
@@ -172,14 +172,14 @@ fun ReceiptSheet(editor: ReceiptEditor) {
 }
 
 @Composable
-private fun ReceiptLineCorrection(bitmap: android.graphics.Bitmap, line: String,
+private fun ReceiptLineCorrection(bitmap: android.graphics.Bitmap, image: io.theficos.usuals.llm.ModelImage?, line: String,
     onDismiss: () -> Unit, save: (String) -> Unit) {
     var text by remember(line) { mutableStateOf(line) }
     var fullImage by remember { mutableStateOf(false) }
-    if (fullImage && bitmap != null) ReceiptPhotoViewer(bitmap) { fullImage = false }
+    if (fullImage) ReceiptPhotoViewer(bitmap, image) { fullImage = false }
     AlertDialog(onDismissRequest = onDismiss, title = { Text(stringResource(R.string.receipt_correct_line)) },
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            bitmap?.let { original ->
+            bitmap.let { original ->
                 Image(original.asImageBitmap(), stringResource(R.string.receipt_preview),
                     Modifier.fillMaxWidth().heightIn(max = 220.dp).clickable(onClickLabel = stringResource(R.string.receipt_view)) { fullImage = true }, contentScale = ContentScale.Fit)
                 TextButton(onClick = { fullImage = true }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.receipt_view)) }

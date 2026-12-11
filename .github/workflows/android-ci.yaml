@@ -38,11 +38,21 @@ jobs:
           name: android-unit-results
           path: |
             android-checks.log
+            data/local/schemas/**/*.json
             **/build/test-results/*/TEST-*.xml
             **/build/reports/lint-results*
             **/build/reports/tests/**
           if-no-files-found: error
           retention-days: 3
+      - name: Retain paired emulator packages for device verification
+        if: ${{ github.event_name == 'pull_request' && !cancelled() && hashFiles('app/build/outputs/apk/androidTest/debug/*.apk') != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: emulator-packages
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            app/build/outputs/apk/androidTest/debug/*.apk
+          retention-days: 1
   server:
     runs-on: ubuntu-24.04
     timeout-minutes: 45

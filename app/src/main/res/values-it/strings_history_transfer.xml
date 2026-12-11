@@ -41,4 +41,6 @@
     <string name="archive_retry_recovery">Riprova ripristino</string>
     <string name="archive_discard_recovery">Scarta recupero in sospeso</string>
     <string name="archive_discard_help">Questo elimina il backup preparato per riprendere il ripristino. I dati sul telefono restano. Conserva il file originale prima di scartare.</string>
+    <string name="archive_existing_destination">Unisci nella lista locale esistente: %1$s</string>
+    <string name="archive_protection_lost">Le impostazioni di protezione sono state cancellate. Riavvia l’esportazione e inserisci la frase segreta. Nessun backup è stato scritto.</string>
 </resources>

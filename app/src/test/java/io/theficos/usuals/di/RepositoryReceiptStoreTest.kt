@@ -113,6 +113,23 @@ class RepositoryReceiptStoreTest {
         } }
     }
 
+    @Test fun invalid_receipt_line_is_identified_and_corrected_preview_matches_saved_rows() = runTest {
+        Fixture().use { f ->
+            f.list("home")
+            val bad = f.store.preview("milk\n2 bread\n*")
+            assertThat(bad.last().number).isEqualTo(3)
+            assertThat(bad.last().item).isNull()
+            var failed = false
+            try { f.store.save("home", null, image(), "milk\n2 bread\n*", 10) } catch (_: ReceiptFailure) { failed = true }
+            assertThat(failed).isTrue()
+            assertThat(f.history.snapshot().trips).isEmpty()
+            val text = "milk\n2 bread\napples"
+            val preview = f.store.preview(text).map { requireNotNull(it.item).name }
+            f.store.save("home", null, image(), text, 10)
+            assertThat(f.history.snapshot().purchases.map { it.name }).containsExactlyElementsIn(preview)
+        }
+    }
+
     @Test fun reviewed_receipt_creates_history_and_photo_without_changing_the_list() = runTest {
         Fixture().use { f ->
             f.list("groceries")
@@ -294,7 +311,7 @@ class RepositoryReceiptStoreTest {
             val journalFolder = File(context.cacheDir, "journal-${UUID.randomUUID()}")
             val journal = ArchiveRestoreJournal(journalFolder)
             fun key(value: String) = java.security.MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).joinToString("") { "%02x".format(it) }
-            val obstruction = File(File(destination.root, key("home")), key(second) + ".jpg")
+            val obstruction = File(File(destination.root, key("home")), key(first) + ".jpg")
             obstruction.mkdirs()
             val restored = ReceiptHistoryStore(RepositoryHistoryStore(destination.history, LocalUtteranceParser(), destination.smart,
                 io.theficos.usuals.ui.shopping.ShoppingToolsStore()), destination.store, destination.db, destination.imports, journal)
@@ -303,6 +320,7 @@ class RepositoryReceiptStoreTest {
                 try { restored.importJson(archive) } catch (_: Exception) { failed = true }
                 assertThat(failed).isTrue()
                 assertThat(journal.read("local")).isNotNull()
+                assertThat(destination.files.load("home", second)).isNotNull()
                 assertThat(destination.db.historyDao().purchases("home")).isEmpty()
                 obstruction.deleteRecursively()
                 restored.recover()

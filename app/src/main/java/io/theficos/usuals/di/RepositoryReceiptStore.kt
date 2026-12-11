@@ -60,7 +60,7 @@ internal class RepositoryReceiptStore(private val database: UsualsDatabase, priv
         } ?: row.name }
     }
     override fun preview(text: String): List<ReceiptLinePreview> = text.lines().mapIndexedNotNull { index, line ->
-        if (line.isBlank()) null else ReceiptLinePreview(index + 1, line, if (text.length <= 30_000 && index < 500) parser.parse(line) else null)
+        if (line.isBlank()) null else ReceiptLinePreview(index + 1, line, if (text.length <= 30_000 && index < 500) parser.parse(line)?.takeIf { it.name.isNotBlank() && it.name.length <= 1000 && it.quantity?.let { quantity -> quantity.amount.isFinite() && quantity.amount >= 0 } != false } else null)
     }
     override suspend fun save(scope: String, trip: String?, image: ModelImage, text: String?, date: Long): String = withContext(Dispatchers.IO) {
         val account = binding()

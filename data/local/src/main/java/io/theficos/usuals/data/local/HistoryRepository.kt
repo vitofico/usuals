@@ -83,7 +83,8 @@ class HistoryRepository(
         replica.submitTo(scope, "delete_trip", buildJsonObject { put("tripId", tripId) }).outcome in setOf(Outcome.APPLIED, Outcome.NO_OP)
     }
 
-    suspend fun importPast(parsed: List<ParsedItem>, boughtAt: Long, operationId: String? = null): FinishedTrip? = database.withTransaction {
+    suspend fun importPast(parsed: List<ParsedItem>, boughtAt: Long, operationId: String? = null, expectedScope: String? = null): FinishedTrip? = database.withTransaction {
+        if (expectedScope != null) require(listId() == expectedScope)
         if (parsed.isEmpty()) return@withTransaction null
         val trip = TripEntity(operationId ?: newId(), boughtAt, listId())
         dao.trips(trip.listId).firstOrNull { it.id == trip.id }?.let { existing ->
@@ -158,7 +159,8 @@ class HistoryRepository(
                     maxOf(item.updatedAt, item.deletedAt ?: Long.MIN_VALUE) <= maxOf(old.updatedAt, old.deletedAt ?: Long.MIN_VALUE)
                 } == true
             }
-            ArchiveListPreview(manifest.name, copy, part.items.size, part.trips.size, incoming, skipped)
+            ArchiveListPreview(manifest.name, copy, part.items.size, part.trips.size, incoming, skipped,
+                existing = destination != null, destinationName = destination?.let { database.listDao().find(it)?.name } ?: manifest.name)
         }
         ShoppingArchivePreview(previews, agedOut = agedOut)
     }

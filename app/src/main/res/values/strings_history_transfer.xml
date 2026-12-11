@@ -41,4 +41,6 @@
     <string name="archive_retry_recovery">Retry restore</string>
     <string name="archive_discard_recovery">Discard pending recovery</string>
     <string name="archive_discard_help">This removes the staged backup used to resume the interrupted restore. Data already on the phone stays. Keep your original backup file before discarding.</string>
+    <string name="archive_existing_destination">Merge into existing local list: %1$s</string>
+    <string name="archive_protection_lost">Protection settings were cleared. Start export again and enter the passphrase. No backup was written.</string>
 </resources>

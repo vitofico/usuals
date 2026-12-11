@@ -65,7 +65,7 @@ fun Application.relayModule(relay: Relay, operations: RelayMetrics = RelayMetric
             if (admitted) admit(identity) { block() } else block()
             status = call.response.status()?.value ?: 200
         } catch (error: Throwable) {
-            status = if (error is CancellationException) 503 else classifyFailure(error).status
+            status = if (error is kotlinx.coroutines.CancellationException) 503 else classifyFailure(error).status
             throw error
         } finally {
             operations.active.decrementAndGet(); operations.finished(status, System.nanoTime() - started - (call.attributes.getOrNull(idle) ?: 0), if (identity) OperationFamily.IDENTITY else family)

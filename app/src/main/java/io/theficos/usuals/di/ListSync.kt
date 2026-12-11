@@ -52,11 +52,14 @@ class ListSync(private val lists: ListRepository, private val replica: LocalRepl
         return UploadSummary(all.size, all.count { it.archived })
     }
     override suspend fun receiptPhotos() = receiptCount(lists.all().map { it.id }.toSet())
-    override suspend fun failedChanges(): List<FailedChange> = replica.failures().map { failed ->
-        val intent = Wire.json.decodeFromString<Intent>(failed.command)
-        FailedChange(failed.listId, failed.intentId, lists.find(failed.listId)?.name.orEmpty(),
-            (intent.payload["name"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
-            intent.kind in setOf("capture", "reuse", "pack"))
+    override suspend fun failedChanges(): List<FailedChange> {
+        val names = lists.all().associate { it.id to it.name }
+        return replica.failures().map { failed ->
+            val intent = Wire.json.decodeFromString<Intent>(failed.command)
+            FailedChange(failed.listId, failed.intentId, names[failed.listId].orEmpty(),
+                (intent.payload["name"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
+                intent.kind in setOf("capture", "reuse", "pack"))
+        }
     }
     override suspend fun retryChange(list: String, id: String, name: String?) { replica.retryFailure(list, id, name); push() }
     override suspend fun discardChange(list: String, id: String) { replica.discardFailure(list, id); push() }

@@ -163,7 +163,7 @@ fun HistoryScreen(vm: HistoryViewModel, onBack: () -> Unit) {
                     DropdownMenuItem(text = { Text(stringResource(R.string.receipt_import)) }, onClick = { menuOpen = false; vm.openReceipt() })
                     DropdownMenuItem(text = { Text(stringResource(R.string.history_past_title)) }, onClick = { menuOpen = false; vm.dismissNotice(); pastOpen = true })
                     DropdownMenuItem(text = { Text(stringResource(R.string.history_export)) }, onClick = { menuOpen = false; transfers.export() })
-                    DropdownMenuItem(text = { Text(stringResource(R.string.history_import)) }, onClick = { menuOpen = false; transfers.import() })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.history_import)) }, onClick = { menuOpen = false; transfers.importArchive() })
                     DropdownMenuItem(text = { Text(stringResource(R.string.quiet_history_about)) }, onClick = { menuOpen = false; infoOpen = true })
                 }
             }
@@ -318,6 +318,7 @@ private fun historyNotice(notice: HistoryNotice, added: Int): String = when (not
         HistoryNotice.FILE_WRITE -> R.string.archive_error_write
         HistoryNotice.RECOVERY -> R.string.archive_error_recovery
         HistoryNotice.PASSPHRASE -> R.string.archive_error_passphrase
+        HistoryNotice.PROTECTION_LOST -> R.string.archive_protection_lost
         else -> R.string.history_failed
     })
 }

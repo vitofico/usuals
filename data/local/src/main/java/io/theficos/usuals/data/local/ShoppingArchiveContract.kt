@@ -7,7 +7,7 @@ object ShoppingArchiveContract {
 }
 enum class ArchiveProblem { SIZE, VERSION, INVALID, READ, WRITE, RECOVERY }
 class ShoppingArchiveFailure(val problem: ArchiveProblem) : IllegalArgumentException(problem.name)
-data class ArchiveListPreview(val name: String, val copy: Boolean, val items: Int, val shops: Int, val purchases: Int, val skipped: Int)
+data class ArchiveListPreview(val name: String, val copy: Boolean, val items: Int, val shops: Int, val purchases: Int, val skipped: Int, val existing: Boolean = false, val destinationName: String = name)
 data class ShoppingArchivePreview(val lists: List<ArchiveListPreview>, val receipts: Int = 0, val agedOut: Int = 0) {
     val skipped get() = lists.sumOf { it.skipped }
 }

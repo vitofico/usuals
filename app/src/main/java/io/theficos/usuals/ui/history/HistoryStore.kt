@@ -30,6 +30,7 @@ interface HistoryStore {
     suspend fun exportJson(): String
     suspend fun importJson(text: String)
     fun pastItemCount(text: String): Int = 0
+    suspend fun importPast(text: String, date: Long, operationId: String, scope: String): FinishedTrip? = importPast(text, date, operationId)
     suspend fun importPast(text: String, date: Long, operationId: String): FinishedTrip? = importPast(text, date)
     suspend fun importPast(text: String, date: Long): FinishedTrip?
 }

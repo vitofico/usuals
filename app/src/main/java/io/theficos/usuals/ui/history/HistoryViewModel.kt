@@ -30,7 +30,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeParseException
 
-enum class HistoryNotice { IMPORTED, EXPORTED, INVALID_FILE, INVALID_DATE, EMPTY_LIST, FAILED, REBOUGHT, RECEIPT_SAVED, DELETED, DELETE_UNSUPPORTED, FILE_SIZE, FILE_VERSION, FILE_READ, FILE_WRITE, RECOVERY, PASSPHRASE }
+enum class HistoryNotice { IMPORTED, EXPORTED, INVALID_FILE, INVALID_DATE, EMPTY_LIST, FAILED, REBOUGHT, RECEIPT_SAVED, DELETED, DELETE_UNSUPPORTED, FILE_SIZE, FILE_VERSION, FILE_READ, FILE_WRITE, RECOVERY, PASSPHRASE, PROTECTION_LOST }
 data class HistoryUiState(val history: HistorySnapshot = HistorySnapshot(), val notice: HistoryNotice? = null,
     val scope: String = "", val query: String = "", val selected: Set<String> = emptySet(), val added: Int = 0,
     /** Basket overview per trip id, empty while the overview is off. */
@@ -38,7 +38,7 @@ data class HistoryUiState(val history: HistorySnapshot = HistorySnapshot(), val 
     val stats: ShoppingStats = ShoppingStats(), val listName: String = "", val importing: Boolean = false,
     val visiblePurchases: Map<String, List<io.theficos.usuals.model.Purchase>> = emptyMap(), val retainedSince: Long? = null,
     val partialTrips: Set<String> = emptySet())
-data class PendingHistoryImport(val text: String, val preview: ShoppingArchivePreview)
+data class PendingHistoryImport(val text: String, val preview: ShoppingArchivePreview, val scope: String)
 data class PendingPastImport(val text: String, val date: String, val agedOut: Int)
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -173,6 +173,7 @@ class HistoryViewModel(
             ArchiveProblem.INVALID -> HistoryNotice.INVALID_FILE
         }
         is ArchivePassphraseRejected -> HistoryNotice.PASSPHRASE
+        is ArchiveProtectionLost -> HistoryNotice.PROTECTION_LOST
         is IllegalArgumentException -> HistoryNotice.INVALID_FILE
         null -> HistoryNotice.FAILED
         else -> if (reading) HistoryNotice.FILE_READ else HistoryNotice.FILE_WRITE
@@ -186,12 +187,16 @@ class HistoryViewModel(
     }
     suspend fun receiptCount() = store.receiptCount()
     suspend fun prepareImport(text: String) {
-        pending.value = PendingHistoryImport(text, store.previewJson(text))
+        val scope = state.value.scope
+        val preview = store.previewJson(text)
+        if (state.value.scope != scope) throw ShoppingArchiveFailure(ArchiveProblem.INVALID)
+        pending.value = PendingHistoryImport(text, preview, scope)
     }
     fun cancelImport() { if (!importing.value) pending.value = null }
     fun confirmImport() {
         val draft = pending.value ?: return
         if (importing.value) return
+        if (state.value.scope != draft.scope) { pending.value = null; notice.value = HistoryNotice.FAILED; return }
         viewModelScope.launch { importJson(draft.text); if (notice.value == HistoryNotice.IMPORTED) pending.value = null }
     }
     fun exported() { notice.value = HistoryNotice.EXPORTED }
@@ -214,6 +219,7 @@ class HistoryViewModel(
     fun importPast(text: String, date: String, confirmed: Boolean = false) {
         if (importing.value) return
         importing.value = true
+        val scope = state.value.scope
         val operation = pastOperation?.takeIf { it.first == text && it.second == date }
             ?: Triple(text, date, java.util.UUID.randomUUID().toString()).also { pastOperation = it }
         viewModelScope.launch {
@@ -231,7 +237,7 @@ class HistoryViewModel(
             val lost = (state.value.history.purchases.size + itemCount - io.theficos.usuals.sync.Reducer.PURCHASE_HISTORY).coerceAtLeast(0)
             if (!confirmed && lost > 0) { pendingPast.value = PendingPastImport(text, date, lost); return@launch }
             notice.value = try {
-                val result = store.importPast(text, parsedDate.atStartOfDay(zone).toInstant().toEpochMilli(), operation.third)
+                val result = store.importPast(text, parsedDate.atStartOfDay(zone).toInstant().toEpochMilli(), operation.third, scope)
                 if (result == null) HistoryNotice.EMPTY_LIST else { pastOperation = null; HistoryNotice.IMPORTED }
             } catch (cancelled: CancellationException) {
                 throw cancelled

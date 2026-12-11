@@ -81,7 +81,7 @@ internal class ReceiptHistoryStore(private val delegate: ScopedHistoryStore, pri
         requireBinding(account)
         journal?.stage(text, account)
         try { apply(base, photos, account); journal?.clear(); recoveryState.value = io.theficos.usuals.ui.history.ArchiveRecoveryStatus() }
-        catch (failure: Exception) { recoveryState.value = io.theficos.usuals.ui.history.ArchiveRecoveryStatus(journal != null); throw failure }
+        catch (failure: Exception) { recoveryState.value = io.theficos.usuals.ui.history.ArchiveRecoveryStatus(journal != null, failure is ShoppingArchiveFailure && failure.problem == ArchiveProblem.RECOVERY); throw failure }
     } }
     private suspend fun apply(base: String, photos: List<ArchivedReceipt>, expected: String) {
         // If any non-Room write fails, the journal remains and the next attempt finishes the same import.

@@ -35,8 +35,10 @@ internal fun boundedReceiptOffset(bitmapWidth: Int, bitmapHeight: Int, size: Int
 }
 
 @Composable
-internal fun ReceiptPhotoViewer(bitmap: Bitmap, close: () -> Unit) {
+internal fun ReceiptPhotoViewer(bitmap: Bitmap, image: io.theficos.usuals.llm.ModelImage? = null, close: () -> Unit) {
     var zoom by rememberSaveable { mutableFloatStateOf(1f) }
+    val detailed by rememberReceiptBitmap(if (zoom > 1.5f) image else null, maxSide = 4096)
+    val displayed = detailed ?: bitmap
     var x by rememberSaveable { mutableFloatStateOf(0f) }
     var y by rememberSaveable { mutableFloatStateOf(0f) }
     var size by remember { mutableStateOf(IntSize.Zero) }
@@ -51,7 +53,7 @@ internal fun ReceiptPhotoViewer(bitmap: Bitmap, close: () -> Unit) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().safeDrawingPadding()) {
                 Box(Modifier.fillMaxWidth().weight(1f).onSizeChanged { size = it }.clipToBounds().transformable(transform).testTag("receipt_full_photo")) {
-                    Image(bitmap.asImageBitmap(), stringResource(R.string.receipt_preview), Modifier.fillMaxSize().graphicsLayer {
+                    Image(displayed.asImageBitmap(), stringResource(R.string.receipt_preview), Modifier.fillMaxSize().graphicsLayer {
                         scaleX = zoom; scaleY = zoom; translationX = x; translationY = y
                     }, contentScale = ContentScale.Fit)
                     FilledIconButton(onClick = close, modifier = Modifier.align(Alignment.TopEnd).padding(16.dp).testTag("receipt_photo_close")) {

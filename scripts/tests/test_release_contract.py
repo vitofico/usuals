@@ -31,7 +31,7 @@ class ReleaseContractTest(unittest.TestCase):
         ci = (ROOT / ".github/workflows/android-ci.yaml").read_text()
         for job in ("android", "server"):
             with self.subTest(job=job), tempfile.TemporaryDirectory() as directory:
-                job_text = ci.split(f"\n  {job}:\n", 1)[1].split("\n\n  ", 1)[0]
+                job_text = re.split(r"\n  [\w-]+:\n", ci.split(f"\n  {job}:\n", 1)[1], maxsplit=1)[0]
                 command = next(line.strip() for line in job_text.splitlines()
                                if line.strip().startswith(f"scripts/check-ci {job} "))
                 fixture = Path(directory) / "scripts/check-ci"

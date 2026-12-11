@@ -202,7 +202,7 @@ async function leaveAccount(message = null) {
   store = lists = feed = selected = notificationChoices = activity = null;
   clearActivity();
   $("finish-undo").hidden = true; $("finish-undo").replaceChildren();
-  shoppingModes.clear(); storeFilters.clear();
+  shoppingModes.clear(); storeFilters.clear(); pendingChecks.clear(); failedChecks.clear();
   account = null;
   if (invitation && invitation.state !== "none") invitation = { state: "signin" };
   busy = false;
@@ -500,6 +500,7 @@ function welcome() {
 }
 const connectionApprovalPending = () => account && pendingConnectionId && ticketPattern.test(pendingConnectionId);
 async function render() {
+  if (view === "admin" && !account?.user.admin) view = "list";
   const own = generation;
   screen = null;
   setSync(syncState);
@@ -640,6 +641,7 @@ function renderLists() {
   }
   const { active, archived, selected: shown } = arrange(store.lists.values(), selected, listName, locale);
   selected = shown;
+  if (new URL(location.href).searchParams.get("list") !== selected) saveNavigation(true);
   if (!active.length) {
     $("content").replaceChildren(title("listTitle", "listSubtitle"), listSyncLabel(), el("div", {},
       el("section", { class: "paper empty" },
@@ -1036,7 +1038,7 @@ const displayName = (name) => name.replace(/^\p{Ll}/u, (first) => first.toUpperC
 let checkQueue = Promise.resolve();
 const pendingChecks = new Set(), failedChecks = new Set();
 function queueCheck(listId, row, checked) {
-  const key = `${listId}:${row.id}`, own = generation;
+  const key = `${generation}:${listId}:${row.id}`, own = generation;
   if (pendingChecks.has(key)) return;
   pendingChecks.add(key); failedChecks.delete(key); renderLists();
   checkQueue = checkQueue.catch(() => {}).then(async () => {
@@ -1055,12 +1057,12 @@ function itemNode(listId, row) {
   return el("li", { class: `item${checked ? " checked" : ""}` },
     el("button", { type: "button", class: "check", role: "checkbox", id: `check-${row.id}`, "aria-checked": checked,
       "aria-label": t(checked ? "uncheckItem" : "checkItem", { name: row.facts.name }),
-      disabled: pendingChecks.has(`${listId}:${row.id}`) || null, "aria-busy": pendingChecks.has(`${listId}:${row.id}`),
+      disabled: pendingChecks.has(`${generation}:${listId}:${row.id}`) || null, "aria-busy": pendingChecks.has(`${generation}:${listId}:${row.id}`),
       onclick: () => queueCheck(listId, row, !checked) }, checked ? icon("check", 18) : null),
     el("div", { class: "item-info" },
       el("div", { class: "item-name" }, displayName(row.facts.name)),
       metadata.length ? el("div", { class: "item-meta" }, metadata.join(" · ")) : null,
-      failedChecks.has(`${listId}:${row.id}`) ? el("span", { class: "dialog-error", role: "status" }, t("checkFailed")) : null),
+      failedChecks.has(`${generation}:${listId}:${row.id}`) ? el("span", { class: "dialog-error", role: "status" }, t("checkFailed")) : null),
     row.facts.quantity == null ? null : el("span", { class: "quantity-badge" }, quantityText(row.facts)),
     button(icon("more"), () => editDialog(listId, row), "item-edit", { id: `item-edit-${row.id}`, "aria-label": t("editItem", { name: row.facts.name }) }));
 }
@@ -1198,7 +1200,7 @@ function nameDialog(heading, initial, save) {
   input.select();
 }
 function newListDialog() {
-  nameDialog("newList", "", async (name) => { selected = (await lists.create(name)).id; });
+  nameDialog("newList", "", async (name) => { selected = (await lists.create(name)).id; saveNavigation(); });
 }
 function listMenu(listId, { focusCompact = false } = {}) {
   const list = store.lists.get(listId);
@@ -1608,10 +1610,10 @@ async function renderAdmin(own, after = null, previous = []) {
         ...(result.next ? [el("div", { class: "button-row" },
           button(t("morePeople"), () => act(() => renderAdmin(own, result.next, people), { rerender: false })))] : [])))));
 }
-function saveNavigation() {
+function saveNavigation(replace = false) {
   const url = new URL(location.href); url.searchParams.set("view", view);
   if (selected) url.searchParams.set("list", selected); else url.searchParams.delete("list");
-  history.pushState(null, "", url);
+  history[replace ? "replaceState" : "pushState"](null, "", url);
 }
 function readNavigation() {
   const params = new URL(location.href).searchParams;
