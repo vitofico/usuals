@@ -7,10 +7,15 @@ optional self-hosted Usuals server and its browser client.
 ## On your Android device
 
 Lists, purchase history, aliases and preferences are stored locally. Shopping
-exports are readable files at the location you choose. Android cloud backup is
-excluded; device transfer and exports exclude model credentials and the account
-connection. Model credentials and the account connection use Android
-Keystore-backed protection.
+exports use readable JSON by default at the location you choose. The export
+preview shows list and receipt-photo counts and personal preferences. You can
+exclude receipt photos or choose a passphrase-protected ZIP using AES-256.
+Keep its passphrase separately: Usuals cannot recover it. Import reports a wrong
+passphrase without replacing your existing shopping data. Account credentials,
+model credentials, sharing membership and product caches are excluded.
+Android cloud backup is excluded; device transfer also excludes model
+credentials and the account connection. Model credentials and the account
+connection use Android Keystore-backed protection.
 
 Camera access is requested for scanning and optional list-photo capture and microphone access for voice capture.
 Barcode decoding runs on the device. Voice uses your selected Android speech

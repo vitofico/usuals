@@ -23,8 +23,6 @@
     <string name="pack_note">Note</string>
     <string name="pack_store">Negozio</string>
     <string name="pack_category_auto">Categoria automatica</string>
-    <string name="pack_export">Esporta gruppi</string>
-    <string name="pack_import">Importa gruppi</string>
     <string name="receipt_compare">Confronta ogni riga con la foto originale.</string>
     <string name="receipt_correct_line">Correggi riga</string>
     <string name="pack_add_failed">Impossibile aggiungere gli articoli. Le liste condivise richiedono un server compatibile con i gruppi. Controlla la connessione e la versione del server. La revisione è conservata.</string>

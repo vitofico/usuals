@@ -100,21 +100,29 @@ try {
   }
   stage = "browser-login";
   const alice = await login(aliceCredential), bob = await login(bobCredential);
-  async function api(page, pathname, method = "GET", body = undefined) {
-    return page.evaluate(async ({ pathname, method, body }) => {
-      const me = await fetch("/api/me", { credentials: "same-origin" }).then(response => response.json());
-      const response = await fetch(pathname, { method, credentials: "same-origin", headers: { "Content-Type": "application/json", "X-CSRF-Token": me.csrfToken }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
-      if (!response.ok) throw new Error("fixture_api_failed");
-      return response.status === 204 ? null : response.json();
-    }, { pathname, method, body });
+  // The feed is the public read API. This fixture has a single small shared list.
+  async function baseline() {
+    return alice.evaluate(async () => {
+      const response = await fetch("/api/lists/changes?limit=200", { credentials: "same-origin", cache: "no-store" });
+      if (!response.ok) throw new Error("fixture_read_failed");
+      return response.json();
+    });
   }
-  const lists = await api(alice, "/api/lists/changes?limit=200"), shared = lists.lists.find(list => list.role === "owner" && list.members.length > 1);
+  stage = "find-shared-list";
+  const lists = await baseline();
+  assert.equal(lists.hasMore, false);
+  const shared = lists.lists.find(list => list.role === "owner" && list.members.length > 1);
   assert.ok(shared, "synthetic_shared_list_required");
   const listId = shared.id;
-  const serverList = () => api(alice, `/api/lists/${listId}`);
+  const serverList = async () => {
+    const list = (await baseline()).lists.find(list => list.id === listId);
+    assert.ok(list, "owner_lost_shared_list");
+    return list;
+  };
   async function consistent(label) {
     stage = label;
     const state = await command("sync", { expect: "SYNCED" });
+    assert.equal(state.selectedListId, listId, "different_selected_list");
     assert.equal(state.pending, 0, "native_changes_remain_pending");
     const list = await serverList(); proof(label, state, list.projection);
     const expected = Object.values(list.projection.rows).filter(row => !row.archived && !list.projection.tombstones[row.id]).map(row => ({ id: row.id, checked: row.facts.checked === true })).sort((a, b) => a.id.localeCompare(b.id));
@@ -133,6 +141,7 @@ try {
     if (!response.ok) throw new Error("offer_failed");
     const offer = await response.json(); const link = connectLink(location.origin, offer.id, secret); secret.fill(0); return link;
   });
+  stage = "phone-claims-offer";
   await command("connect", { link, listId });
   await consistent("connected-initial-identities");
   stage = "alice-adds-and-edits";
@@ -141,6 +150,7 @@ try {
   await alice.locator(`#item-edit-${added.id}`).click(); await alice.locator("#edit-name").fill("Browser renamed ingredient");
   await alice.getByRole("button", { name: dictionary.save, exact: true }).click();
   await alice.waitForFunction(() => !document.querySelector("dialog").open);
+  await wait(async () => (await serverList()).projection.rows[added.id]?.facts.name === "Browser renamed ingredient");
   await consistent("browser-edit-visible-on-phone");
   stage = "phone-adds-and-checks";
   await command("add", { name: "Phone online ingredient" }); await command("check", { id: added.id, checked: true });

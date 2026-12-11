@@ -78,7 +78,7 @@ fun HistoryScreen(vm: HistoryViewModel, onBack: () -> Unit) {
     var discardRecovery by remember { mutableStateOf(false) }
     pastWarning?.let { warning -> AlertDialog(onDismissRequest = vm::cancelPastWarning,
         title = { Text(stringResource(R.string.history_past_title)) },
-        text = { Text(stringResource(R.string.archive_retention_warning, warning.agedOut)) },
+        text = { Text(pluralStringResource(R.plurals.archive_retention_warning, warning.agedOut, warning.agedOut)) },
         confirmButton = { TextButton(onClick = vm::confirmPastWarning) { Text(stringResource(R.string.history_import_past)) } },
         dismissButton = { TextButton(onClick = vm::cancelPastWarning) { Text(stringResource(R.string.edit_cancel)) } }) }
     if (discardRecovery) AlertDialog(onDismissRequest = { discardRecovery = false },
@@ -107,7 +107,7 @@ fun HistoryScreen(vm: HistoryViewModel, onBack: () -> Unit) {
         AlertDialog(onDismissRequest = { deletingTrip = null },
             title = { Text(stringResource(R.string.history_delete_title, formatter.format(Instant.ofEpochMilli(trip.closedAt)))) },
             text = { Text(stringResource(R.string.history_delete_scope, state.listName, formatter.format(Instant.ofEpochMilli(trip.closedAt))) + "\n\n" + stringResource(R.string.history_delete_help)) },
-            confirmButton = { TextButton(onClick = { vm.deleteTrip(trip.id, state.scope); deletingTrip = null }) {
+            confirmButton = { TextButton(onClick = { vm.deleteTrip(trip.id, state.scope); deletingTrip = null }, modifier = Modifier.testTag("history_delete_confirm")) {
                 Text(stringResource(R.string.history_delete), color = MaterialTheme.colorScheme.error)
             } },
             dismissButton = { TextButton(onClick = { deletingTrip = null }) { Text(stringResource(R.string.edit_cancel)) } })

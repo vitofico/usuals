@@ -31,7 +31,10 @@ class HistoryRepositoryTest {
     private fun id() = "id-${ids.incrementAndGet()}"
     private fun database() = Room.inMemoryDatabaseBuilder(
         ApplicationProvider.getApplicationContext(), UsualsDatabase::class.java,
-    ).allowMainThreadQueries().setQueryExecutor { it.run() }.setTransactionExecutor { it.run() }.build()
+    ).allowMainThreadQueries().setQueryExecutor { it.run() }.setTransactionExecutor { it.run() }
+        .addCallback(object : androidx.room.RoomDatabase.Callback() {
+            override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) { initializeLocalList(db, LOCAL_LIST_ID) }
+        }).build()
 
     @Before fun setUp() {
         database = database()
@@ -147,7 +150,7 @@ class HistoryRepositoryTest {
     }
 
     @Test fun `delete removes finished and imported shops without changing the active list`() = runTest {
-        database.listDao().insert(ListEntity(LOCAL_LIST_ID, "Groceries"))
+        database.listDao().update(ListEntity(LOCAL_LIST_ID, "Groceries"))
         val milk = items.add(ParsedItem("milk"))
         items.setChecked(milk, true)
         val finished = history.finish()!!
@@ -318,8 +321,10 @@ class HistoryRepositoryTest {
             val secondHistory = HistoryRepository(second, secondItems, { now }, ::id)
             val rewrites = second.projectionRewrites()
             secondHistory.importJson(exported)
-            // One for the import chunks, one for the preferences and one for the aliases, not one per row.
-            assertThat(rewrites()).isEqualTo(3)
+            assertThat(secondHistory.snapshot()).isEqualTo(history.snapshot())
+            assertThat(secondItems.items()).isEqualTo(items.items())
+            // Bound write amplification while allowing unchanged projection chunks to stay in place.
+            assertThat(rewrites()).isAtMost(3)
             secondHistory.importJson(exported)
             assertThat(secondHistory.snapshot()).isEqualTo(history.snapshot())
             assertThat(secondItems.items()).isEqualTo(items.items())

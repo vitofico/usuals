@@ -12,14 +12,17 @@
     <string name="account_failed_name">Nombre del producto</string>
     <plurals name="account_receipts_removed">
         <item quantity="one">Se eliminará %d foto de recibo de este teléfono. Las fotos no se sincronizan y no volverán al iniciar sesión de nuevo. Exporta tus datos antes para conservarla.</item>
+        <item quantity="many">Se eliminarán %d fotos de recibos de este teléfono. Las fotos no se sincronizan y no volverán al iniciar sesión de nuevo. Exporta tus datos antes para conservarlas.</item>
         <item quantity="other">Se eliminarán %d fotos de recibos de este teléfono. Las fotos no se sincronizan y no volverán al iniciar sesión de nuevo. Exporta tus datos antes para conservarlas.</item>
     </plurals>
     <plurals name="account_upload_lists">
         <item quantity="one">Se subirá %d lista y su historial guardado.</item>
+        <item quantity="many">Se subirán %d listas y su historial guardado.</item>
         <item quantity="other">Se subirán %d listas y su historial guardado.</item>
     </plurals>
     <plurals name="account_upload_archived">
         <item quantity="one">%d de estas listas está archivada.</item>
+        <item quantity="many">%d de estas listas están archivadas.</item>
         <item quantity="other">%d de estas listas están archivadas.</item>
     </plurals>
     <string name="account_failed_generic">Cambio en la compra</string>

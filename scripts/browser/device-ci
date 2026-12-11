@@ -51,13 +51,19 @@ device shell pm clear io.theficos.usuals.debug
 server/scripts/preview-local --no-daemon --no-parallel --max-workers=2 > "$RUNNER_TEMP/preview.log" 2>&1 &
 preview_pid=$!
 for _ in {1..300}; do
-  kill -0 "$preview_pid" || { echo "Disposable server startup failed"; exit 1; }
+  if ! kill -0 "$preview_pid" 2>/dev/null; then
+    echo "Disposable server startup failed"
+    grep -E '^> Task :[A-Za-z:]+ FAILED|^browser_preview_failed$|^BUILD FAILED|^e: file:///workspace/' "$RUNNER_TEMP/preview.log" | tail -10 || true
+    exit 1
+  fi
   if compgen -G "server/build/browser-preview.*/ready.json" >/dev/null; then break; fi
   sleep 2
 done
 ready=(server/build/browser-preview.*/ready.json)
 test -f "${ready[0]}"
 export USUALS_PREVIEW_DIRECTORY="$PWD/${ready[0]%/*}"
+# The Gradle fixture runs as root in Docker. Keep private files at mode 0600.
+sudo chown --no-dereference "$(id -u):$(id -g)" "$USUALS_PREVIEW_DIRECTORY"/{credentials,ready}.json
 USUALS_DISPOSABLE_EMULATOR=1 node scripts/browser/cross-client.mjs
 (umask 077; : > "$USUALS_PREVIEW_DIRECTORY/stop")
 wait "$preview_pid"

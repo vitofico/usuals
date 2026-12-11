@@ -2,18 +2,15 @@
 <resources>
     <string name="archive_unlock">Abrir copia protegida</string>
     <string name="archive_passphrase">Frase de contraseña</string>
-    <string name="archive_export_summary">%1$d listas y %2$d fotos de recibos guardadas.</string>
+    <string name="archive_export_summary">%1$s\n%2$s</string>
     <string name="archive_sensitive">Esta copia contiene datos de compra del hogar y preferencias personales legibles. No incluye credenciales, miembros ni cachés de productos. Elige un destino privado o protégela con una frase de contraseña.</string>
     <string name="archive_include_photos">Incluir fotos de recibos</string>
-    <string name="archive_omitted_photos">Se omitirán %1$d fotos de recibos. Los registros de compra se conservan.</string>
     <string name="archive_protect">Proteger con frase de contraseña (ZIP AES-256)</string>
     <string name="archive_passphrase_help">Usa al menos 8 caracteres. Guarda la frase por separado: Usuals no puede recuperarla. Otras herramientas ZIP compatibles también pueden abrir esta copia.</string>
     <string name="archive_restore_preview">Revisar restauración</string>
     <string name="archive_copy_list">Crear copia local: %1$s</string>
     <string name="archive_merge_list">Restaurar o combinar: %1$s</string>
-    <string name="archive_list_counts">%1$d filas, %2$d compras, %3$d artículos comprados nuevos, %4$d registros sin cambios.</string>
-    <string name="archive_photo_count">%1$d fotos de recibos en esta copia. Se conservan las fotos existentes.</string>
-    <string name="archive_retention_warning">El límite de compras descartará %1$d registros antiguos. Revisa las fechas antes de continuar.</string>
+    <string name="archive_list_counts">%1$s\n%2$s\n%3$s\n%4$s</string>
     <string name="archive_restore_help">Cancelar deja tus datos sin cambios. Las listas de cuenta vuelven como copias locales; las listas locales existentes se combinan por identidad.</string>
     <string name="archive_error_size">Esta copia supera 32 MiB. Exporta los datos sin fotos de recibos o divide los datos de origen.</string>
     <string name="archive_error_version">Esta copia usa una versión no compatible. Actualiza Usuals o elige una copia compatible anterior.</string>
@@ -28,7 +25,7 @@
     <string name="history_retention_import">Solo se conservan los 5.000 artículos comprados más recientes. Una compra antigua importada puede perder artículos inmediatamente.</string>
     <string name="receipt_remove_confirm">¿Eliminar la foto del recibo del %1$s? Los artículos comprados seguirán en el historial.</string>
     <string name="receipt_model_attempts">La lectura usa una solicitud al modelo y, si hace falta, una comprobación. Deben quedar hasta dos intentos antes de empezar.</string>
-    <string name="receipt_invalid_line">La línea %1$d no se puede guardar. Edítala.</string>
+    <string name="receipt_invalid_line">No se puede guardar la línea %1$d. Edítala.</string>
     <string name="receipt_parsed_line">Línea %1$d: %2$s %3$s</string>
     <string name="receipt_zoom_out">Alejar</string>
     <string name="receipt_zoom_in">Acercar</string>
@@ -44,4 +41,49 @@
     <string name="archive_existing_destination">Combinar con la lista local existente: %1$s</string>
     <string name="archive_protection_lost">Se borraron los ajustes de protección. Inicia de nuevo la exportación e introduce la frase. No se escribió ninguna copia.</string>
     <string name="receipt_connection_changed">Cambió el destino del modelo. Revisa el destinatario y pulsa Leer otra vez para enviar.</string>
+    <plurals name="archive_omitted_photos">
+        <item quantity="one">Se omitirá %1$d foto de recibo. Los registros de compra se conservan.</item>
+        <item quantity="many">Se omitirán %1$d fotos de recibos. Los registros de compra se conservan.</item>
+        <item quantity="other">Se omitirán %1$d fotos de recibos. Los registros de compra se conservan.</item>
+    </plurals>
+    <plurals name="archive_photo_count">
+        <item quantity="one">%1$d foto de recibo en esta copia. Se conservan las fotos existentes.</item>
+        <item quantity="many">%1$d fotos de recibos en esta copia. Se conservan las fotos existentes.</item>
+        <item quantity="other">%1$d fotos de recibos en esta copia. Se conservan las fotos existentes.</item>
+    </plurals>
+    <plurals name="archive_retention_warning">
+        <item quantity="one">El límite de compras descartará %1$d registro antiguo. Revisa las fechas antes de continuar.</item>
+        <item quantity="many">El límite de compras descartará %1$d registros antiguos. Revisa las fechas antes de continuar.</item>
+        <item quantity="other">El límite de compras descartará %1$d registros antiguos. Revisa las fechas antes de continuar.</item>
+    </plurals>
+    <plurals name="archive_count_lists">
+        <item quantity="one">%1$d lista</item>
+        <item quantity="many">%1$d listas</item>
+        <item quantity="other">%1$d listas</item>
+    </plurals>
+    <plurals name="archive_count_photos">
+        <item quantity="one">%1$d foto de recibo guardada</item>
+        <item quantity="many">%1$d fotos de recibos guardadas</item>
+        <item quantity="other">%1$d fotos de recibos guardadas</item>
+    </plurals>
+    <plurals name="archive_count_rows">
+        <item quantity="one">%1$d fila</item>
+        <item quantity="many">%1$d filas</item>
+        <item quantity="other">%1$d filas</item>
+    </plurals>
+    <plurals name="archive_count_shops">
+        <item quantity="one">%1$d compra</item>
+        <item quantity="many">%1$d compras</item>
+        <item quantity="other">%1$d compras</item>
+    </plurals>
+    <plurals name="archive_count_purchases">
+        <item quantity="one">%1$d artículo comprado nuevo</item>
+        <item quantity="many">%1$d artículos comprados nuevos</item>
+        <item quantity="other">%1$d artículos comprados nuevos</item>
+    </plurals>
+    <plurals name="archive_count_unchanged">
+        <item quantity="one">%1$d registro sin cambios</item>
+        <item quantity="many">%1$d registros sin cambios</item>
+        <item quantity="other">%1$d registros sin cambios</item>
+    </plurals>
 </resources>

@@ -12,6 +12,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import io.theficos.usuals.R
@@ -88,10 +89,10 @@ internal fun rememberHistoryTransfers(vm: HistoryViewModel): HistoryTransfers {
     if (exportOpen) AlertDialog(onDismissRequest = { if (!busy) { exportOpen = false; password = "" } },
         title = { Text(stringResource(R.string.history_export)) },
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(stringResource(R.string.archive_export_summary, listCount, photoCount))
+            Text(stringResource(R.string.archive_export_summary, pluralStringResource(R.plurals.archive_count_lists, listCount, listCount), pluralStringResource(R.plurals.archive_count_photos, photoCount, photoCount)))
             Text(stringResource(R.string.archive_sensitive))
             Row { Checkbox(includePhotos, { includePhotos = it }); Text(stringResource(R.string.archive_include_photos)) }
-            if (!includePhotos) Text(stringResource(R.string.archive_omitted_photos, photoCount))
+            if (!includePhotos) Text(pluralStringResource(R.plurals.archive_omitted_photos, photoCount, photoCount))
             Row { Checkbox(protect, { protect = it }); Text(stringResource(R.string.archive_protect)) }
             if (protect) {
                 OutlinedTextField(password, { password = it }, label = { Text(stringResource(R.string.archive_passphrase)) }, visualTransformation = PasswordVisualTransformation())
@@ -113,10 +114,10 @@ internal fun rememberHistoryTransfers(vm: HistoryViewModel): HistoryTransfers {
             pending.preview.lists.forEach { list ->
                 Text(stringResource(if (list.copy && !list.existing) R.string.archive_copy_list else R.string.archive_merge_list, list.name))
                 if (list.existing) Text(stringResource(R.string.archive_existing_destination, list.destinationName))
-                Text(stringResource(R.string.archive_list_counts, list.items, list.shops, list.purchases, list.skipped))
+                Text(stringResource(R.string.archive_list_counts, pluralStringResource(R.plurals.archive_count_rows, list.items, list.items), pluralStringResource(R.plurals.archive_count_shops, list.shops, list.shops), pluralStringResource(R.plurals.archive_count_purchases, list.purchases, list.purchases), pluralStringResource(R.plurals.archive_count_unchanged, list.skipped, list.skipped)))
             }
-            Text(stringResource(R.string.archive_photo_count, pending.preview.receipts))
-            if (pending.preview.agedOut > 0) Text(stringResource(R.string.archive_retention_warning, pending.preview.agedOut))
+            Text(pluralStringResource(R.plurals.archive_photo_count, pending.preview.receipts, pending.preview.receipts))
+            if (pending.preview.agedOut > 0) Text(pluralStringResource(R.plurals.archive_retention_warning, pending.preview.agedOut, pending.preview.agedOut))
             Text(stringResource(R.string.archive_restore_help))
         } },
         confirmButton = { TextButton(onClick = vm::confirmImport, enabled = !state.importing) { Text(stringResource(R.string.history_import)) } },

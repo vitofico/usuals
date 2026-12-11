@@ -2,18 +2,15 @@
 <resources>
     <string name="archive_unlock">Apri backup protetto</string>
     <string name="archive_passphrase">Frase segreta</string>
-    <string name="archive_export_summary">%1$d liste e %2$d foto di scontrini salvate.</string>
+    <string name="archive_export_summary">%1$s\n%2$s</string>
     <string name="archive_sensitive">Questo backup contiene dati della spesa e preferenze personali leggibili. Credenziali, membri e cache dei prodotti sono esclusi. Scegli una destinazione privata o proteggilo con una frase segreta.</string>
     <string name="archive_include_photos">Includi foto degli scontrini</string>
-    <string name="archive_omitted_photos">Saranno escluse %1$d foto di scontrini. Gli acquisti restano inclusi.</string>
     <string name="archive_protect">Proteggi con una frase segreta (ZIP AES-256)</string>
     <string name="archive_passphrase_help">Usa almeno 8 caratteri. Conserva la frase separatamente: Usuals non può recuperarla. Anche strumenti ZIP compatibili possono aprire questo backup.</string>
     <string name="archive_restore_preview">Rivedi ripristino</string>
     <string name="archive_copy_list">Crea una copia locale: %1$s</string>
     <string name="archive_merge_list">Ripristina o unisci: %1$s</string>
-    <string name="archive_list_counts">%1$d righe, %2$d spese, %3$d nuovi acquisti, %4$d dati invariati.</string>
-    <string name="archive_photo_count">%1$d foto di scontrini nel backup. Le foto esistenti vengono conservate.</string>
-    <string name="archive_retention_warning">Il limite degli acquisti eliminerà %1$d dati meno recenti. Controlla le date prima di continuare.</string>
+    <string name="archive_list_counts">%1$s\n%2$s\n%3$s\n%4$s</string>
     <string name="archive_restore_help">Annullando i dati restano invariati. Le liste account diventano copie locali; quelle locali esistenti si uniscono per identità.</string>
     <string name="archive_error_size">Questo backup supera 32 MiB. Esporta i dati senza foto di scontrini oppure dividi i dati di origine.</string>
     <string name="archive_error_version">Questo backup usa una versione non supportata. Aggiorna Usuals o scegli un backup precedente compatibile.</string>
@@ -28,7 +25,7 @@
     <string name="history_retention_import">Vengono conservati solo gli ultimi 5.000 acquisti. Importando una spesa precedente alcune righe potrebbero essere eliminate subito.</string>
     <string name="receipt_remove_confirm">Rimuovere la foto dello scontrino del %1$s? Gli acquisti resteranno nella cronologia.</string>
     <string name="receipt_model_attempts">La lettura usa una richiesta al modello e una verifica se necessaria. Prima di iniziare servono fino a due tentativi disponibili.</string>
-    <string name="receipt_invalid_line">La riga %1$d non può essere salvata. Modificala.</string>
+    <string name="receipt_invalid_line">Impossibile salvare la riga %1$d. Modificala.</string>
     <string name="receipt_parsed_line">Riga %1$d: %2$s %3$s</string>
     <string name="receipt_zoom_out">Riduci</string>
     <string name="receipt_zoom_in">Ingrandisci</string>
@@ -44,4 +41,49 @@
     <string name="archive_existing_destination">Unisci nella lista locale esistente: %1$s</string>
     <string name="archive_protection_lost">Le impostazioni di protezione sono state cancellate. Riavvia l’esportazione e inserisci la frase segreta. Nessun backup è stato scritto.</string>
     <string name="receipt_connection_changed">La destinazione del modello è cambiata. Controlla il destinatario e scegli di nuovo Leggi per inviare.</string>
+    <plurals name="archive_omitted_photos">
+        <item quantity="one">Sarà esclusa %1$d foto di scontrino. Gli acquisti restano inclusi.</item>
+        <item quantity="many">Saranno escluse %1$d foto di scontrini. Gli acquisti restano inclusi.</item>
+        <item quantity="other">Saranno escluse %1$d foto di scontrini. Gli acquisti restano inclusi.</item>
+    </plurals>
+    <plurals name="archive_photo_count">
+        <item quantity="one">%1$d foto di scontrino nel backup. Le foto esistenti vengono conservate.</item>
+        <item quantity="many">%1$d foto di scontrini nel backup. Le foto esistenti vengono conservate.</item>
+        <item quantity="other">%1$d foto di scontrini nel backup. Le foto esistenti vengono conservate.</item>
+    </plurals>
+    <plurals name="archive_retention_warning">
+        <item quantity="one">Il limite degli acquisti eliminerà %1$d dato meno recente. Controlla le date prima di continuare.</item>
+        <item quantity="many">Il limite degli acquisti eliminerà %1$d dati meno recenti. Controlla le date prima di continuare.</item>
+        <item quantity="other">Il limite degli acquisti eliminerà %1$d dati meno recenti. Controlla le date prima di continuare.</item>
+    </plurals>
+    <plurals name="archive_count_lists">
+        <item quantity="one">%1$d lista</item>
+        <item quantity="many">%1$d liste</item>
+        <item quantity="other">%1$d liste</item>
+    </plurals>
+    <plurals name="archive_count_photos">
+        <item quantity="one">%1$d foto di scontrino salvata</item>
+        <item quantity="many">%1$d foto di scontrini salvate</item>
+        <item quantity="other">%1$d foto di scontrini salvate</item>
+    </plurals>
+    <plurals name="archive_count_rows">
+        <item quantity="one">%1$d riga</item>
+        <item quantity="many">%1$d righe</item>
+        <item quantity="other">%1$d righe</item>
+    </plurals>
+    <plurals name="archive_count_shops">
+        <item quantity="one">%1$d spesa</item>
+        <item quantity="many">%1$d spese</item>
+        <item quantity="other">%1$d spese</item>
+    </plurals>
+    <plurals name="archive_count_purchases">
+        <item quantity="one">%1$d nuovo acquisto</item>
+        <item quantity="many">%1$d nuovi acquisti</item>
+        <item quantity="other">%1$d nuovi acquisti</item>
+    </plurals>
+    <plurals name="archive_count_unchanged">
+        <item quantity="one">%1$d dato invariato</item>
+        <item quantity="many">%1$d dati invariati</item>
+        <item quantity="other">%1$d dati invariati</item>
+    </plurals>
 </resources>

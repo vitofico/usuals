@@ -35,7 +35,7 @@ internal const val PROJECTION_PART = 200_000
 internal fun String.projectionParts(): List<String> = buildList {
     // A changed row often moves every later byte. Start the large history section in its own
     // chunk so it stays aligned across ticks. This is only a split hint, never a JSON parser.
-    val history = if (length > PROJECTION_PART) indexOf(",\"purchases\":{") else -1
+    val history = if (length > PROJECTION_PART) this@projectionParts.indexOf(",\"purchases\":{") else -1
     var start = 0
     while (start < length) {
         // A surrogate pair stays in one part: SQLite stores UTF-8, which has no encoding for half of one.

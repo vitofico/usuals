@@ -115,6 +115,7 @@ class ScaleEvidenceTest {
                     val reply = lists.apply(account, list, IntentBatch(listOf(check)))
                     assertThat(reply.results.single().outcome).isEqualTo("applied")
                     val bytes = Wire.json.encodeToString(BatchView.serializer(), reply).toByteArray()
+                    assertThat(bytes.size).isAtLeast(size)
                     val output = ByteArrayOutputStream(); GZIPOutputStream(output).use { it.write(bytes) }
                     println("SCALE_CHECKBOX targetBytes=$size iteration=$iteration rawBytes=${bytes.size} gzipBytes=${output.size()} wallNanos=${System.nanoTime() - started} cpuNanos=${if (bean.isCurrentThreadCpuTimeSupported) bean.currentThreadCpuTime - cpu else -1}")
                     projection = Wire.json.decodeFromString<Projection>(reply.list.projection.toString())
@@ -165,7 +166,9 @@ class ScaleEvidenceTest {
     }
 
     private fun syntheticProjection(targetBytes: Int): Projection {
-        val count = minOf(20_000, targetBytes / 300)
+        // The reducer trims older purchases on the first edit. Keep the fixture within
+        // retention so the measured response actually represents the requested size.
+        val count = minOf(5_000, targetBytes / 300)
         val trips = (0 until (count + 9) / 10).associate { index ->
             "synthetic-trip-$index" to buildJsonObject { put("closedAt", 1000L + index) }
         }

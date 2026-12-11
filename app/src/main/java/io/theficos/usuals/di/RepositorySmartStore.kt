@@ -107,7 +107,9 @@ class RepositorySmartStore(
 
     override suspend fun acceptQuantityHint(id: ItemId, quantity: Quantity, version: ItemVersion?) = maintenance.withLock {
         items.transaction {
-            if (items.items().any { it.id == id && it.quantity == null }) items.setQuantity(id, quantity, version)
+            // A reviewed version must reach the reducer even when a partner supplied a quantity:
+            // it preserves that newer value and records the rejected choice for recovery.
+            if (version != null || items.items().any { it.id == id && it.quantity == null }) items.setQuantity(id, quantity, version)
         }
     }
     override suspend fun matchCaptures(choices: List<CaptureMatchChoice>, remember: Boolean): List<Item>? = maintenance.withLock {

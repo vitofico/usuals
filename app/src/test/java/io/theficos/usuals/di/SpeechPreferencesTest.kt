@@ -12,7 +12,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [30])
+@Config(sdk = [26])
 class SpeechPreferencesTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
     @Before fun clear() { check(context.getSharedPreferences("speech_preferences", Context.MODE_PRIVATE).edit().clear().commit()) }

@@ -1,5 +1,18 @@
 # Changelog
 
+## Shopping, recovery and sharing
+
+- Android asks before uploading existing lists. Rejected edits stay available for
+  correction and retry. Signing out warns about receipt photos stored only on the phone.
+- Review a restore before writing, recover interrupted imports and choose whether
+  portable backups include receipts or use a passphrase. Keep the passphrase safe.
+- Edit recipe ingredients and portions, review scanned quantities, keep typing
+  drafts and choose a separate dictation language.
+- The browser keeps rejected import rows available, preserves keyboard focus
+  through live updates and loads purchase details as you open each shop.
+- The relay batches activity reads and reports storage freshness and queue time.
+  The deployment still uses one replica.
+
 ## Smaller Android download
 
 - The universal APK includes fewer unused resources and compresses its native

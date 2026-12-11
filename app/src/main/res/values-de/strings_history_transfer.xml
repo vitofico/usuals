@@ -2,18 +2,15 @@
 <resources>
     <string name="archive_unlock">Geschützte Sicherung öffnen</string>
     <string name="archive_passphrase">Passphrase</string>
-    <string name="archive_export_summary">%1$d Listen und %2$d gespeicherte Belegfotos.</string>
+    <string name="archive_export_summary">%1$s\n%2$s</string>
     <string name="archive_sensitive">Diese Sicherung enthält lesbare Einkaufsdaten des Haushalts und persönliche Einstellungen. Zugangsdaten, Mitgliedschaften und Produktcache sind ausgeschlossen. Wähle einen privaten Speicherort oder eine Passphrase.</string>
     <string name="archive_include_photos">Belegfotos einschließen</string>
-    <string name="archive_omitted_photos">%1$d Belegfotos werden ausgelassen. Einkaufsdaten bleiben enthalten.</string>
     <string name="archive_protect">Mit Passphrase schützen (ZIP AES-256)</string>
     <string name="archive_passphrase_help">Verwende mindestens 8 Zeichen. Bewahre die Passphrase separat auf: Usuals kann sie nicht wiederherstellen. Kompatible ZIP-Programme können die Sicherung ebenfalls öffnen.</string>
     <string name="archive_restore_preview">Wiederherstellung prüfen</string>
     <string name="archive_copy_list">Lokale Kopie erstellen: %1$s</string>
     <string name="archive_merge_list">Wiederherstellen oder zusammenführen: %1$s</string>
-    <string name="archive_list_counts">%1$d Zeilen, %2$d Einkäufe, %3$d neue Käufe, %4$d unveränderte Datensätze.</string>
-    <string name="archive_photo_count">%1$d Belegfotos in dieser Sicherung. Vorhandene Fotos bleiben erhalten.</string>
-    <string name="archive_retention_warning">Durch die Kaufgrenze entfallen %1$d ältere Datensätze. Prüfe die Daten vor dem Fortfahren.</string>
+    <string name="archive_list_counts">%1$s\n%2$s\n%3$s\n%4$s</string>
     <string name="archive_restore_help">Abbrechen lässt deine Daten unverändert. Kontolisten werden lokale Kopien; vorhandene lokale Listen werden anhand ihrer Identität zusammengeführt.</string>
     <string name="archive_error_size">Diese Sicherung ist größer als 32 MiB. Exportiere Einkaufsdaten ohne Belegfotos oder teile die Quelldaten auf.</string>
     <string name="archive_error_version">Diese Sicherung verwendet ein nicht unterstütztes Format. Aktualisiere Usuals oder wähle eine ältere kompatible Sicherung.</string>
@@ -28,7 +25,7 @@
     <string name="history_retention_import">Nur die letzten 5.000 Käufe bleiben erhalten. Beim Import eines älteren Einkaufs können Zeilen sofort entfallen.</string>
     <string name="receipt_remove_confirm">Belegfoto vom %1$s entfernen? Die Käufe bleiben im Verlauf.</string>
     <string name="receipt_model_attempts">Das Lesen benötigt eine Modellanfrage und bei Bedarf eine Funktionsprüfung. Vor dem Start müssen bis zu zwei Versuche verfügbar sein.</string>
-    <string name="receipt_invalid_line">Zeile %1$d kann nicht gespeichert werden. Bearbeite diese Zeile.</string>
+    <string name="receipt_invalid_line">Zeile %1$d lässt sich nicht speichern. Bearbeite diese Zeile.</string>
     <string name="receipt_parsed_line">Zeile %1$d: %2$s %3$s</string>
     <string name="receipt_zoom_out">Verkleinern</string>
     <string name="receipt_zoom_in">Vergrößern</string>
@@ -44,4 +41,40 @@
     <string name="archive_existing_destination">Mit vorhandener lokaler Liste zusammenführen: %1$s</string>
     <string name="archive_protection_lost">Die Schutzeinstellungen wurden gelöscht. Starte den Export erneut und gib die Passphrase ein. Es wurde keine Sicherung geschrieben.</string>
     <string name="receipt_connection_changed">Das Modellziel wurde geändert. Prüfe den Empfänger oben und wähle erneut Lesen, um zu senden.</string>
+    <plurals name="archive_omitted_photos">
+        <item quantity="one">%1$d Belegfoto wird ausgelassen. Einkaufsdaten bleiben enthalten.</item>
+        <item quantity="other">%1$d Belegfotos werden ausgelassen. Einkaufsdaten bleiben enthalten.</item>
+    </plurals>
+    <plurals name="archive_photo_count">
+        <item quantity="one">%1$d Belegfoto in dieser Sicherung. Vorhandene Fotos bleiben erhalten.</item>
+        <item quantity="other">%1$d Belegfotos in dieser Sicherung. Vorhandene Fotos bleiben erhalten.</item>
+    </plurals>
+    <plurals name="archive_retention_warning">
+        <item quantity="one">Durch die Kaufgrenze entfällt %1$d älterer Datensatz. Prüfe die Daten vor dem Fortfahren.</item>
+        <item quantity="other">Durch die Kaufgrenze entfallen %1$d ältere Datensätze. Prüfe die Daten vor dem Fortfahren.</item>
+    </plurals>
+    <plurals name="archive_count_lists">
+        <item quantity="one">%1$d Liste</item>
+        <item quantity="other">%1$d Listen</item>
+    </plurals>
+    <plurals name="archive_count_photos">
+        <item quantity="one">%1$d gespeichertes Belegfoto</item>
+        <item quantity="other">%1$d gespeicherte Belegfotos</item>
+    </plurals>
+    <plurals name="archive_count_rows">
+        <item quantity="one">%1$d Zeile</item>
+        <item quantity="other">%1$d Zeilen</item>
+    </plurals>
+    <plurals name="archive_count_shops">
+        <item quantity="one">%1$d Einkauf</item>
+        <item quantity="other">%1$d Einkäufe</item>
+    </plurals>
+    <plurals name="archive_count_purchases">
+        <item quantity="one">%1$d neuer Kauf</item>
+        <item quantity="other">%1$d neue Käufe</item>
+    </plurals>
+    <plurals name="archive_count_unchanged">
+        <item quantity="one">%1$d unveränderter Datensatz</item>
+        <item quantity="other">%1$d unveränderte Datensätze</item>
+    </plurals>
 </resources>

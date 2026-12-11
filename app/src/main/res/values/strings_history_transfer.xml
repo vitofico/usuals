@@ -2,18 +2,15 @@
 <resources>
     <string name="archive_unlock">Open protected backup</string>
     <string name="archive_passphrase">Passphrase</string>
-    <string name="archive_export_summary">%1$d lists and %2$d saved receipt photos.</string>
+    <string name="archive_export_summary">%1$s\n%2$s</string>
     <string name="archive_sensitive">This backup contains readable household shopping data and personal preferences. Credentials, membership and product caches are excluded. Choose a private destination or protect it with a passphrase.</string>
     <string name="archive_include_photos">Include receipt photos</string>
-    <string name="archive_omitted_photos">%1$d receipt photos will be omitted. Shopping records remain included.</string>
     <string name="archive_protect">Protect with a passphrase (ZIP AES-256)</string>
     <string name="archive_passphrase_help">Use at least 8 characters. Keep the passphrase separately: Usuals cannot recover it. Compatible ZIP tools can also open this backup.</string>
     <string name="archive_restore_preview">Review restore</string>
     <string name="archive_copy_list">Create a local copy: %1$s</string>
     <string name="archive_merge_list">Restore or merge: %1$s</string>
-    <string name="archive_list_counts">%1$d rows, %2$d shops, %3$d new purchases, %4$d unchanged records.</string>
-    <string name="archive_photo_count">%1$d receipt photos in this backup. Existing photos are kept.</string>
-    <string name="archive_retention_warning">The purchase limit will discard %1$d older records. Review the dates before continuing.</string>
+    <string name="archive_list_counts">%1$s\n%2$s\n%3$s\n%4$s</string>
     <string name="archive_restore_help">Cancel leaves your data unchanged. Account lists return as local copies; existing local lists merge by identity.</string>
     <string name="archive_error_size">This backup exceeds 32 MiB. Export shopping data without receipt photos, or split the source data.</string>
     <string name="archive_error_version">This backup uses an unsupported format version. Update Usuals or choose an older compatible backup.</string>
@@ -28,7 +25,7 @@
     <string name="history_retention_import">Only the latest 5,000 purchases are kept. Importing an older shop may immediately discard some of its rows.</string>
     <string name="receipt_remove_confirm">Remove the receipt photo for %1$s? Purchases will stay in history.</string>
     <string name="receipt_model_attempts">A read uses one model request, plus a capability check when needed. Up to two attempts must be available before starting.</string>
-    <string name="receipt_invalid_line">Line %1$d cannot be saved. Edit this line.</string>
+    <string name="receipt_invalid_line">Cannot save line %1$d. Edit this line.</string>
     <string name="receipt_parsed_line">Line %1$d: %2$s %3$s</string>
     <string name="receipt_zoom_out">Zoom out</string>
     <string name="receipt_zoom_in">Zoom in</string>
@@ -44,4 +41,40 @@
     <string name="archive_existing_destination">Merge into existing local list: %1$s</string>
     <string name="archive_protection_lost">Protection settings were cleared. Start export again and enter the passphrase. No backup was written.</string>
     <string name="receipt_connection_changed">The model destination changed. Review the recipient above, then choose Read again to send.</string>
+    <plurals name="archive_omitted_photos">
+        <item quantity="one">%1$d receipt photo will be omitted. Shopping records remain included.</item>
+        <item quantity="other">%1$d receipt photos will be omitted. Shopping records remain included.</item>
+    </plurals>
+    <plurals name="archive_photo_count">
+        <item quantity="one">%1$d receipt photo in this backup. Existing photos are kept.</item>
+        <item quantity="other">%1$d receipt photos in this backup. Existing photos are kept.</item>
+    </plurals>
+    <plurals name="archive_retention_warning">
+        <item quantity="one">The purchase limit will discard %1$d older record. Review the dates before continuing.</item>
+        <item quantity="other">The purchase limit will discard %1$d older records. Review the dates before continuing.</item>
+    </plurals>
+    <plurals name="archive_count_lists">
+        <item quantity="one">%1$d list</item>
+        <item quantity="other">%1$d lists</item>
+    </plurals>
+    <plurals name="archive_count_photos">
+        <item quantity="one">%1$d saved receipt photo</item>
+        <item quantity="other">%1$d saved receipt photos</item>
+    </plurals>
+    <plurals name="archive_count_rows">
+        <item quantity="one">%1$d row</item>
+        <item quantity="other">%1$d rows</item>
+    </plurals>
+    <plurals name="archive_count_shops">
+        <item quantity="one">%1$d shop</item>
+        <item quantity="other">%1$d shops</item>
+    </plurals>
+    <plurals name="archive_count_purchases">
+        <item quantity="one">%1$d new purchase</item>
+        <item quantity="other">%1$d new purchases</item>
+    </plurals>
+    <plurals name="archive_count_unchanged">
+        <item quantity="one">%1$d unchanged record</item>
+        <item quantity="other">%1$d unchanged records</item>
+    </plurals>
 </resources>

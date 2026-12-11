@@ -333,8 +333,8 @@ class RepositoryReceiptStoreTest {
             val journalFolder = File(context.cacheDir, "journal-${UUID.randomUUID()}")
             val journal = ArchiveRestoreJournal(journalFolder)
             fun key(value: String) = java.security.MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).joinToString("") { "%02x".format(it) }
-            val obstruction = File(File(destination.root, key("home")), key(first) + ".jpg")
-            obstruction.mkdirs()
+            val obstruction = File(File(destination.root, key("home")), key(first) + ".jpg.new")
+            assertThat(obstruction.mkdirs()).isTrue()
             val restored = ReceiptHistoryStore(RepositoryHistoryStore(destination.history, LocalUtteranceParser(), destination.smart,
                 io.theficos.usuals.ui.shopping.ShoppingToolsStore()), destination.store, destination.db, destination.imports, journal)
             try {

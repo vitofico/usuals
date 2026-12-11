@@ -12,14 +12,17 @@
     <string name="account_failed_name">Nome del prodotto</string>
     <plurals name="account_receipts_removed">
         <item quantity="one">Verrà eliminata %d foto di scontrino da questo telefono. Le foto non si sincronizzano e non torneranno al prossimo accesso. Esporta prima i dati per conservarla.</item>
+        <item quantity="many">Verranno eliminate %d foto di scontrini da questo telefono. Le foto non si sincronizzano e non torneranno al prossimo accesso. Esporta prima i dati per conservarle.</item>
         <item quantity="other">Verranno eliminate %d foto di scontrini da questo telefono. Le foto non si sincronizzano e non torneranno al prossimo accesso. Esporta prima i dati per conservarle.</item>
     </plurals>
     <plurals name="account_upload_lists">
         <item quantity="one">Verrà caricata %d lista con la sua cronologia.</item>
+        <item quantity="many">Verranno caricate %d liste con la loro cronologia.</item>
         <item quantity="other">Verranno caricate %d liste con la loro cronologia.</item>
     </plurals>
     <plurals name="account_upload_archived">
         <item quantity="one">%d di queste liste è archiviata.</item>
+        <item quantity="many">%d di queste liste sono archiviate.</item>
         <item quantity="other">%d di queste liste sono archiviate.</item>
     </plurals>
     <string name="account_failed_generic">Modifica alla spesa</string>
