@@ -27,7 +27,7 @@ jobs:
       - name: Type check Python release tools and tests (advisory)
         continue-on-error: true
         run: uv run --no-project --python 3.12 --with ty==1.3.0 --with apksigcopier==1.1.1 ty check --output-format github scripts
-      - run: scripts/check-ci android
+      - run: scripts/check-ci android-debug
       - name: Retain unit test results
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -35,6 +35,12 @@ jobs:
           path: '**/build/test-results/*/TEST-*.xml'
           if-no-files-found: error
           retention-days: 3
+  android-release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - run: scripts/check-ci android-release
   server:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -50,8 +56,64 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+  # Prepare both clean builds while the full CI gate runs. Pin the version
+  # date and commit timestamp across jobs, midnight and failed-job retries.
+  unsigned:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        role: [candidate, reproduction]
+    outputs:
+      candidate: ${{ steps.build.outputs.candidate }}
+      reproduction: ${{ steps.build.outputs.reproduction }}
+      timestamp: ${{ steps.plan.outputs.timestamp }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Prepare local version without pushing
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          timestamp=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at)
+          echo "timestamp=$timestamp" >> "$GITHUB_OUTPUT"
+          export GIT_AUTHOR_DATE="$timestamp" GIT_COMMITTER_DATE="$timestamp"
+          python3 scripts/auto-release.py prepare --source "$GITHUB_SHA" --date "${timestamp%%T*}" --plan "$RUNNER_TEMP/plan.json"
+          jq -r '"status=\(.status)"' "$RUNNER_TEMP/plan.json" >> "$GITHUB_OUTPUT"
+      - name: Build from the exact version commit
+        if: steps.plan.outputs.status == 'prepared'
+        id: build
+        run: |
+          tasks=()
+          if [[ '${{ matrix.role }}' == candidate ]]; then tasks+=(verifyReleaseTools); fi
+          scripts/retry-gradle-download scripts/dgradle "${tasks[@]}" :app:clean :app:assembleRelease --no-build-cache --no-daemon --no-watch-fs --no-parallel --max-workers=2
+          tag=$(jq -er .tag "$RUNNER_TEMP/plan.json")
+          python3 scripts/android-release.py --tag "$tag"
+          test "$(git rev-parse HEAD)" = "$(jq -er .commit "$RUNNER_TEMP/plan.json")"
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          apk=app/build/outputs/apk/release/app-release-unsigned.apk
+          echo "${{ matrix.role }}=$(sha256sum "$apk" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: steps.plan.outputs.status == 'prepared'
+        with:
+          name: unsigned-${{ matrix.role }}-${{ steps.build.outputs.commit }}
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+          overwrite: true
+
   release:
-    needs: [secrets-scan, android, server]
+    needs: [secrets-scan, android, android-release, server, unsigned]
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     permissions:
       contents: write
@@ -59,4 +121,7 @@ jobs:
     uses: ./.github/workflows/release-apk.yaml
     with:
       source: ${{ github.sha }}
+      timestamp: ${{ needs.unsigned.outputs.timestamp }}
+      candidate: ${{ needs.unsigned.outputs.candidate }}
+      reproduction: ${{ needs.unsigned.outputs.reproduction }}
     secrets: inherit
