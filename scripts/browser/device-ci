@@ -11,7 +11,12 @@ test -z "$(adb devices | tail -n +2 | grep -v '^$' || true)"
 test -e /dev/kvm
 if [[ ! -w /dev/kvm ]]; then sudo setfacl -m "u:$(id -un):rw" /dev/kvm; fi
 image='system-images;android-33;default;x86_64'
-sdkmanager "$image" emulator platform-tools > "$RUNNER_TEMP/sdk.log"
+for attempt in 1 2 3; do
+  if sdkmanager "$image" emulator platform-tools > "$RUNNER_TEMP/sdk.log" 2>&1; then break; fi
+  tail -8 "$RUNNER_TEMP/sdk.log"
+  if [[ "$attempt" == 3 ]] || ! grep -Eqi 'download|timed out|ZipFile|reset by peer' "$RUNNER_TEMP/sdk.log"; then exit 1; fi
+  sleep "$((attempt * 5))"
+done
 echo no | avdmanager create avd --name shopping --package "$image" --device pixel_4
 emulator @shopping -port 5554 -no-boot-anim -no-window -no-snapshot -no-audio -gpu swiftshader_indirect >"$RUNNER_TEMP/emulator.log" 2>&1 &
 emulator_pid=$!
@@ -43,6 +48,17 @@ done
 device install app/build/outputs/apk/debug/app-debug.apk
 device install app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 status=0
+# Run non-visual profiling first while Android settles after first boot. A
+# configuration change during an ActivityScenario can remove the content root.
+device shell am instrument -w -e profileQa synthetic -e class io.theficos.usuals.ShoppingProfileDeviceTest \
+  io.theficos.usuals.debug.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/profile.log"
+grep -q 'OK (1 test)' "$RUNNER_TEMP/profile.log" || status=1
+device logcat -d -v raw -s ShoppingProfileQA:I '*:S' | grep -E '^synthetic=true purchases=' | tee "$RUNNER_TEMP/timings.log" || status=1
+[[ "$(wc -l < "$RUNNER_TEMP/timings.log")" -eq 3 ]] || status=1
+device shell svc power stayon true
+device shell input keyevent KEYCODE_WAKEUP
+device shell wm dismiss-keyguard
+device shell cmd uimode night no
 for mode in light dark; do
   if [[ "$mode" == dark ]]; then
     device shell cmd uimode night yes
@@ -50,16 +66,18 @@ for mode in light dark; do
     device shell settings put system font_scale 1.8
     device shell cmd locale set-app-locales io.theficos.usuals.debug --user 0 --locales de-DE
   fi
+  if device shell am help | grep -F 'wait-for-broadcast-idle' >/dev/null; then
+    timeout 90 adb -s "$ADB_SERIAL" shell am wait-for-broadcast-idle > "$RUNNER_TEMP/broadcasts-$mode.log"
+  fi
   echo "Android semantics and restoration ($mode)"
   device shell am instrument -w -e class io.theficos.usuals.PhoneAccessibilityDeviceTest -e phoneQa synthetic \
     io.theficos.usuals.debug.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/$mode.log"
-  grep -q 'OK (4 tests)' "$RUNNER_TEMP/$mode.log" || status=1
+  if ! grep -q 'OK (4 tests)' "$RUNNER_TEMP/$mode.log"; then
+    status=1
+    device shell dumpsys power | grep -E 'mWakefulness=|mIsPowered=' || true
+    device shell dumpsys activity activities | grep -E 'topResumedActivity=|mResumedActivity:' | cut -c1-150 || true
+  fi
 done
-device shell am instrument -w -e profileQa synthetic -e class io.theficos.usuals.ShoppingProfileDeviceTest \
-  io.theficos.usuals.debug.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/profile.log"
-grep -q 'OK (1 test)' "$RUNNER_TEMP/profile.log" || status=1
-device logcat -d -v raw -s ShoppingProfileQA:I '*:S' | grep -E '^synthetic=true purchases=' | tee "$RUNNER_TEMP/timings.log" || status=1
-[[ "$(wc -l < "$RUNNER_TEMP/timings.log")" -eq 3 ]] || status=1
 device shell pm clear io.theficos.usuals.debug
 setsid server/scripts/preview-local --no-daemon --no-parallel --max-workers=2 > "$RUNNER_TEMP/preview.log" 2>&1 &
 preview_pid=$!
