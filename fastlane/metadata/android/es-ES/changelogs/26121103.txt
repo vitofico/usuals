@@ -1,0 +1,1 @@
+La descarga para Android ocupa menos espacio. Se mantienen los cinco idiomas, el escaneo de códigos de barras de productos y la vinculación por código QR.
