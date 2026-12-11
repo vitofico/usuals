@@ -2,6 +2,8 @@ package io.theficos.usuals.capture
 
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.oned.EAN8Writer
 import io.theficos.usuals.model.Gtin
 import org.junit.Test
 import java.nio.ByteBuffer
@@ -26,6 +28,16 @@ class BarcodeDecoderTest {
 
         assertThat(gtin).isEqualTo(Gtin.parse(LECHE_EAN13))
         assertThat(gtin?.value).isEqualTo(LECHE_EAN13)
+    }
+
+    @Test
+    fun `widens an EAN-8 to thirteen digits`() {
+        val matrix = EAN8Writer().encode("96385074", BarcodeFormat.EAN_8, 320, 96)
+        val frame = ByteArray(matrix.width * matrix.height) {
+            if (matrix[it % matrix.width, it / matrix.width]) 0 else 255.toByte()
+        }
+
+        assertThat(decoder.decode(frame, matrix.width, matrix.height)?.value).isEqualTo("0000096385074")
     }
 
     /**

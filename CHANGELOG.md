@@ -1,5 +1,11 @@
 # Changelog
 
+## Smaller Android download
+
+- The universal APK includes fewer unused resources and compresses its native
+  libraries. All five UI languages, EAN-8, EAN-13, UPC-A and QR scanning remain
+  available on the same devices.
+
 ## Plum palette
 
 - Plum is selectable in Appearance on Android and the web alongside Aubergine,

@@ -14,7 +14,19 @@ android() {
   scripts/retry-gradle-download scripts/dgradle "${tasks[@]}" \
     --no-daemon --no-watch-fs --no-parallel --max-workers=2
   if [[ "$mode" == debug ]]; then return; fi
-  python3 scripts/check-native-alignment.py app/build/outputs/apk/release/app-release-unsigned.apk
+  local apk=app/build/outputs/apk/release/app-release-unsigned.apk
+  python3 scripts/check-native-alignment.py "$apk"
+  python3 - "$apk" <<'PYTHON'
+from pathlib import Path
+import sys
+from zipfile import ZipFile
+
+path = Path(sys.argv[1])
+with ZipFile(path) as apk:
+    dex = sum(entry.compress_size for entry in apk.infolist() if entry.filename.endswith(".dex"))
+    table = apk.getinfo("resources.arsc").compress_size
+    print(f"Unsigned release APK in bytes: total={path.stat().st_size} dex={dex} resources.arsc={table}")
+PYTHON
 }
 
 server() {
