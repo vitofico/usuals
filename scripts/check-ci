@@ -5,9 +5,15 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 android() {
-  scripts/retry-gradle-download scripts/dgradle :data:local:kspDebugKotlin verifyReleaseTools \
-    :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease test -x testReleaseUnitTest lint \
+  local mode=${1:-all}
+  local tasks=(:data:local:kspDebugKotlin verifyReleaseTools :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease test -x testReleaseUnitTest lint)
+  case "$mode" in
+    debug) tasks=(:data:local:kspDebugKotlin verifyReleaseTools :app:assembleDebug :app:assembleDebugAndroidTest test -x testReleaseUnitTest lint) ;;
+    release) tasks=(:app:assembleRelease) ;;
+  esac
+  scripts/retry-gradle-download scripts/dgradle "${tasks[@]}" \
     --continue --no-daemon --no-watch-fs --no-parallel --max-workers=2
+  if [[ "$mode" == debug ]]; then return; fi
   python3 scripts/check-native-alignment.py app/build/outputs/apk/release/app-release-unsigned.apk
 }
 
@@ -17,13 +23,15 @@ server() {
 
 case "${1:-all}" in
   android) android ;;
+  android-debug) android debug ;;
+  android-release) android release ;;
   server) server ;;
   secrets) scripts/secret-scan ;;
   all) scripts/secret-scan; android; server ;;
   --help|-h)
-    echo 'Usage: scripts/check-ci [all|android|server|secrets]'
+    echo 'Usage: scripts/check-ci [all|android|android-debug|android-release|server|secrets]'
     echo 'Requires Docker. Default: history secret scan, Android build/test/lint/alignment, PostgreSQL and browser protocol tests.'
     echo 'Native emulator and CodeQL checks are separate.'
     ;;
-  *) echo 'Usage: scripts/check-ci [all|android|server|secrets]' >&2; exit 2 ;;
+  *) echo 'Usage: scripts/check-ci [all|android|android-debug|android-release|server|secrets]' >&2; exit 2 ;;
 esac

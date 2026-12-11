@@ -33,7 +33,7 @@ class ReleaseContractTest(unittest.TestCase):
             with self.subTest(job=job), tempfile.TemporaryDirectory() as directory:
                 job_text = re.split(r"\n  [\w-]+:\n", ci.split(f"\n  {job}:\n", 1)[1], maxsplit=1)[0]
                 command = next(line.strip() for line in job_text.splitlines()
-                               if line.strip().startswith(f"scripts/check-ci {job} "))
+                               if line.strip().startswith(f"scripts/check-ci {job}"))
                 fixture = Path(directory) / "scripts/check-ci"
                 fixture.parent.mkdir()
                 fixture.write_text("#!/bin/sh\necho 'assertion failed' >&2\nexit 17\n")

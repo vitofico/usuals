@@ -273,7 +273,7 @@ class AppWiringTest {
                 return ScanNameOffer(gtin, if (enabled) "Test milk" else null, null, enabled,
                     if (enabled) null else ScanNameProblem.LOOKUP_DISABLED)
             }
-            override suspend fun add(offer: ScanNameOffer, name: String): ItemId { confirmed = name; return ItemId("scan") }
+            override suspend fun add(offer: ScanNameOffer, name: String, quantity: io.theficos.usuals.model.Quantity?): ItemId { confirmed = name; return ItemId("scan") }
         }
         val vm = ListViewModel(store, LocalUtteranceParser(), FakeSpeechSource(false), scanStore = scans)
         compose.setContent {

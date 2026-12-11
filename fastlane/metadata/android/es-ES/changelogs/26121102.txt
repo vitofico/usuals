@@ -1,0 +1,1 @@
+Vuelve la paleta Ciruela. Elige Ciruela en Apariencia junto a Berenjena, Bosque y Marea. Se mantiene el fondo que hayas elegido.

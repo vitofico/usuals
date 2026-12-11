@@ -66,7 +66,7 @@ class QuietSupportScreenTest {
         compose.setContent {
             UsualsTheme {
                 ScanNameSheet(ScanNameOffer(requireNotNull(Gtin.parse("3017620422003")), null, null, false,
-                    ScanNameProblem.LOOKUP_DISABLED), 1, false, { added = it }, {}, {}, { lookup++ })
+                    ScanNameProblem.LOOKUP_DISABLED), 1, false, { name, _ -> added = name }, {}, {}, { lookup++ })
             }
         }
         compose.onNodeWithText("Enable product names").assertDoesNotExist()
@@ -85,7 +85,7 @@ class QuietSupportScreenTest {
             CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1.6f)) {
                 UsualsTheme {
                     ScanNameSheet(ScanNameOffer(requireNotNull(Gtin.parse("3017620422003")), "Milk", null, false,
-                        ScanNameProblem.UNAVAILABLE), 3, false, {}, {}, {}, onRetry = {})
+                        ScanNameProblem.UNAVAILABLE), 3, false, { _, _ -> }, {}, {}, onRetry = {})
                 }
             }
         }
