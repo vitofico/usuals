@@ -1,4 +1,6 @@
 // Real disposable-server + browser + opt-in Android journey. Never accepts a remote server.
+import { createServer, connect } from "node:net";
+import { once } from "node:events";
 import { spawn } from "node:child_process";
 import { readFile, writeFile, mkdir, lstat } from "node:fs/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -9,6 +11,23 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 const serial = process.env.ADB_SERIAL, packageName = "io.theficos.usuals.debug";
 let stage = "validate-disposable-fixture", browser, instrument, reversed = false, step = 0;
 let output, origin, port;
+// Removing adb reverse only stops new connections. Also close pooled phone
+// connections through a dedicated loopback listener, leaving the browser online.
+let online = true;
+const phone = createServer(socket => {
+  if (!online) { socket.destroy(); return; }
+  const relay = connect(Number(port), "127.0.0.1");
+  socket.on("error", () => relay.destroy()).on("close", () => relay.destroy());
+  relay.on("error", () => socket.destroy()).on("close", () => socket.destroy());
+  socket.pipe(relay).pipe(socket);
+  sockets.add(socket);
+  socket.on("close", () => sockets.delete(socket));
+});
+const sockets = new Set();
+function disconnectPhone() {
+  online = false;
+  for (const socket of sockets) socket.destroy();
+}
 const reports = [];
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const wait = async (action, timeout = 60000) => {
@@ -46,12 +65,25 @@ async function command(action, fields = {}, timeout = 60000) {
   assert.equal(state.status, "done", "native_stage_failed");
   return state;
 }
+const byId = (a, b) => a.id.localeCompare(b.id);
+const quantities = facts => ({
+  quantity: facts.quantity == null ? null : Number(facts.quantity),
+  unit: facts.quantity == null ? null : facts.unit
+});
+const active = projection => Object.values(projection.rows).filter(row => !row.archived && !projection.tombstones[row.id]);
 function proof(label, state, projection) {
-  const phoneRows = state.rows.map(row => ({ id: row.id, name: row.name, checked: row.checked })).sort((a, b) => a.id.localeCompare(b.id));
-  const serverRows = Object.values(projection.rows).filter(row => !row.archived && !projection.tombstones[row.id]).map(row => ({ id: row.id, name: row.facts.name, checked: row.facts.checked === true })).sort((a, b) => a.id.localeCompare(b.id));
+  const phoneRows = [...state.rows].sort(byId);
+  const serverRows = active(projection).map(({ id, facts }) => ({
+    id, name: facts.name, checked: facts.checked === true, note: facts.note ?? null,
+    store: facts.store ?? null, ...quantities(facts)
+  })).sort(byId);
   assert.deepEqual(phoneRows, serverRows, "row_identity_or_visible_state_disagrees");
-  assert.deepEqual(state.purchases.map(purchase => purchase.id).sort(), Object.keys(projection.purchases).sort(), "purchase_ids_disagree");
-  assert.deepEqual(state.trips.map(trip => trip.id).sort(), Object.keys(projection.trips).sort(), "trip_ids_disagree");
+  const purchases = Object.values(projection.purchases).map(p => ({
+    id: p.id, name: p.name, tripId: p.tripId, boughtAt: p.boughtAt, ...quantities(p)
+  }));
+  assert.deepEqual([...state.purchases].sort(byId), purchases.sort(byId), "purchases_disagree");
+  const trips = Object.entries(projection.trips).map(([id, trip]) => ({ id, closedAt: trip.closedAt }));
+  assert.deepEqual([...state.trips].sort(byId), trips.sort(byId), "trips_disagree");
   reports.push({ stage: label, rows: phoneRows, purchases: state.purchases.map(({ id, tripId, name }) => ({ id, tripId, name })) });
 }
 async function save() { await writeFile(path.join(output, "report.json"), JSON.stringify({ synthetic: true, reports }, null, 2), { mode: 0o600 }); }
@@ -74,7 +106,9 @@ try {
   assert.ok(aliceCredential?.password && bobCredential?.password);
   assert.equal((await adb(["shell", "getprop", "ro.kernel.qemu"])).trim(), "1", "real_device_refused");
   output = path.join(root, "server/build", `cross-client.${Date.now()}`); await mkdir(output, { mode: 0o700 });
-  await adb(["reverse", `tcp:${port}`, `tcp:${port}`]); reversed = true;
+  phone.listen(0, "127.0.0.1");
+  await once(phone, "listening");
+  await adb(["reverse", `tcp:${port}`, `tcp:${phone.address().port}`]); reversed = true;
   await adb(["shell", "run-as", packageName, "mkdir", "-p", "files"]);
   await adb(["shell", "run-as", packageName, "rm", "-f", "files/cross-client-command.json", "files/cross-client-state.json"]);
   instrument = spawn("adb", ["-s", serial, "shell", "am", "instrument", "-w", "-r", "-e", "class", "io.theficos.usuals.CrossClientSyncDeviceTest", "-e", "crossClient", "synthetic", "io.theficos.usuals.debug.test/androidx.test.runner.AndroidJUnitRunner"], { stdio: ["ignore", "pipe", "pipe"] });
@@ -125,9 +159,15 @@ try {
     assert.equal(state.selectedListId, listId, "different_selected_list");
     assert.equal(state.pending, 0, "native_changes_remain_pending");
     const list = await serverList(); proof(label, state, list.projection);
-    const expected = Object.values(list.projection.rows).filter(row => !row.archived && !list.projection.tombstones[row.id]).map(row => ({ id: row.id, checked: row.facts.checked === true })).sort((a, b) => a.id.localeCompare(b.id));
+    const expected = active(list.projection).map(row => ({
+      id: row.id, checked: row.facts.checked === true,
+      name: row.facts.name.replace(/^\p{Ll}/u, first => first.toUpperCase())
+    })).sort(byId);
     await wait(async () => {
-      const visible = await alice.locator("button.check").evaluateAll(nodes => nodes.map(node => ({ id: node.id.slice("check-".length), checked: node.getAttribute("aria-checked") === "true" })).sort((a, b) => a.id.localeCompare(b.id)));
+      const visible = await alice.locator("button.check").evaluateAll(nodes => nodes.map(node => ({
+        id: node.id.slice("check-".length), checked: node.getAttribute("aria-checked") === "true",
+        name: node.closest(".item").querySelector(".item-name").textContent
+      })).sort((a, b) => a.id.localeCompare(b.id)));
       return JSON.stringify(visible) === JSON.stringify(expected);
     });
     await save(); return state;
@@ -172,13 +212,13 @@ try {
   await command("undo", { ...(phoneFinish.lastTripId ? { tripId: phoneFinish.lastTripId } : {}) });
   await consistent("native-undo-browser-witness");
   stage = "offline-phone-add";
-  await adb(["reverse", "--remove", `tcp:${port}`]); reversed = false;
+  disconnectPhone();
   await command("add", { name: "Phone offline ingredient" });
   const offline = await command("sync", { expect: "OFFLINE" }); assert.ok(offline.pending > 0);
   assert.equal(Object.values((await serverList()).projection.rows).some(row => row.facts.name === "Phone offline ingredient"), false);
   await alice.locator("#capture-name").fill("Browser while phone offline"); await alice.locator("#capture-name").press("Enter");
   await wait(async () => Object.values((await serverList()).projection.rows).some(row => row.facts.name === "Browser while phone offline"));
-  await adb(["reverse", `tcp:${port}`, `tcp:${port}`]); reversed = true;
+  online = true;
   await consistent("offline-reconnect-convergence");
   assert.equal(Object.values((await serverList()).projection.rows).filter(row => row.facts.name === "Phone offline ingredient").length, 1);
   stage = "alice-revokes-bob-list-access";
@@ -194,12 +234,13 @@ try {
   console.log(JSON.stringify({ status: "passed", synthetic: true, stages: reports.length, output }));
 } catch (error) {
   // Browser/ADB diagnostics can include values typed into controls. Report only the bounded stage and error type.
-  console.error(JSON.stringify({ status: "failed", stage, type: error.name ?? "Error" })); process.exitCode = 1;
+  console.error(JSON.stringify({ status: "failed", stage, type: error.name ?? "Error", step, line: error.stack?.match(/cross-client[.]mjs:([0-9]+)/)?.[1] })); process.exitCode = 1;
 } finally {
   await browser?.close();
   if (instrument && instrument.exitCode === null) {
     await command("stop", {}, 5000).catch(() => {});
     instrument.kill("SIGTERM");
   }
+  disconnectPhone(); phone.close();
   if (reversed) await adb(["reverse", "--remove", `tcp:${port}`]).catch(() => {});
 }

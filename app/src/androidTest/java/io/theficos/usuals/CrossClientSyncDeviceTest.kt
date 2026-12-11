@@ -152,9 +152,23 @@ class CrossClientSyncDeviceTest {
             lastTrip?.let { put("lastTripId", it) }
             put("finishedCount", finishedCount)
             put("lists", buildJsonArray { lists.forEach { add(buildJsonObject { put("id", it.id); put("name", it.name); put("role", it.role) }) } })
-            put("rows", buildJsonArray { rows.forEach { add(buildJsonObject { put("id", it.id.value); put("name", it.name); put("checked", it.checked) }) } })
-            put("trips", buildJsonArray { history.trips.forEach { add(buildJsonObject { put("id", it.id); put("closedAt", it.closedAt) }) } })
-            put("purchases", buildJsonArray { history.purchases.forEach { add(buildJsonObject { put("id", it.id.value); put("tripId", it.tripId); put("name", it.name) }) } })
+            put("rows", buildJsonArray {
+                rows.forEach { row -> add(buildJsonObject {
+                    put("id", row.id.value); put("name", row.name); put("checked", row.checked)
+                    put("note", row.note); put("store", row.store)
+                    put("quantity", row.quantity?.amount); put("unit", row.quantity?.unit?.name)
+                }) }
+            })
+            put("trips", buildJsonArray {
+                history.trips.forEach { trip -> add(buildJsonObject { put("id", trip.id); put("closedAt", trip.closedAt) }) }
+            })
+            put("purchases", buildJsonArray {
+                history.purchases.forEach { purchase -> add(buildJsonObject {
+                    put("id", purchase.id.value); put("tripId", purchase.tripId); put("name", purchase.name)
+                    put("quantity", purchase.quantity?.amount); put("unit", purchase.quantity?.unit?.name)
+                    put("boughtAt", purchase.boughtAt)
+                }) }
+            })
         }
     }
     private fun isLoopback(origin: String): Boolean = runCatching {

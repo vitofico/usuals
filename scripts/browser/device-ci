@@ -19,6 +19,11 @@ finish() {
   if [[ -n "${USUALS_PREVIEW_DIRECTORY:-}" ]]; then
     (umask 077; : > "$USUALS_PREVIEW_DIRECTORY/stop")
   fi
+  # The preview lives in a separate process group, including its Docker client.
+  if [[ -n "${preview_pid:-}" ]] && kill -0 "$preview_pid" 2>/dev/null; then
+    kill -TERM -- "-$preview_pid" 2>/dev/null || true
+    wait "$preview_pid" || true
+  fi
   if kill -0 "$emulator_pid" 2>/dev/null; then adb -s "$ADB_SERIAL" emu kill || true; fi
 }
 trap finish EXIT
@@ -47,8 +52,13 @@ for mode in light dark; do
     io.theficos.usuals.debug.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/$mode.log"
   grep -q 'OK (4 tests)' "$RUNNER_TEMP/$mode.log" || status=1
 done
+device shell am instrument -w -e profileQa synthetic -e class io.theficos.usuals.ShoppingProfileDeviceTest \
+  io.theficos.usuals.debug.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/profile.log"
+grep -q 'OK (1 test)' "$RUNNER_TEMP/profile.log" || status=1
+device logcat -d -v raw -s ShoppingProfileQA:I '*:S' | grep -E '^synthetic=true purchases=' | tee "$RUNNER_TEMP/timings.log" || status=1
+[[ "$(wc -l < "$RUNNER_TEMP/timings.log")" -eq 3 ]] || status=1
 device shell pm clear io.theficos.usuals.debug
-server/scripts/preview-local --no-daemon --no-parallel --max-workers=2 > "$RUNNER_TEMP/preview.log" 2>&1 &
+setsid server/scripts/preview-local --no-daemon --no-parallel --max-workers=2 > "$RUNNER_TEMP/preview.log" 2>&1 &
 preview_pid=$!
 for _ in {1..300}; do
   if ! kill -0 "$preview_pid" 2>/dev/null; then
