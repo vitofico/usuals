@@ -19,4 +19,9 @@
         <item name="widgetSubtext">@color/widget_tide_secondary</item>
         <item name="widgetText">@color/widget_tide_ink</item>
     </style>
+    <style name="ShoppingWidgetAegean">
+        <item name="widgetAccentColor">@color/widget_aegean_accent</item>
+        <item name="widgetSubtext">@color/widget_aegean_secondary</item>
+        <item name="widgetText">@color/widget_aegean_ink</item>
+    </style>
 </resources>
