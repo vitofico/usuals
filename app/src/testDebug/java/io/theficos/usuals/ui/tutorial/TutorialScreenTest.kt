@@ -48,4 +48,15 @@ class TutorialScreenTest {
         compose.onNodeWithText("Set up account").assertIsDisplayed().performClick()
         assertThat(finishes).containsExactly(false, true).inOrder()
     }
+
+    @Test fun first_page_opens_the_local_list_and_the_tour_uses_visible_labels() {
+        val finishes = mutableListOf<Boolean>()
+        compose.setContent { UsualsTheme { TutorialScreen { finishes += it } } }
+        compose.onNodeWithText("Start my list").assertIsDisplayed().performClick()
+        assertThat(finishes).containsExactly(false)
+        compose.onNodeWithText("Next").performClick()
+        compose.onNodeWithText("Tap Add items", substring = true).performScrollTo().assertIsDisplayed()
+        repeat(4) { compose.onNodeWithText("Next").performClick() }
+        compose.onNodeWithText("More options → Share", substring = true).performScrollTo().assertIsDisplayed()
+    }
 }

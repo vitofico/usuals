@@ -10,19 +10,21 @@ enum class RecipeModelProblem { NOT_CONFIGURED, BUDGET, EMPTY, NOT_CONNECTED, NO
 enum class ImportProblem { READ, TOO_LARGE, INVALID_IMAGE, INVALID_MARKDOWN }
 enum class RecipeSource { MARKDOWN, URL, PHOTO }
 sealed interface RecipeLoad {
-    data class Review(val url: String, val title: String?, val servings: String?, val rows: List<IngredientReview>, val viaModel: Boolean = false, val sourceIngredientCount: Int = rows.size) : RecipeLoad
+    data class Review(val url: String, val title: String?, val servings: String?, val rows: List<IngredientReview>, val viaModel: Boolean = false, val sourceIngredientCount: Int = rows.size, val totalFailed: Boolean = false) : RecipeLoad
     data class Choices(val url: String, val documents: List<RecipeDocument>) : RecipeLoad
-    data class Unstructured(val url: String, val text: String) : RecipeLoad
+    data class Unstructured(val url: String, val text: String, val truncated: Boolean = false, val failure: Failed? = null) : RecipeLoad
     data class Photo(val image: ModelImage) : RecipeLoad
     data class Failed(val problem: RecipeProblem? = null, val modelProblem: RecipeModelProblem? = null, val httpCode: Int? = null,
         val importProblem: ImportProblem? = null) : RecipeLoad
 }
 data class RecipeUiState(val url: String = "", val busy: Boolean = false, val result: RecipeLoad? = null, val selected: Set<Int> = emptySet(),
-    val source: RecipeSource = if (url.isBlank()) RecipeSource.MARKDOWN else RecipeSource.URL, val markdown: String = "", val fromShare: Boolean = false, val disclosure: ModelDisclosure = ModelDisclosure())
+    val source: RecipeSource = if (url.isBlank()) RecipeSource.MARKDOWN else RecipeSource.URL, val markdown: String = "", val fromShare: Boolean = false, val disclosure: ModelDisclosure = ModelDisclosure(), val scope: String = "")
 
 interface RecipeStore {
+    val batchSize: Int get() = 100
     suspend fun choose(url: String, document: RecipeDocument): RecipeLoad = RecipeLoad.Failed()
     suspend fun revise(review: RecipeLoad.Review, index: Int, item: ParsedItem): RecipeLoad.Review = review
+    suspend fun setTotal(review: RecipeLoad.Review, row: IngredientReview): RecipeLoad.Review = review.copy(totalFailed = true)
     suspend fun pantry(review: RecipeLoad.Review, key: String, keep: Boolean): RecipeLoad.Review = review
     fun disclosure(): ModelDisclosure = ModelDisclosure()
     suspend fun read(url: String): RecipeLoad

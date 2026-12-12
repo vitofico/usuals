@@ -43,6 +43,56 @@ class HistoryRepositoryTest {
     }
     @After fun tearDown() = database.close()
 
+    @Test fun `legacy aliases named schema and old blank purchase keys can be recovered`() = runTest {
+        val legacy = """{"formatVersion":1,"aliases":[{"fromKey":"schema","toKey":"notebook"}],
+            "trips":[{"id":"shop","closedAt":8}],
+            "purchases":[{"id":"old","tripId":"shop","name":"🥛","key":"","boughtAt":7}]}"""
+        history.previewJson(legacy)
+        history.importJson(legacy)
+        history.importJson(legacy)
+        assertThat(history.snapshot().aliases.single().toKey).isEqualTo("notebook")
+        assertThat(history.snapshot().purchases.single().key).isEqualTo("legacy-purchase:old")
+    }
+
+    @Test fun `long purchase keys survive an archive alongside other lists`() = runTest {
+        val keys = listOf(500, 501, 1000).map { "x".repeat(it) }
+        val original = database.listDao().selected()
+        history.importPast(keys.map { ParsedItem(it) }, now)
+        ListRepository(database).create("Second")
+        items.add(ParsedItem("Bread"))
+        val archive = history.exportJson()
+        val second = database()
+        try {
+            val restored = HistoryRepository(second, ItemRepository(second))
+            restored.previewJson(archive)
+            restored.importJson(archive)
+            assertThat(restored.snapshot(original).purchases.map { it.key }).containsExactlyElementsIn(keys)
+            assertThat(second.listDao().all().any { it.name == "Second" }).isTrue()
+        } finally { second.close() }
+    }
+
+    @Test fun `immediate undo restores old checked rows evicted at finish`() = runTest {
+        val scope = database.listDao().selected()
+        database.historyDao().insertTrip(TripEntity("newer", now + 100, scope))
+        database.historyDao().insertPurchases((1..5000).map { PurchaseEntity("bought-$it", "newer", "milk",
+            "Milk", boughtAt = now + it, listId = scope) })
+        items.setChecked(items.add(ParsedItem("Tea")), true)
+        val old = requireNotNull(history.finish())
+        assertThat(old.count).isEqualTo(1)
+        assertThat(old.agedOut).isEqualTo(1)
+        assertThat(history.snapshot().purchases).hasSize(5000)
+        assertThat(history.undo(old.trip.id)).isTrue()
+        assertThat(items.items().single().name).isEqualTo("Tea")
+        now += 10_000
+        items.setChecked(items.add(ParsedItem("Bread")), true)
+        val mixed = requireNotNull(history.finish())
+        assertThat(mixed.count).isEqualTo(2)
+        assertThat(mixed.agedOut).isEqualTo(1)
+        assertThat(history.undo(mixed.trip.id)).isTrue()
+        assertThat(items.items().map { it.name }).containsExactly("Tea", "Bread")
+        assertThat(items.items().all { it.checked }).isTrue()
+    }
+
     @Test fun `retained empty trips and a second list round trip after purchase compaction`() = runTest {
         val first = database.listDao().selected()
         database.historyDao().insertTrip(TripEntity("oldest", 0, first))

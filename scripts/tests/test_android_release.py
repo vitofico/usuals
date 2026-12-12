@@ -2,6 +2,7 @@ import importlib.util
 import io
 import json
 import subprocess
+import sys
 import tempfile
 import unittest
 import zipfile
@@ -36,7 +37,12 @@ class AndroidReleaseTest(unittest.TestCase):
                 with zipfile.ZipFile(apk, "w") as archive:
                     for name, source in sources.items():
                         archive.writestr("assets/licenses/" + name, b"stale" if name == corrupt else source.read_bytes())
+                result = subprocess.run([sys.executable, str(SCRIPT), "--check-notices", str(apk)],
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, 1 if corrupt else 0, result.stderr)
+                self.assertEqual(list(Path(directory).iterdir()), [apk])
                 if corrupt:
+                    self.assertIn("assets/licenses/" + corrupt, result.stderr)
                     with self.assertRaises(ValueError):
                         RELEASE.check_notices(root, apk)
                 else:

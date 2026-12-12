@@ -24,12 +24,12 @@ export function categoryClassifier(packs) {
 }
 
 /** Category groups in aisle order, each keeping the rows' own order. */
-export function groupByCategory(rows, categoryOf) {
+export function groupByCategory(rows, categoryOf, order = categories) {
   const groups = new Map();
   for (const row of rows) {
     const category = categoryOf(row);
     if (!groups.has(category)) groups.set(category, []);
     groups.get(category).push(row);
   }
-  return [...groups].sort(([a], [b]) => categories.indexOf(a) - categories.indexOf(b));
+  return [...groups].sort(([a], [b]) => order.indexOf(a) - order.indexOf(b));
 }

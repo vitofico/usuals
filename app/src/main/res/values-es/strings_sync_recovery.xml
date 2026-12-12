@@ -26,4 +26,5 @@
         <item quantity="other">%d de estas listas están archivadas.</item>
     </plurals>
     <string name="account_failed_generic">Cambio en la compra</string>
+    <string name="removed_pending">Se eliminó una lista. Cambios sin confirmar (%1$d). Cerrar</string>
 </resources>

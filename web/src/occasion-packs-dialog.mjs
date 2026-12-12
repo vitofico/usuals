@@ -1,9 +1,10 @@
+import { units } from "./units.mjs";
 import { rows, isChecked } from "./intents.mjs";
 import { itemKey } from "./shopping.mjs";
 import { categories } from "./categories.mjs";
-import { units, packFacts, packItem, mergePacks, readPackArchive, validatePacks } from "./occasion-packs.mjs";
+import { PackVersionError, packFacts, packItem, mergePacks, readPackArchive, validatePacks } from "./occasion-packs.mjs";
 
-export function occasionPacksDialog({ el, button, t, openDialog, closeDialog, choices, projection, add, act }) {
+export function occasionPacksDialog({ el, button, t, quantityText = row => t("quantityLabel", { amount: row.quantity, unit: t(row.unit) }), openDialog, closeDialog, choices, projection, add, act }) {
   let draft = null, use = false, selected = new Set(), editing = null, committing = false, confirmButton = null;
   const content = el("div", { class: "occasion-packs" });
   const error = el("p", { class: "dialog-error", role: "alert" });
@@ -70,7 +71,7 @@ export function occasionPacksDialog({ el, button, t, openDialog, closeDialog, ch
           const file = event.target.files[0]; if (!file) return;
           if (file.size > 10 * 1024 * 1024) throw new Error();
           savePacks(mergePacks(choices.read().packs ?? [], readPackArchive(await file.text()))); draw();
-        } catch { error.textContent = t("pack_failed"); }
+        } catch (problem) { error.textContent = t(problem instanceof PackVersionError ? "pack_version" : "pack_failed"); }
       }) });
       body.append(el("label", { class: "label" }, t("pack_import"), upload));
       actions.append(button(t("close"), closeDialog));
@@ -85,7 +86,7 @@ export function occasionPacksDialog({ el, button, t, openDialog, closeDialog, ch
             if (use && confirmButton) confirmButton.disabled = !draft.items.some(row => selected.has(row.id) && !present.has(itemKey(packFacts(row), p.aliases)));
           } });
         body.append(el("section", { class: "pack-card" }, el("label", { class: "pack-selection" }, checkbox,
-          el("span", { class: "item-name" }, item.name, item.amount == null ? "" : ` × ${item.amount} ${t(item.unit)}`)),
+          el("span", { class: "item-name" }, item.name, item.amount == null ? "" : " · " + quantityText({ quantity: item.amount, unit: item.unit }))),
           item.note ? el("p", {}, item.note) : null, item.store ? el("p", {}, item.store) : null,
           item.category ? el("p", {}, t(`category${item.category}`)) : null,
           exists ? el("p", { class: "helper" }, t("alreadyOnList")) : null,

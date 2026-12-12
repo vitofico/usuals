@@ -2,6 +2,7 @@ package io.theficos.usuals.data.local
 
 import android.content.Context
 import androidx.room.Room
+import androidx.room.withTransaction
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.collect.Range
 import com.google.common.truth.Truth.assertThat
@@ -100,6 +101,31 @@ class SyncedListReplicaTest {
         assertThat(LocalReplica(db).observeStatus(LOCAL_LIST_ID).first().conflicts.single().incoming["name"]).isEqualTo("Whole milk")
         db.close()
     }
+    @Test fun clearPreservesAFirstQuantityEditAfterThePromptAndDeletesUnchangedRows() = runTest {
+        val db = memory(); synced(db)
+        try {
+            val replica = LocalReplica(db)
+            val items = ItemRepository(db, replica = replica)
+            val milk = items.add(ParsedItem("Milk"))
+            items.add(ParsedItem("Bread"))
+            val reviewed = items.items().map { it.id to it.version }
+            val before = replica.projection()
+            items.setQuantity(milk, Quantity.pieces(2))
+            val edited = replica.projection()
+            items.deleteAll(reviewed)
+            assertThat(items.items().single().quantity).isEqualTo(Quantity.pieces(2))
+            val deletion = replica.pendingIntents(LOCAL_LIST_ID, 10).single {
+                it.kind == "delete" && it.payload["target"] == JsonPrimitive(milk.value)
+            }
+            val expected = deletion.payload.getValue("expected").jsonObject
+            assertThat(expected.keys).containsExactly("name", "rawText", "quantity", "check", "note", "store", "position", "lifecycle")
+            for (field in listOf("quantity", "note", "store")) assertThat(expected[field]).isEqualTo(JsonNull)
+            val reducer = Reducer(NORMALIZER_VERSION)
+            assertThat(reducer.apply(before, deletion).outcome).isEqualTo(Outcome.APPLIED)
+            assertThat(reducer.apply(edited, deletion).outcome).isEqualTo(Outcome.CONFLICT)
+        } finally { db.close() }
+    }
+
     @Test fun pinnedCheckDeleteAndFinishPreserveNewerRowsWithoutDuplicatePurchases() = runTest {
         val db = memory(); synced(db)
         val items = ItemRepository(db)
@@ -240,6 +266,69 @@ class SyncedListReplicaTest {
         assertThat(replica.cursor()).isEqualTo("1.4")
         db.close()
     }
+    @Test fun aConflictingVariantCanBeNamedSeparatelyWithoutLosingDetails() = runTest {
+        val db = memory()
+        try {
+            val replica = LocalReplica(db)
+            val items = ItemRepository(db, replica = replica)
+            val scope = ListRepository(db).create("Home")
+            items.delete(items.add(ParsedItem("Milk")))
+            val original = items.add(ParsedItem("Milk", Quantity.pieces(1), "whole"), store = "Bakery")
+            val conflictTarget = items.add(ParsedItem("Milk", Quantity.pieces(2), "skim"), store = "Market")
+            assertThat(conflictTarget).isEqualTo(original)
+            val conflict = replica.observeStatus(scope).first().conflicts.single()
+            assertThat(conflict.itemId).isEqualTo(original.value)
+            assertThat(conflict.variant).isTrue()
+            assertThat(runCatching { replica.addVariant(scope, conflict.id, "Milk") }.isFailure).isTrue()
+            replica.addVariant(scope, conflict.id, "Skim milk")
+            assertThat(replica.observeStatus(scope).first().conflicts).isEmpty()
+            val milk = items.items().single { it.name == "Milk" }
+            val skim = items.items().single { it.name == "Skim milk" }
+            assertThat(milk.quantity).isEqualTo(Quantity.pieces(1))
+            assertThat(skim.quantity).isEqualTo(Quantity.pieces(2))
+            assertThat(skim.note).isEqualTo("skim")
+            assertThat(skim.store).isEqualTo("Market")
+            assertThat(runCatching { replica.addVariant(scope, conflict.id, "Milk again") }.isFailure).isTrue()
+        } finally { db.close() }
+    }
+
+    @Test fun delayedRepliesCannotReinsertRemovedListsOrCrossRestoreEpochs() = runTest {
+        val db = memory()
+        try {
+            val replica = LocalReplica(db)
+            val delayed = server(Projection(name = "Old"), 8, "home")
+            replica.applyPage(page("1.7", listOf(delayed.copy(seq = 7))))
+            val epoch = replica.feedEpoch()
+            replica.applyPage(page("1.9", removed = listOf(RemovedList("home", 9))))
+            replica.acceptMutation(delayed, epoch)
+            LocalReplica(db).applyPage(page("1.9"))
+            assertThat(db.listDao().find("home")).isNull()
+            replica.applyPage(page("1.10", listOf(delayed.copy(seq = 10))))
+            assertThat(db.listDao().find("home")?.seq).isEqualTo(10L)
+            replica.applyPage(page("2.1", listOf(server(Projection(name = "Restored"), 1, "home")), reset = true))
+            replica.acceptMutation(delayed, epoch)
+            assertThat(db.listDao().find("home")?.name).isEqualTo("Restored")
+        } finally { db.close() }
+    }
+
+    @Test fun staleChecksAndClearsCannotWriteToTheReplacementList() = runTest {
+        val db = memory()
+        try {
+            val lists = ListRepository(db)
+            val items = ItemRepository(db)
+            lists.create("Camping")
+            items.add(ParsedItem("Milk"))
+            val old = items.items().single()
+            val home = lists.create("Home")
+            items.add(ParsedItem("Bread"))
+            val before = db.syncDao().pending(home)
+            assertThat(runCatching { items.setChecked(old.id, true, old.version) }.isFailure).isTrue()
+            assertThat(runCatching { items.deleteAll(listOf(old.id to old.version)) }.isFailure).isTrue()
+            assertThat(db.syncDao().pending(home)).isEqualTo(before)
+            assertThat(items.items().single().name).isEqualTo("Bread")
+        } finally { db.close() }
+    }
+
     @Test fun removedEntriesDeleteLocallyAndTheHigherSeqWins() = runTest {
         val db = memory()
         val replica = LocalReplica(db)
@@ -352,6 +441,45 @@ class SyncedListReplicaTest {
         assertThat(replica.pendingIntents(LOCAL_LIST_ID, 100).single().kind).isEqualTo("list_name")
         db.close()
     }
+    @Test fun cachedWriteCannotSurviveTransactionRollback() = runTest {
+        val db = memory()
+        try {
+            synced(db)
+            val replica = LocalReplica(db)
+            val items = ItemRepository(db, replica = replica)
+            val id = items.add(ParsedItem("Milk"))
+            val original = replica.projection(LOCAL_LIST_ID)
+            val intents = replica.pendingIntents(LOCAL_LIST_ID, 100)
+            val failure = runCatching {
+                db.withTransaction {
+                    items.setChecked(id, true)
+                    check(items.items().single().checked)
+                    error("rollback")
+                }
+            }.exceptionOrNull()
+            assertThat(failure?.message).isEqualTo("rollback")
+            assertThat(replica.projection(LOCAL_LIST_ID)).isEqualTo(original)
+            assertThat(replica.pendingIntents(LOCAL_LIST_ID, 100)).isEqualTo(intents)
+        } finally { db.close() }
+    }
+
+    @Test fun countsIncludeOnlyUndismissedPendingSyncedWorkAndFailures() = runTest {
+        val db = memory()
+        try {
+            synced(db)
+            db.listDao().insert(ListEntity("other", "Other", synced = true, archived = true))
+            db.listDao().insert(ListEntity("local", "Local"))
+            val dao = db.syncDao()
+            dao.enqueue(OutboxEntity(LOCAL_LIST_ID, "hidden", 1, "{}"))
+            dao.dismiss(ConflictDismissalEntity(LOCAL_LIST_ID, "hidden"))
+            dao.enqueue(OutboxEntity(LOCAL_LIST_ID, "done", 2, "{}", acknowledged = true))
+            dao.enqueue(OutboxEntity("other", "hidden", 1, "{}"))
+            dao.enqueue(OutboxEntity("local", "unsynced", 1, "{}"))
+            dao.fail(FailedIntentEntity("other", "failed", 2, "{}", "too_large"))
+            assertThat(LocalReplica(db).pendingCounts()).isEqualTo(PendingCounts(1, 1, 1))
+        } finally { db.close() }
+    }
+
     @Test fun discardedIntentsStopBeingPendingAndLeaveTheScreen() = runTest {
         val db = memory(); synced(db)
         val replica = LocalReplica(db)
@@ -446,7 +574,7 @@ class SyncedListReplicaTest {
         assertThat(parts.size).isGreaterThan(1)
         assertThat(parts.map { it.last().isHighSurrogate() }).doesNotContain(true)
         assertThat(parts.maxOf { it.encodeToByteArray().size }).isLessThan(1_000_000)
-        db.syncDao().insertProjection(parts.mapIndexed { part, value -> ProjectionPartEntity("list", true, part, value) })
+        db.writeTestProjection("list", true, parts)
         assertThat(db.syncDao().projection("list", optimistic = true).joinToString("")).isEqualTo(text)
         db.close()
     }
@@ -455,8 +583,11 @@ class SyncedListReplicaTest {
 /** Prefixes both stored copies with whitespace, which decodes the same but disappears when a copy is rewritten. */
 internal suspend fun UsualsDatabase.markStored(list: String) = listOf(false, true).forEach { optimistic ->
     val text = " " + syncDao().projection(list, optimistic).joinToString("")
+    writeTestProjection(list, optimistic, text.projectionParts())
+}
+internal suspend fun UsualsDatabase.writeTestProjection(list: String, optimistic: Boolean, parts: List<String>) = withTransaction {
     syncDao().trimProjection(list, optimistic, 0)
-    syncDao().insertProjection(text.projectionParts().mapIndexed { part, value -> ProjectionPartEntity(list, optimistic, part, value) })
+    parts.forEachIndexed { index, text -> syncDao().savePart(list, optimistic, index, text) }
 }
 internal suspend fun UsualsDatabase.storedUnchanged(list: String) = listOf(false, true).all { syncDao().projection(list, it).first().startsWith(" ") }
 

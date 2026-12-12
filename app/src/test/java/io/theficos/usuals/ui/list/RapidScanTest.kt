@@ -31,7 +31,9 @@ class RapidScanTest {
         vm.onScanned(milk)
         assertThat(vm.state.value.scanNames.single().problem).isEqualTo(ScanNameProblem.LOOKUP_DISABLED)
         enabled = true
-        vm.onRetryScanName(milk)
+        val draft = ScanNameDraft("custom", "2", MeasureUnit.PACK)
+        vm.onRetryScanName(milk, draft)
+        assertThat(vm.state.value.scanNames.single().draft).isEqualTo(draft)
         assertThat(vm.state.value.scanNames.single().name).isEqualTo("milk")
         delayed = true
         vm.onRetryScanName(milk)

@@ -5,8 +5,8 @@
 
 ## Checklist
 
-- [ ] `scripts/dgradle test` passes locally (the Docker run is the authoritative
-      one, a host Gradle is not)
+- [ ] I ran `scripts/check-ci` through Docker or the [checks for each affected surface](../docs/development.md) and recorded the results below.
+- [ ] For UI changes, I included emulator evidence. See [device and browser checks](../scripts/browser/README.md) for the optional hosted device run.
 - [ ] Tests cover the change, and they are deterministic: no wall clock, no
       locale assumptions, no hash-map ordering
 - [ ] No telemetry, analytics, crash reporting or third-party SDK added
@@ -15,8 +15,8 @@
       the design)
 - [ ] The invariants in [`AGENTS.md`](../AGENTS.md) still hold, or this PR adds
       an ADR under `docs/decisions/` that supersedes the one it changes
-- [ ] User-facing strings are in Spanish where the design says so, and say what
-      happened and what to do next
+- [ ] UI text has English defaults and complete translations in the affected
+      [Android resources and browser catalogs](../docs/translating.md).
 - [ ] No AI attribution anywhere: not in the commits, not in this PR body, not
       in a code comment
 

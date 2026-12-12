@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { markdownDocument, ingredient } from '../src/import.mjs';
+import { markdownDocument, ingredient, combineIngredient, shortfall, sharedLine } from '../src/import.mjs';
 import { ImageModel, modelItems } from '../src/image-model.mjs';
 import { preparePhoto, PhotoCamera } from '../src/photo.mjs';
 const folder = new URL('../../core/parse/src/main/resources/input-language/', import.meta.url);
@@ -122,4 +122,60 @@ test('fractional measures joined to units preserve quantities and unknown suffix
   assert.equal(ingredient('1/2kg flour', packs).unit, 'KILOGRAM');
   assert.ok(ingredient('1/0kg flour', packs).name.includes('1/0kg'));
   assert.ok(ingredient('1/2xyz flour', packs).name.includes('1/2xyz'));
+});
+
+test("review combines compatible units and retains incompatible source details", () => {
+  const rice = ingredient("500 g rice, washed", packs);
+  combineIngredient(rice, ingredient("1 kg rice, brown", packs));
+  assert.equal(rice.quantity, 1500);
+  assert.match(rice.note, /washed.*brown/);
+  const milk = ingredient("1 l milk", packs);
+  combineIngredient(milk, ingredient("250 ml milk", packs));
+  assert.equal(milk.quantity, 1.25);
+  assert.deepEqual(shortfall(ingredient("0.75 kg rice", packs), ingredient("500 g rice", packs)), { quantity: 250, unit: "GRAM" });
+  assert.equal(shortfall(milk, rice), null);
+  const kg = quantity => ({ quantity, unit: "KILOGRAM" });
+  assert.equal(shortfall(kg(0.1 + 0.2), kg(0.3)), null);
+  assert.equal(shortfall(kg(0.3001), kg(0.3)).unit, "GRAM");
+  combineIngredient(rice, ingredient("1 pack rice", packs));
+  assert.equal(rice.quantity, null);
+  assert.equal(rice.note, "500 g rice, washed; 1 kg rice, brown; 1 pack rice");
+});
+
+test("mixed units keep repeated original lines in order", () => {
+  const rice = ingredient("1 pack rice", packs);
+  combineIngredient(rice, ingredient("1 pack rice", packs));
+  combineIngredient(rice, ingredient("2 rice", packs));
+  assert.equal(rice.note, "1 pack rice; 1 pack rice; 2 rice");
+});
+
+test("shared rows retain structured quantities and omit private details by default", () => {
+  for (const locale of ["en", "es", "it", "fr", "de"]) for (const unit of ["PIECE", "PACK", "GRAM", "LITRE"]) {
+    const dictionary = JSON.parse(readFileSync(new URL("../locales/" + locale + ".json", import.meta.url), "utf8"));
+    const source = sharedLine({ name: "Rice", unit, quantity: 1.5, note: "secret" }, false, locale, key => dictionary[key]);
+    const note = markdownDocument("# Market\n" + source + "\n☑ Eggs", packs);
+    assert.deepEqual(note.entries.length, 1);
+    const item = ingredient(note.entries[0], packs);
+    assert.deepEqual([item.name, item.unit, item.quantity], ["Rice", unit, 1.5]);
+    assert.doesNotMatch(source, /secret/);
+  }
+  assert.equal(ingredient("Eggs ×2", packs).quantity, 2);
+  assert.equal(ingredient("2 chili peppers", packs).unit, "PIECE");
+  assert.equal(ingredient("due chili di patate", packs).unit, "KILOGRAM");
+  assert.equal(ingredient("deux litres d’eau", packs).name, "eau");
+});
+
+test("Android and browser shares agree on pieces, packs and decimal litres", () => {
+  const fixtures = readFileSync(new URL("../../app/src/test/resources/share-roundtrip.txt", import.meta.url), "utf8").trim().split("\n");
+  assert.equal(fixtures.length, 15);
+  for (const line of fixtures) {
+    const [locale, unit, name, phone, web] = line.split("|");
+    const dictionary = JSON.parse(readFileSync(new URL("../locales/" + locale + ".json", import.meta.url), "utf8"));
+    const quantity = unit === "LITRE" ? 1.5 : 2;
+    assert.equal(sharedLine({ name, unit, quantity, note: "private" }, false, locale, key => dictionary[key]), web);
+    const note = markdownDocument("# Market\n" + phone, packs);
+    assert.equal(note.entries.length, 1);
+    const item = ingredient(note.entries[0], packs);
+    assert.deepEqual([item.name, item.unit, item.quantity], [name, unit, quantity]);
+  }
 });

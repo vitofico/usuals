@@ -59,8 +59,8 @@ export class ListFeed {
   constructor({ store, transport = request, visible = () => !document.hidden, delay = (ms, wake) => {
     const timer = setTimeout(wake, ms);
     return () => clearTimeout(timer);
-  }, onUpdate = () => {}, onStatus = () => {}, onSignedOut = () => {}, onPage = () => {} }) {
-    Object.assign(this, { store, transport, visible, delay, onUpdate, onStatus, onSignedOut, onPage });
+  }, onUpdate = () => {}, onStatus = () => {}, onSignedOut = () => {}, onPage = () => {}, onDisplayError = () => {} }) {
+    Object.assign(this, { store, transport, visible, delay, onUpdate, onStatus, onSignedOut, onPage, onDisplayError });
   }
   start() {
     if (this.#running) return;
@@ -84,8 +84,15 @@ export class ListFeed {
       this.#wake = () => { cancel(); resolve(); };
     }).finally(() => { this.#wake = null; });
   }
+  #display(observer) {
+    try { observer(); return true; }
+    catch {
+      try { this.onDisplayError(); } catch { /* The error display may be unavailable too. */ }
+      return false;
+    }
+  }
   async #loop(own) {
-    let failures = 0, current = false;
+    let failures = 0, current = false, repaint = false;
     while (own === this.#generation) {
       if (!this.visible()) {
         current = false;
@@ -104,11 +111,12 @@ export class ListFeed {
         if (own !== this.#generation) return;
         if (removalGeneration !== this.store.removalGeneration) { current = false; continue; }
         const changed = this.store.apply(page);
-        this.onPage(page, { live: current && !page.reset && !page.hasMore });
+        const live = current && !page.reset && !page.hasMore;
         failures = 0;
         current = !page.hasMore;
-        this.onStatus(current ? "synced" : "syncing");
-        if (changed) this.onUpdate();
+        this.#display(() => this.onPage(page, { live }));
+        this.#display(() => this.onStatus(current ? "synced" : "syncing"));
+        if (changed || repaint) repaint = !this.#display(() => this.onUpdate());
       } catch (error) {
         if (own !== this.#generation || !scope.valid) continue;
         if (error?.code === "unauthenticated") {
@@ -117,7 +125,7 @@ export class ListFeed {
           return;
         }
         failures++;
-        this.onStatus("offline");
+        this.#display(() => this.onStatus("offline"));
         await this.#pause(Math.min(60000, 1000 * 2 ** Math.min(failures - 1, 6)));
       }
     }
@@ -151,16 +159,25 @@ export class ListsApi {
     let list = null;
     for (let at = 0; at < intents.length; at += 100) {
       let reply;
+      const before = this.store.lists.get(listId);
       try {
         reply = await this.#call(`/api/lists/${listId}/intents`,
           { method: "POST", body: { intents: intents.slice(at, at + 100) }, max: LIST_MAX });
       } catch (error) {
-        if (error?.code === "not_found") this.store.drop(listId);
+        if (error?.code === "not_found" && this.store.lists.get(listId) === before) this.store.drop(listId);
         throw error;
       }
       this.store.put(reply.list);
-      results.push(...reply.results);
-      onBatch(reply.results, at);
+      // An identical retry is a no-op even if the original intent failed.
+      const current = reply.list.projection;
+      const batch = reply.results.map(result => {
+        if (result.outcome !== "no_op") return result;
+        if (current.rejected?.[result.id]) return { ...result, outcome: "rejected" };
+        if (current.conflicts?.[result.id]) return { ...result, outcome: "conflict" };
+        return result;
+      });
+      results.push(...batch);
+      onBatch(batch, at);
       list = reply.list;
     }
     return { results, list };
@@ -170,18 +187,21 @@ export class ListsApi {
     return this.send(listId, [sent]).then((reply) => ({ ...reply, intent: sent }));
   }
   async delete(listId) {
+    const before = this.store.lists.get(listId);
     await this.#call("/api/lists/" + listId, { method: "DELETE", status: 204 });
-    this.store.drop(listId);
+    if (this.store.lists.get(listId) === before) this.store.drop(listId);
   }
   async leave(listId, userId) {
+    const before = this.store.lists.get(listId);
     await this.#call(`/api/lists/${listId}/members/${userId}`, { method: "DELETE", status: 204 });
-    this.store.drop(listId);
+    if (this.store.lists.get(listId) === before) this.store.drop(listId);
   }
   async removeMember(listId, userId) {
+    const before = this.store.lists.get(listId);
     await this.#call(`/api/lists/${listId}/members/${userId}`, { method: "DELETE", status: 204 });
     // The feed brings the list's next version; until then the person is already gone from the dialog.
     const list = this.store.lists.get(listId);
-    if (list) this.store.lists.set(listId, { ...list, members: list.members.filter((m) => m.id !== userId) });
+    if (list && list === before) this.store.lists.set(listId, { ...list, members: list.members.filter((m) => m.id !== userId) });
   }
   async addMember(listId, userId) {
     const list = await this.#call(`/api/lists/${listId}/members`, { method: "POST", body: { userId }, max: LIST_MAX });

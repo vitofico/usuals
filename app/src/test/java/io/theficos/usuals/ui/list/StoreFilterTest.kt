@@ -19,6 +19,12 @@ class StoreFilterTest {
         vm.onStoreFilter("market")
         assertThat(vm.state.value.pending.map { it.name }).containsExactly("Milk")
         assertThat(vm.state.value.stores).containsExactly("bakery", "market").inOrder()
+        val selected = store.current.first()
+        store.remove(selected.id, null)
+        assertThat(vm.state.value.pending).isEmpty()
+        assertThat(vm.state.value.selectedStore).isEqualTo("market")
+        store.add(listOf(selected))
+        assertThat(vm.state.value.pending.map { it.name }).containsExactly("Milk")
         vm.onStoreFilter(null)
         assertThat(vm.state.value.pending).hasSize(2)
     }

@@ -53,13 +53,6 @@ fun ShoppingToolsSheet(
                 }
                 if (preferences.unavailable) Text(stringResource(R.string.shopping_preferences_unavailable))
                 else {
-                    Text(stringResource(R.string.quiet_favorites_intro), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (preferences.portable.favorites.isEmpty()) Text(stringResource(R.string.shopping_no_favorites), style = MaterialTheme.typography.bodyMedium)
-                    preferences.portable.favorites.forEach { favorite ->
-                        FavoriteRow(favorite, favorite.id in alreadyAdded, onAdd) { update { it.unpin(favorite.id) } }
-                    }
-                    onPacks?.let { TextButton(onClick = it, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.pack_title)) } }
-                    HorizontalDivider()
                     DisclosureSection(stringResource(R.string.quiet_shopping_preferences), preferencesOpen, { preferencesOpen = it }) {
                         Choice(R.string.shopping_mode, preferences.mode) { enabled -> update { it.mode(enabled) } }
                         Choice(R.string.shopping_keep_awake, preferences.keepAwake) { enabled -> update { it.keepAwake(enabled) } }
@@ -87,6 +80,12 @@ fun ShoppingToolsSheet(
                             Text(stringResource(R.string.shopping_reset_order))
                         }
                     }
+                    Text(stringResource(R.string.quiet_favorites_intro), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (preferences.portable.favorites.isEmpty()) Text(stringResource(R.string.shopping_no_favorites), style = MaterialTheme.typography.bodyMedium)
+                    preferences.portable.favorites.forEach { favorite ->
+                        FavoriteRow(favorite, favorite.id in alreadyAdded, onAdd) { update { it.unpin(favorite.id) } }
+                    }
+                    onPacks?.let { TextButton(onClick = it, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.pack_title)) } }
                 }
                 Spacer(Modifier.height(4.dp))
             }

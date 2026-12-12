@@ -11,3 +11,13 @@ data class ArchiveListPreview(val name: String, val copy: Boolean, val items: In
 data class ShoppingArchivePreview(val lists: List<ArchiveListPreview>, val receipts: Int = 0, val agedOut: Int = 0) {
     val skipped get() = lists.sumOf { it.skipped }
 }
+
+data class ArchiveDestination(val existing: ListEntity?, val copyRequired: Boolean)
+
+/** A locally restored list may later be uploaded with archiveSource == id. It cannot be its own account copy. */
+fun List<ListEntity>.archiveDestination(source: String, shared: Boolean): ArchiveDestination {
+    val original = firstOrNull { it.id == source }
+    val copy = shared || original?.synced == true
+    val existing = if (copy) firstOrNull { it.id != source && it.archiveSource == source } else original
+    return ArchiveDestination(existing, copy)
+}

@@ -46,6 +46,7 @@ class IngredientLineParser(
             measure = words.take(count + 1).joinToString(" ")
             text = words.drop(count + 1).joinToString(" ").trimStart('/', ' ')
             if (foldToken(text.substringBefore(' ')) in connectors) text = text.substringAfter(' ', "")
+            else text = stripElision(text)
         }
         var parsed = parser.parseIngredientLine(text) ?: return null
         // A metric equivalent explicitly printed by the author can be used without conversion.

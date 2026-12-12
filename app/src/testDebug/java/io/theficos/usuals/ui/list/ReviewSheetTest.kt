@@ -40,6 +40,28 @@ class ReviewSheetTest {
         assertThat(mutes).isEqualTo(1)
     }
 
+    @Test fun optional_quantity_keeps_plain_add_and_continue_offers_an_explicit_restart() {
+        var amountAdds = 0
+        var restart = false
+        val quantity = io.theficos.usuals.model.Quantity.pieces(2)
+        val session = ReviewSession("list", listOf(candidate.copy(quantityHint = quantity)))
+        val paused = androidx.compose.runtime.mutableStateOf(false)
+        compose.setContent {
+            UsualsTheme {
+                ReviewSheet(session.copy(awaitingResume = paused.value), {}, {}, {}, {}, {}, {},
+                    onAddQuantity = { amountAdds++ }, onResume = { restart = it })
+            }
+        }
+        compose.onNodeWithTag("review_add").assertIsDisplayed()
+        compose.onNodeWithTag("review_add_quantity").performScrollTo().performClick()
+        assertThat(amountAdds).isEqualTo(1)
+        compose.runOnIdle { paused.value = true }
+        compose.onNodeWithTag("review_add").assertDoesNotExist()
+        compose.onNodeWithTag("review_resume").assertIsDisplayed()
+        compose.onNodeWithTag("review_restart").performClick()
+        assertThat(restart).isTrue()
+    }
+
     @Test fun busy_sheet_disables_choices_and_undo() {
         show(ReviewSession("list", listOf(candidate), startedAt = RepeatPlanner.DAY_MILLIS,
             busy = true, last = ReviewChoice(0)))

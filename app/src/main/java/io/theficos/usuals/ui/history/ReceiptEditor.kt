@@ -8,13 +8,13 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
 
-enum class ReceiptProblem { READ, SAVE, NOT_CONFIGURED, NO_IMAGES, BUDGET, EMPTY, DATE, SCOPE, MODEL, CONNECTION_CHANGED }
+enum class ReceiptProblem { READ, SAVE, NOT_CONFIGURED, NO_IMAGES, UNREACHABLE, NO_STRUCTURE, BUDGET, EMPTY, DATE, SCOPE, MODEL, CONNECTION_CHANGED }
 class ReceiptFailure(val problem: ReceiptProblem) : Exception(problem.name)
 
 data class ReceiptDraft(val id: String = UUID.randomUUID().toString(), val scope: String, val trip: String? = null,
     val date: String, val image: ModelImage? = null, val text: String? = null, val busy: Boolean = false,
     val saving: Boolean = false, val existing: Boolean = false, val problem: ReceiptProblem? = null,
-    val preview: List<ReceiptLinePreview> = emptyList(), val disclosure: io.theficos.usuals.ui.recipe.ModelDisclosure = io.theficos.usuals.ui.recipe.ModelDisclosure())
+    val previewPending: Boolean = false, val preview: List<ReceiptLinePreview> = emptyList(), val disclosure: io.theficos.usuals.ui.recipe.ModelDisclosure = io.theficos.usuals.ui.recipe.ModelDisclosure())
 
 data class ReceiptLinePreview(val number: Int, val source: String, val item: io.theficos.usuals.parse.ParsedItem?)
 
@@ -50,16 +50,39 @@ class ReceiptEditor(private val scope: CoroutineScope, private val store: Receip
     private val mutable = MutableStateFlow<ReceiptDraft?>(null)
     val state: StateFlow<ReceiptDraft?> = mutable
     private var job: Job? = null
-    fun scopeChanged(selected: String) { if (mutable.value?.scope != selected) { job?.cancel(); mutable.value = null } }
-    fun open(selected: String, trip: String? = null, date: String = today()) {
+    private var previewJob: Job? = null
+    private fun cancelJobs() {
         job?.cancel()
+        previewJob?.cancel()
+    }
+    fun scopeChanged(selected: String) { if (mutable.value?.scope != selected) { cancelJobs(); mutable.value = null } }
+    fun open(selected: String, trip: String? = null, date: String = today()) {
+        cancelJobs()
         val draft = ReceiptDraft(scope = selected, trip = trip, date = date, busy = trip != null, disclosure = store.disclosure())
         mutable.value = draft
         if (trip != null) run(draft) { draft.copy(image = store.load(selected, trip), busy = false).let { it.copy(existing = it.image != null) } }
     }
-    fun close() { if (mutable.value?.saving != true) { job?.cancel(); mutable.value = null } }
+    fun close() { if (mutable.value?.saving != true) { cancelJobs(); mutable.value = null } }
     fun date(value: String) { mutable.value?.takeUnless { it.busy }?.let { mutable.value = it.copy(date = value, problem = null) } }
-    fun text(value: String) { if (value.length <= 30_000) mutable.value?.takeUnless { it.busy }?.let { mutable.value = it.copy(text = value, problem = null, preview = store.preview(value)) } }
+    private fun shortPreview(value: String) = value.length <= 512 && value.count { it == '\n' } < 20
+
+    fun text(value: String) {
+        val draft = mutable.value?.takeUnless { it.busy || value.length > 30_000 } ?: return
+        previewJob?.cancel()
+        val edited = draft.copy(text = value, problem = null, preview = emptyList(), previewPending = false)
+        if (shortPreview(value)) {
+            mutable.value = edited.copy(preview = store.preview(value))
+            return
+        }
+        mutable.value = edited.copy(previewPending = true)
+        previewJob = scope.launch {
+            val lines = withContext(Dispatchers.Default) { store.preview(value) }
+            val current = mutable.value ?: return@launch
+            if (current.id == edited.id && current.text == value) {
+                mutable.value = current.copy(preview = lines, previewPending = false)
+            }
+        }
+    }
     fun cameraUri(): String? = try { store.cameraUri() } catch (_: Exception) { failed(ReceiptProblem.READ); null }
     fun releaseCamera(uri: String) = store.releaseCamera(uri)
     fun failed(problem: ReceiptProblem = ReceiptProblem.READ) { mutable.value = mutable.value?.copy(busy = false, saving = false, problem = problem) }
@@ -67,11 +90,11 @@ class ReceiptEditor(private val scope: CoroutineScope, private val store: Receip
         val draft = mutable.value?.takeUnless { it.busy } ?: return
         run(draft) {
             val image = try { store.photo(uri) } finally { store.releaseCamera(uri) }
-            draft.copy(image = image, text = null, existing = false, busy = false)
+            draft.copy(image = image, text = null, existing = false, busy = false, preview = emptyList(), previewPending = false)
         }
     }
     fun read() {
-        val draft = mutable.value?.takeUnless { it.busy || it.trip != null } ?: return
+        val draft = mutable.value?.takeUnless { it.busy || it.previewPending || it.trip != null } ?: return
         val image = draft.image ?: return
         val recipient = store.disclosure()
         if (recipient != draft.disclosure) {
@@ -83,11 +106,13 @@ class ReceiptEditor(private val scope: CoroutineScope, private val store: Receip
                 catch (cancelled: CancellationException) { throw cancelled }
                 catch (failure: ReceiptFailure) { throw failure }
                 catch (_: Exception) { throw ReceiptFailure(ReceiptProblem.MODEL) }
-            draft.copy(text = text, busy = false, preview = store.preview(text))
+            val lines = if (shortPreview(text)) store.preview(text)
+                else withContext(Dispatchers.Default) { store.preview(text) }
+            draft.copy(text = text, busy = false, previewPending = false, preview = lines)
         }
     }
     fun save() {
-        val draft = mutable.value?.takeUnless { it.busy } ?: return
+        val draft = mutable.value?.takeUnless { it.busy || it.previewPending || it.preview.any { line -> line.item == null } } ?: return
         val image = draft.image ?: return
         val date = if (draft.trip != null) 0L else try { LocalDate.parse(draft.date).also { require(!it.isAfter(LocalDate.parse(today()))) }.atStartOfDay(zone).toInstant().toEpochMilli() }
             catch (_: Exception) { failed(ReceiptProblem.DATE); return }

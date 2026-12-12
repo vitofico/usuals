@@ -6,7 +6,8 @@ import io.theficos.usuals.llm.ModelImage
 import io.theficos.usuals.ui.history.ScopedHistoryStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -22,11 +23,25 @@ internal class ReceiptHistoryStore(private val delegate: ScopedHistoryStore, pri
     private val recoveryState = kotlinx.coroutines.flow.MutableStateFlow(io.theficos.usuals.ui.history.ArchiveRecoveryStatus())
     override val recovery = recoveryState
     private suspend fun tryRecovery() { try { recover() } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled } catch (_: Exception) { } }
-    override fun observeShopping() = flow { tryRecovery(); receipts.maintain(); emitAll(delegate.observeShopping()) }
-    override fun observe() = flow { tryRecovery(); receipts.maintain(); emitAll(delegate.observe()) }
+    private fun <T> observeAfterRecovery(source: () -> Flow<T>) = flow {
+        tryRecovery()
+        var first = true
+        source().collect { snapshot ->
+            emit(snapshot)
+            if (first) {
+                first = false
+                if (!recoveryState.value.pending) receipts.maintain()
+            }
+        }
+    }
+    override fun observeShopping() = observeAfterRecovery(delegate::observeShopping)
+    override fun observe() = observeAfterRecovery(delegate::observe)
     override suspend fun retryRecovery() { recover() }
     override suspend fun discardRecovery() = withContext(Dispatchers.IO) { restoring.withLock { journal?.clear(); recoveryState.value = io.theficos.usuals.ui.history.ArchiveRecoveryStatus() } }
-    override suspend fun receiptCount() = receipts.photoCount()
+    override suspend fun exportSummary(): io.theficos.usuals.ui.history.ArchiveSummary {
+        recover()
+        return receipts.exportSummary()
+    }
     override suspend fun exportJson() = exportJson(true)
     override suspend fun exportJson(includeReceipts: Boolean): String {
         val output = java.io.ByteArrayOutputStream()
@@ -50,44 +65,63 @@ internal class ReceiptHistoryStore(private val delegate: ScopedHistoryStore, pri
         if (includeReceipts) receipts.writePhotos(bounded, trips.mapValues { it.value.toSet() })
         bounded.write("]}".toByteArray())
     }
-    private suspend fun prepared(text: String): Pair<String, List<ArchivedReceipt>> {
+    private data class Prepared(val base: String, val receipts: Int = 0, val legacy: Boolean = false)
+    private fun prepared(text: String, retain: MutableList<ArchivedReceipt>? = null): Prepared {
         ShoppingArchiveContract.checkSize(text)
         val root = Json.parseToJsonElement(text).jsonObject
-        if (root["formatVersion"]?.jsonPrimitive?.intOrNull != 4) return text to emptyList()
+        if ("occasionPacks" in root) return Prepared(text)
+        val version = root["formatVersion"]?.jsonPrimitive?.intOrNull
+        if (version != 4) return Prepared(text, legacy = version == 1)
         val entries = root.getValue("receipts").jsonArray
         val shared = root.getValue("lists").jsonArray.map { it.jsonObject }.filter { it["shared"]?.jsonPrimitive?.booleanOrNull == true }
             .map { it.getValue("id").jsonPrimitive.content }.toSet()
-        val photos = entries.map { entry ->
+        val trips = root.getValue("trips").jsonArray.map { it.jsonObject }.map { it.getValue("listId").jsonPrimitive.content to it.getValue("id").jsonPrimitive.content }.toSet()
+        val seen = mutableSetOf<Pair<String, String>>()
+        for (entry in entries) {
             val value = entry.jsonObject
+            val scope = value.getValue("listId").jsonPrimitive.content
+            val trip = value.getValue("tripId").jsonPrimitive.content
+            require((scope to trip) in trips && seen.add(scope to trip))
             val encoded = value.getValue("jpeg").jsonPrimitive.content
             require(encoded.length <= ModelImage.MAX_BYTES * 4 / 3 + 8)
-            ArchivedReceipt(value.getValue("listId").jsonPrimitive.content, value.getValue("tripId").jsonPrimitive.content,
-                images.preparePhoto(Base64.getDecoder().decode(encoded)), value.getValue("listId").jsonPrimitive.content in shared)
+            val photo = images.preparePhoto(Base64.getDecoder().decode(encoded))
+            // A preview validates every image but retains only trip identities.
+            retain?.add(ArchivedReceipt(scope, trip, photo, scope in shared))
         }
-        require(photos.map { it.scope to it.trip }.distinct().size == photos.size)
-        val trips = root.getValue("trips").jsonArray.map { it.jsonObject }.map { it.getValue("listId").jsonPrimitive.content to it.getValue("id").jsonPrimitive.content }.toSet()
-        require(photos.all { it.scope to it.trip in trips })
-        return JsonObject(root - "receipts" + ("formatVersion" to JsonPrimitive(3))).toString() to photos
+        return Prepared(JsonObject(root - "receipts" + ("formatVersion" to JsonPrimitive(3))).toString(), entries.size)
     }
     override suspend fun previewJson(text: String): ShoppingArchivePreview = withContext(Dispatchers.IO) {
-        val (base, photos) = prepared(text)
-        delegate.previewJson(base).copy(receipts = photos.size)
+        val (base, count) = prepared(text)
+        delegate.previewJson(base).copy(receipts = count)
     }
-    override suspend fun importJson(text: String) = withContext(Dispatchers.IO) { restoring.withLock {
+    override suspend fun importJson(text: String) = importReviewedJson(text, database.listDao().selected())
+    override suspend fun importReviewedJson(text: String, scope: String) = withContext(Dispatchers.IO) { restoring.withLock {
         recoverLocked()
         val account = binding()
-        val (base, photos) = prepared(text)
-        delegate.previewJson(base)
+        val photos = mutableListOf<ArchivedReceipt>()
+        val input = prepared(text, photos)
+        val destination = scope.takeIf { input.legacy }
+        delegate.previewJson(input.base)
         requireBinding(account)
-        journal?.stage(text, account)
-        try { apply(base, photos, account); journal?.clear(); recoveryState.value = io.theficos.usuals.ui.history.ArchiveRecoveryStatus() }
+        requireDestination(input, destination)
+        journal?.stage(text, account, destination)
+        try { apply(input, photos, account, destination); journal?.clear(); recoveryState.value = io.theficos.usuals.ui.history.ArchiveRecoveryStatus() }
         catch (failure: Exception) { recoveryState.value = io.theficos.usuals.ui.history.ArchiveRecoveryStatus(journal != null, failure is ShoppingArchiveFailure && failure.problem == ArchiveProblem.RECOVERY); throw failure }
     } }
-    private suspend fun apply(base: String, photos: List<ArchivedReceipt>, expected: String) {
+    private suspend fun requireDestination(input: Prepared, destination: String?) {
+        if (input.legacy && (destination == null || destination != database.listDao().selected() ||
+                database.listDao().find(destination)?.archived != false)) throw ShoppingArchiveFailure(ArchiveProblem.RECOVERY)
+    }
+    private suspend fun apply(input: Prepared, photos: List<ArchivedReceipt>, expected: String, destination: String?) {
         // If any non-Room write fails, the journal remains and the next attempt finishes the same import.
         commit {
             requireBinding(expected)
-            database.withTransaction { requireBinding(expected); delegate.importJson(base); receipts.importPhotos(photos) }
+            database.withTransaction {
+                requireBinding(expected)
+                requireDestination(input, destination)
+                delegate.importJson(input.base)
+                receipts.importPhotos(photos)
+            }
         }
     }
     suspend fun recover() = withContext(Dispatchers.IO) { restoring.withLock {
@@ -100,9 +134,10 @@ internal class ReceiptHistoryStore(private val delegate: ScopedHistoryStore, pri
     private fun requireBinding(expected: String) { if (binding() != expected) throw ShoppingArchiveFailure(ArchiveProblem.RECOVERY) }
     private suspend fun recoverLocked() {
         val account = binding()
-        val pending = journal?.read(account) ?: return
-        val (base, photos) = prepared(pending)
-        apply(base, photos, account)
+        val pending = journal?.readEntry(account) ?: return
+        val photos = mutableListOf<ArchivedReceipt>()
+        val input = prepared(pending.text, photos)
+        apply(input, photos, account, pending.destination)
         journal.clear()
     }
 }

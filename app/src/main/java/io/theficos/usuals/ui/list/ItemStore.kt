@@ -43,4 +43,5 @@ data class CapturedDraft(
     val gtin: io.theficos.usuals.model.Gtin? = null,
     val fromSuggestion: Boolean = false,
     val store: String? = null,
+    val expectedScope: String? = null,
 )

@@ -17,6 +17,18 @@ class SharedNotificationsTest {
     private fun page(list: SharedList = list(), reset: Boolean = false) = ListChanges("cursor", reset, false, listOf(list), emptyList())
     private fun enabled(): SharedNotifications = controller().also { it.bind("account"); it.receive("account", page(), true); it.configure(true); now++ }
 
+    @Test fun idlePagesSkipPersistenceButRebindAfterAnAccountChange() {
+        var writes = 0
+        val c = SharedNotifications({ null }, { writes++ }, {}, {})
+        val idle = page().copy(lists = emptyList())
+        c.bind("first")
+        repeat(10) { c.receive("first", idle, false) }
+        assertThat(writes).isEqualTo(1)
+        c.receive("second", idle, true)
+        assertThat(c.account()).isEqualTo("second")
+        assertThat(writes).isEqualTo(2)
+    }
+
     @Test fun defaultsAndInitialOrResetSnapshotsNeverNotify() {
         val c = controller(); c.bind("account")
         assertThat(c.state.value.enabled).isFalse()

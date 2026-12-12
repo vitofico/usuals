@@ -8,7 +8,7 @@ La consulta opcional de Open Food Facts identifica envases y muestra marca, tama
 
 Si quieres, inicia sesión en tu propio servidor Usuals: tus listas se mantienen sincronizadas entre el teléfono y la aplicación web, y puedes compartir cualquier lista con personas que tengan cuenta en ese servidor. Conecta el teléfono escaneando un código QR de la aplicación web. El servidor puede leer las listas que guarda, así que elige uno de confianza. La web admite contraseñas locales o SSO configurado. Las listas de un teléfono sin sesión iniciada nunca salen de él.
 
-Tres temas con modo oscuro, tutorial inicial, widget, exportación e importación del historial e interfaz en español, inglés, italiano, francés y alemán.
+Temas a elegir con modo oscuro, tutorial inicial, widget, exportación e importación del historial e interfaz en español, inglés, italiano, francés y alemán.
 
 Sin anuncios, analítica, informes de errores ni Google Play Services. La consulta de productos y los modelos están desactivados inicialmente. La voz usa el servicio de reconocimiento de Android elegido, que puede procesar audio fuera del teléfono. El teclado funciona sin conexión. Las consultas de recetas y productos salen directamente del dispositivo. La copia de seguridad en la nube está excluida; las credenciales no forman parte de las exportaciones.
 

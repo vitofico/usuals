@@ -28,7 +28,7 @@ class ReviewViewModelTest {
     private var ids = 0
     private val smart = object : SmartStore by NoSmartStore {
         override fun review(now: Long, history: HistorySnapshot, active: List<Item>) = ReviewRanker().rank(now, history, active)
-        override suspend fun addReviewed(key: String, scope: String, now: Long): ReviewAddResult {
+        override suspend fun addReviewed(key: String, scope: String, now: Long, quantity: Quantity?): ReviewAddResult {
             calls++
             gate?.await()
             check(!fail)
@@ -57,13 +57,14 @@ class ReviewViewModelTest {
             return true
         }
     }
-    private fun vm(): ListViewModel {
+    private val accountChanges = kotlinx.coroutines.flow.MutableSharedFlow<Unit>()
+    private fun vm(compute: kotlinx.coroutines.CoroutineDispatcher = main.dispatcher): ListViewModel {
         val history = object : ScopedHistoryStore, io.theficos.usuals.ui.history.HistoryStore by NoHistoryStore {
             override fun observeShopping() = snapshots
         }
         val directory = object : ListDirectoryStore by NoListDirectory { override fun observe() = lists }
         return ListViewModel(FakeItemStore(), LocalUtteranceParser(), FakeSpeechSource(), clock = { now },
-            historyStore = history, smartStore = smart, directoryStore = directory, compute = main.dispatcher)
+            historyStore = history, smartStore = smart, directoryStore = directory, compute = compute, reviewAccountChanges = accountChanges)
     }
 
     @Test fun `skip undo and bounded rounds keep history and preferences unchanged`() = runTest(main.dispatcher) {
@@ -120,6 +121,44 @@ class ReviewViewModelTest {
         vm.onAddReview(); runCurrent()
         assertThat(snapshots.value.items).hasSize(1)
         assertThat(vm.state.value.review!!.problem).isNull()
+    }
+
+    @Test fun `continue rechecks skips and remote changes and drops undo across sessions`() = runTest(main.dispatcher) {
+        val vm = vm()
+        vm.onOpenReview()
+        val original = vm.state.value.review!!.queue
+        repeat(3) { vm.onSkipReview() }
+        vm.onCloseReview()
+        vm.onOpenReview()
+        assertThat(vm.state.value.review!!.awaitingResume).isTrue()
+        val key = original[3].key
+        snapshots.value = snapshots.value.copy(items = listOf(Item(ItemId("remote"), key, key, key, createdAt = now, updatedAt = now)))
+        runCurrent()
+        vm.onResumeReview(false)
+        assertThat(vm.state.value.review!!.current).isEqualTo(original[4])
+        assertThat(vm.state.value.review!!.last).isNull()
+        vm.onCloseReview()
+        vm.onOpenReview()
+        vm.onResumeReview(true)
+        assertThat(vm.state.value.review!!.current).isEqualTo(original.first())
+        vm.onSkipReview()
+        vm.onCloseReview()
+        accountChanges.emit(Unit)
+        runCurrent()
+        vm.onOpenReview()
+        assertThat(vm.state.value.review!!.awaitingResume).isFalse()
+    }
+
+    @Test fun `account change while ranking cannot reopen a previous session`() = runTest(main.dispatcher) {
+        val vm = vm(kotlinx.coroutines.test.StandardTestDispatcher(testScheduler))
+        runCurrent()
+        vm.onOpenReview()
+        accountChanges.emit(Unit)
+        runCurrent()
+        assertThat(vm.state.value.review).isNull()
+        vm.onOpenReview()
+        runCurrent()
+        assertThat(vm.state.value.review).isNotNull()
     }
 
     @Test fun `live additions advance without reordering and changing lists closes review`() = runTest(main.dispatcher) {

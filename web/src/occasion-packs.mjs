@@ -1,6 +1,6 @@
+import { isUnit } from "./units.mjs";
 import { categories } from "./categories.mjs";
 import { decimal } from "./intents.mjs";
-export const units = ["PIECE", "PACK", "GRAM", "KILOGRAM", "MILLILITRE", "LITRE"];
 function canonicalGtin(value) {
   if (typeof value !== "string" || !/^(?:\d{8}|\d{12}|\d{13})$/.test(value)) return null;
   const code = value.padStart(13, "0");
@@ -16,7 +16,7 @@ export function validatePacks(packs) {
     for (const item of pack.items) {
       if (typeof item?.id !== "string" || !item.id.trim() || item.id.length > 100 || rows.has(item.id) ||
           typeof item.name !== "string" || !/[\p{L}\p{N}]/u.test(item.name) || item.name.length > 500 ||
-          ((item.amount == null) !== (item.unit == null)) || item.amount != null && (typeof item.amount !== "number" || !Number.isFinite(item.amount) || item.amount < 0 || !units.includes(item.unit)) ||
+          ((item.amount == null) !== (item.unit == null)) || item.amount != null && (typeof item.amount !== "number" || !Number.isFinite(item.amount) || item.amount < 0 || !isUnit(item.unit)) ||
           item.note != null && (typeof item.note !== "string" || item.note.length > 1000) ||
           item.store != null && (typeof item.store !== "string" || item.store.length > 80) ||
           item.category != null && !categories.includes(item.category) ||
@@ -33,17 +33,33 @@ export function packItem(facts, category = null) {
   return { id: crypto.randomUUID(), name: facts.name, amount: facts.quantity == null ? null : Number(facts.quantity),
     unit: facts.unit ?? null, note: facts.note ?? null, store: facts.store ?? null, gtin: facts.gtin ?? null, category };
 }
+// Android writes null defaults and orders fields differently. Item order still matters.
+function samePack(saved, incoming) {
+  function sameRecord(a, b) {
+    return Object.keys({ ...a, ...b }).every(key => (a[key] ?? null) === (b[key] ?? null));
+  }
+  const { items, ...header } = saved, { items: other, ...otherHeader } = incoming;
+  return sameRecord(header, otherHeader) && items.length === other.length &&
+    items.every((row, i) => sameRecord(row, other[i]));
+}
 export function mergePacks(current, incoming) {
   validatePacks(current); validatePacks(incoming);
   const existing = new Map(current.map(pack => [pack.id, pack]));
   for (const pack of incoming) {
-    if (existing.has(pack.id) && JSON.stringify(existing.get(pack.id)) !== JSON.stringify(pack)) throw new Error("pack conflict");
-    existing.set(pack.id, pack);
+    if (!existing.has(pack.id)) existing.set(pack.id, pack);
+    else if (!samePack(existing.get(pack.id), pack)) throw new Error("pack conflict");
   }
   return validatePacks([...existing.values()]);
 }
+export class PackVersionError extends Error {}
 export function readPackArchive(text) {
   if (new TextEncoder().encode(text).length > 10 * 1024 * 1024) throw new Error("archive too large");
   const value = JSON.parse(text);
-  return validatePacks(value.occasionPacks ?? value.personalShopping?.packs);
+  if (Object.hasOwn(value, "occasionPacks")) {
+    if (value.formatVersion !== 1) throw new PackVersionError();
+    if (Object.keys(value).length !== 2) throw new Error("ambiguous pack archive");
+    return validatePacks(value.occasionPacks);
+  }
+  if (![3, 4].includes(value.formatVersion)) throw new PackVersionError();
+  return validatePacks(value.personalShopping?.packs);
 }

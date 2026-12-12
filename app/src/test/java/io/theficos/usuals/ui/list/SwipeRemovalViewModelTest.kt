@@ -92,6 +92,7 @@ class SwipeRemovalViewModelTest {
         vm.onCommitSwipeRemoval(vm.state.value.swipeRemoval!!.token)
         assertThat(vm.state.value.pending.single().id).isEqualTo(ItemId("milk"))
         assertThat(vm.state.value.historyError).isTrue()
+        assertThat(vm.state.value.listProblem).isEqualTo(ListProblem.REMOVAL)
     }
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)

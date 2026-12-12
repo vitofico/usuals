@@ -21,7 +21,7 @@ class QuietShoppingToolsTest {
     @get:Rule val compose = createComposeRule()
     private val milk = SavedShoppingItem("milk", "Milk", 2.0, "LITRE", store = "Market")
 
-    @Test fun `saved items lead and optional shopping controls start closed`() {
+    @Test fun `saved items remain visible below collapsed shopping controls`() {
         val preferences = ShoppingPreferences(portable = PortableShoppingPreferences(listOf(milk)))
         compose.setContent { UsualsTheme { ShoppingToolsSheet(preferences, null, {}, {}, {}, alreadyAdded = setOf(milk.id)) } }
         compose.onNodeWithText("Favourites").assertIsDisplayed()
@@ -52,7 +52,7 @@ class QuietShoppingToolsTest {
     }
 
     @Test fun `close remains visible with large text and many saved items`() {
-        val preferences = ShoppingPreferences(portable = PortableShoppingPreferences((1..12).map { milk.copy(id = "milk-$it", name = "Milk $it") }))
+        val preferences = ShoppingPreferences(portable = PortableShoppingPreferences((1..50).map { milk.copy(id = "milk-$it", name = "Milk $it") }))
         compose.setContent {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, 1.6f)) {
@@ -60,6 +60,7 @@ class QuietShoppingToolsTest {
             }
         }
         compose.onNodeWithText("Close").assertIsDisplayed()
+        compose.onNodeWithText("Aisle order").assertIsDisplayed()
         compose.onNodeWithText("Shopping preferences").performScrollTo().performClick()
         compose.onNodeWithText("Close").assertIsDisplayed()
     }

@@ -49,4 +49,15 @@
     <string name="history_deleted">Courses supprimées de l’historique.</string>
     <string name="history_delete_unsupported">Mettez à jour votre serveur Usuals pour supprimer les courses enregistrées.</string>
     <string name="history_shop_options">Options des courses</string>
+    <string name="history_clear_selection">Effacer la sélection</string>
+    <string name="history_select_matches">Sélectionner les résultats</string>
+    <string name="history_unselect_matches">Désélectionner les résultats</string>
+    <string name="history_unselect_trip">Désélectionner ces courses</string>
+    <string name="history_clear_search">Effacer la recherche</string>
+    <string name="history_trip_contents">Courses complètes · %1$d achats dont %2$s</string>
+    <string name="history_one_purchase">Courses complètes · %1$s</string>
+    <string name="undo_not_available">Impossible d’annuler ces courses. Vérifiez l’historique et la liste avant de rajouter des articles.</string>
+    <string name="first_shop_hint">Ajoutez à nouveau ces articles depuis l’historique. Après un jour, vos achats peuvent figurer parmi vos habituels.</string>
+    <string name="first_shop_view">Voir les courses enregistrées</string>
+    <string name="finish_retention">Certains articles sont antérieurs aux 5 000 derniers achats et absents de l’historique (%1$d). Vous pouvez encore annuler ces courses.</string>
 </resources>

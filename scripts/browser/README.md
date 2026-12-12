@@ -5,7 +5,9 @@ and intercepts account/list calls with synthetic responses. It never uses an
 existing browser profile, account, deployment or provider. The synthetic intent
 handler is a UI fixture, not a substitute for server reducer/protocol tests.
 
-The pilot was verified with Playwright 1.62.1 and axe-core 4.11.0. Use a
+The browser CI job runs Chromium with Playwright 1.62.1 and axe-core 4.11.0.
+It requires scans at both widths and retains synthetic reports and screenshots
+for three days. To run locally, use a
 host-installed Playwright module and its matching Chromium or WebKit:
 
 ```sh
@@ -78,9 +80,17 @@ when finished. This host script performs ADB actions only when explicitly run;
 it does not build APKs or invoke Gradle.
 
 
-For automated release checks, include `[device-qa]` in the description of a
-same-repository pull request before pushing. Its isolated Linux runner builds a
-fresh app and instrumentation pair and provisions a temporary Android 13 AVD.
-The device job runs the phone accessibility suite at normal and large font
-sizes, then runs the paired journey against the disposable preview. A physical
-TalkBack and widget resize pass remains a separate release check.
+## Optional device jobs
+
+Include the marker in a same-repository PR description **before pushing**
+to select a fresh hosted Android 13 AVD. Each job uses its own runner.
+
+| Marker | Checks |
+| --- | --- |
+| `[device-qa]` | Paired debug APKs, synthetic timings, filtered Finish shop with concurrent edits, accessibility at normal and large font sizes and the paired journey. Only the stage markers and bounded timing measures are uploaded as device evidence. |
+| `[optimized-qa]` | Clean unsigned optimized builds of the PR base and candidate. The job signs both with one disposable debug identity, adds and checks an item offline on the base, installs the candidate over it and verifies restart, Finish and Undo. The two unsigned digests appear in the job log. No test-signed APK or key is uploaded. |
+
+The optimized journey expects the default English setup and the base version's
+guided tour. When changing their labels, account for both versions in
+`optimized-upgrade.py`. Neither job runs against a user installation. Physical
+TalkBack, optical barcode recognition and widget resize checks remain separate.

@@ -91,8 +91,10 @@ The final local image/profile evidence is recorded in the release checklist.
 one CPU with a read-only identity mount. It checks non-root/least-privilege roles,
 private metrics, anonymous admission and authenticated near-limit list uploads,
 followed by successful catch-up reads. Results record accepted/shed requests,
-response time and sampled memory. Its peak sits close to 512 MiB, so
-`k8s/relay.yaml` allows 768 MiB. This remains a local, single-server stress check;
+accepted-only p95 response time and sampled memory. A run with all concurrent
+catch-up reads shed reports no accepted percentile and fails even if the
+post-load read recovers. Run `server/scripts/profile-local --relay-memory-mib 768`
+for a second comparison at the limit from `k8s/relay.yaml`. This remains a local, single-server stress check;
 long-duration capacity, live network policy and encrypted off-site recovery
 remain separate gates.
 

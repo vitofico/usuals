@@ -21,6 +21,11 @@ class ShoppingToolsTest {
         assertThat(restored.state.value.mode).isTrue()
         restored.mode(false)
         assertThat(restored.state.value.effectiveListDensity).isEqualTo(ListDensity.STANDARD)
+        restored.listDensity(null)
+        val automatic = ShoppingToolsStore(read = { disk }, write = { disk = it })
+        assertThat(automatic.state.value.effectiveListDensity).isEqualTo(ListDensity.SNUG)
+        automatic.mode(true)
+        assertThat(automatic.state.value.effectiveListDensity).isEqualTo(ListDensity.ROOMY)
     }
 
     @Test fun `removed spacious density loads as roomy without losing other preferences`() {
@@ -123,6 +128,21 @@ class ShoppingToolsTest {
         assertThat(restored.state.value.portable.favorites.single().name).isEqualTo("Milk")
         assertThat(restored.state.value.version).isEqualTo(2)
     }
+    @Test fun `portable merge previews without a write and keeps the existing store order`() {
+        var writes = 0
+        val tools = ShoppingToolsStore(write = { writes++ })
+        val local = PortableShoppingPreferences(orders = mapOf("Corner" to listOf("DAIRY")))
+        tools.importPortable(local)
+        val incoming = PortableShoppingPreferences(orders = mapOf("Corner" to listOf("BAKERY")),
+            packs = listOf(OccasionPack("a", "Picnic")))
+        tools.validateImport(incoming)
+        assertThat(writes).isEqualTo(1)
+        repeat(2) { tools.importPortable(incoming) }
+        assertThat(writes).isEqualTo(2)
+        assertThat(tools.state.value.portable.orders).isEqualTo(local.orders)
+        assertThat(tools.state.value.portable.packs).isEqualTo(incoming.packs)
+    }
+
     @Test fun `pack failures preserve saved templates and invalid imports never replace them`() {
         val pack = OccasionPack("picnic", "Picnic", listOf(SavedShoppingItem("bread", "Bread")))
         val store = ShoppingToolsStore()

@@ -71,7 +71,7 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
 @Composable
-fun HistoryScreen(vm: HistoryViewModel, onBack: () -> Unit) {
+fun HistoryScreen(vm: HistoryViewModel, initialTrip: String? = null, onBack: () -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
     val recovery by vm.recovery.collectAsStateWithLifecycle()
     val pastWarning by vm.pastWarning.collectAsStateWithLifecycle()
@@ -99,14 +99,38 @@ fun HistoryScreen(vm: HistoryViewModel, onBack: () -> Unit) {
         DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale).withZone(ZoneId.systemDefault())
     }
     val purchases = state.visiblePurchases
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    var requestedTrip by rememberSaveable { mutableStateOf(initialTrip) }
+    val retainedSince = state.retainedSince?.takeIf { state.history.purchases.size >= io.theficos.usuals.sync.Reducer.PURCHASE_HISTORY }
+    LaunchedEffect(requestedTrip, state.history.trips, purchases) {
+        val id = requestedTrip ?: return@LaunchedEffect
+        val index = state.history.trips.indexOfFirst { it.id == id }
+        if (index < 0 || state.query.isNotBlank()) return@LaunchedEffect
+        // Search and the statistics toggle precede the trip cards, which are sliced per purchase.
+        val headerItems = 2 + (if (recovery.pending) 1 else 0) + (if (retainedSince != null) 1 else 0) +
+            (if (statsOpen) 1 + state.stats.usuals.size else 0)
+        val before = state.history.trips.take(index).sumOf { 1 + purchases[it.id].orEmpty().size }
+        listState.scrollToItem(headerItems + before)
+        requestedTrip = null
+    }
     val transfers = rememberHistoryTransfers(vm)
     val snackbar = remember { SnackbarHostState() }
     val noticeText = state.notice?.let { historyNotice(it, state.added) }
     LaunchedEffect(noticeText) { noticeText?.let { snackbar.showSnackbar(it) } }
     state.history.trips.firstOrNull { it.id == deletingTrip }?.let { trip ->
+        val all = state.history.purchases.filter { it.tripId == trip.id }
+        val example = all.take(2).joinToString(", ") { it.name.take(36) }
         AlertDialog(onDismissRequest = { deletingTrip = null },
             title = { Text(stringResource(R.string.history_delete_title, formatter.format(Instant.ofEpochMilli(trip.closedAt)))) },
-            text = { Text(stringResource(R.string.history_delete_scope, state.listName, formatter.format(Instant.ofEpochMilli(trip.closedAt))) + "\n\n" + stringResource(R.string.history_delete_help)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(stringResource(R.string.history_delete_scope, state.listName, formatter.format(Instant.ofEpochMilli(trip.closedAt))))
+                    if (all.size == 1) Text(stringResource(R.string.history_one_purchase, example))
+                    if (all.size > 1) Text(stringResource(R.string.history_trip_contents, all.size, example))
+                    if (trip.id in state.partialTrips) Text(stringResource(R.string.history_partial_trip))
+                    Text(stringResource(R.string.history_delete_help))
+                }
+            },
             confirmButton = { TextButton(onClick = { vm.deleteTrip(trip.id, state.scope); deletingTrip = null }, modifier = Modifier.testTag("history_delete_confirm")) {
                 Text(stringResource(R.string.history_delete), color = MaterialTheme.colorScheme.error)
             } },
@@ -158,13 +182,20 @@ fun HistoryScreen(vm: HistoryViewModel, onBack: () -> Unit) {
         })
     }, bottomBar = {
         if (state.selected.isNotEmpty()) Surface(modifier = Modifier.imePadding(), color = MaterialTheme.colorScheme.surface) {
-            Button(onClick = vm::rebuy, modifier = Modifier.navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp).fillMaxWidth().heightIn(min = 48.dp)) {
-                Text(stringResource(R.string.history_add_selected, state.selected.size))
+            Row(Modifier.navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth(),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                TextButton(onClick = vm::clearSelection, modifier = Modifier.weight(0.42f)) {
+                    Text(stringResource(R.string.history_clear_selection))
+                }
+                Button(onClick = vm::rebuy, modifier = Modifier.weight(0.58f).heightIn(min = 48.dp)) {
+                    Text(stringResource(R.string.history_add_selected, state.selected.size))
+                }
             }
         }
     }) { padding ->
         // No spacedBy: a trip's purchases are items of their own, drawn as one card, so the gaps are explicit.
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize().testTag("history_list").padding(padding).padding(horizontal = 20.dp),
         ) {
             if (recovery.pending) item {
@@ -208,13 +239,16 @@ fun HistoryScreen(vm: HistoryViewModel, onBack: () -> Unit) {
                 Text(stringResource(R.string.history_rebuy_review), style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
             }
-            state.retainedSince?.takeIf { state.history.purchases.size >= io.theficos.usuals.sync.Reducer.PURCHASE_HISTORY }?.let { since ->
+            retainedSince?.let { since ->
                 item { Text(stringResource(R.string.history_retained_since, formatter.format(Instant.ofEpochMilli(since))), Modifier.padding(vertical = 12.dp)) }
             }
             if (state.history.trips.isEmpty()) {
                 item { Spacer(Modifier.height(12.dp)); Text(stringResource(R.string.history_empty)) }
+            } else if (state.query.isNotBlank() && purchases.isEmpty()) item {
+                Spacer(Modifier.height(12.dp))
+                Text(stringResource(R.string.history_no_results))
+                TextButton(onClick = { vm.search("") }) { Text(stringResource(R.string.history_clear_search)) }
             }
-            if (state.query.isNotBlank() && purchases.isEmpty()) item { Spacer(Modifier.height(12.dp)); Text(stringResource(R.string.history_no_results)) }
             val zone = ZoneId.systemDefault()
             for (trip in state.history.trips) {
                 val rows = purchases[trip.id] ?: if (state.query.isBlank()) emptyList() else continue
@@ -239,7 +273,16 @@ fun HistoryScreen(vm: HistoryViewModel, onBack: () -> Unit) {
                         if (trip.id in state.partialTrips) Text(stringResource(R.string.history_partial_trip))
                         state.baskets[trip.id]?.let { io.theficos.usuals.ui.basket.BasketTripSummary(it) }
                         TextButton(onClick = { vm.openReceipt(trip.id) }) { Text(stringResource(if (trip.id in state.receiptIds) R.string.receipt_view else R.string.receipt_add)) }
-                        TextButton(onClick = { vm.selectTrip(trip.id) }) { Text(stringResource(R.string.history_select_trip)) }
+                        if (rows.isNotEmpty()) {
+                            val selected = rows.all { it.id.value in state.selected }
+                            val label = when {
+                                state.query.isNotBlank() && selected -> R.string.history_unselect_matches
+                                state.query.isNotBlank() -> R.string.history_select_matches
+                                selected -> R.string.history_unselect_trip
+                                else -> R.string.history_select_trip
+                            }
+                            TextButton(onClick = { vm.selectTrip(trip.id) }) { Text(stringResource(label)) }
+                        }
                     }
                 }
                 itemsIndexed(rows, key = { _, purchase -> "purchase:${trip.id}:${purchase.id.value}" }) { index, purchase ->

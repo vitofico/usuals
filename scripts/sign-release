@@ -19,9 +19,9 @@ test -s "$unsigned" || { echo 'Assemble :app:assembleRelease without signing var
 # Stage and verify before replacing any previously verified signed APK.
 staging=$(mktemp -d "$root/app/build/outputs/apk/release/.signing.XXXXXX")
 trap 'rm -rf "$staging"' EXIT
-image="usuals-build:$(shasum -a 256 "$root/Dockerfile" | cut -c1-12)"
+image=$("$root/scripts/build-image-name")
 docker image inspect "$image" >/dev/null 2>&1 || {
-  echo 'Build usuals-build:latest with scripts/dgradle before offline signing.' >&2; exit 2;
+  echo "Missing $image. Run scripts/dgradle --prepare-image before offline signing." >&2; exit 2;
 }
 docker run --rm --pull never --network none --read-only --tmpfs /tmp \
   --cap-drop ALL --security-opt no-new-privileges --platform linux/amd64 \

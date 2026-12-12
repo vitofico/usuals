@@ -8,6 +8,10 @@ import io.theficos.usuals.model.*
 import io.theficos.usuals.parse.InputLanguages
 import io.theficos.usuals.parse.ParsedItem
 import io.theficos.usuals.smart.*
+import io.theficos.usuals.sync.Intent
+import io.theficos.usuals.sync.Outcome
+import io.theficos.usuals.sync.Reducer
+import kotlinx.serialization.json.*
 import io.theficos.usuals.ui.list.ItemEdit
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.flow.first
@@ -70,6 +74,42 @@ class RepositorySmartStoreTest {
         assertThat(items.items()).isEmpty()
     }
 
+    @Test fun `review uses reuse for servers without occasion packs`() = runTest {
+        val scope = items.currentListId()
+        db.listDao().insert(ListEntity(scope, "Home", synced = true, created = true))
+        history.importPast(listOf(ParsedItem("milk")), now - 7 * RepeatPlanner.DAY_MILLIS)
+        val legacy = RepositorySmartStore(items, history, CategoryClassifier(InputLanguages.available),
+            HistoryRanker(), RepeatPlanner(), packSupported = { false })
+        assertThat(legacy.addReviewed("milk", scope, now)).isInstanceOf(io.theficos.usuals.ui.list.ReviewAddResult.Added::class.java)
+        assertThat(LocalReplica(db).pendingIntents(scope, 10).map { it.kind }).contains("reuse")
+        assertThat(LocalReplica(db).pendingIntents(scope, 10).map { it.kind }).doesNotContain("pack")
+    }
+
+    @Test fun `review undo queued offline preserves a first note or store edit during replay`() = runTest {
+        val scope = items.currentListId()
+        db.listDao().insert(ListEntity(scope, "Home", synced = true, created = true))
+        history.importPast(listOf(ParsedItem("milk")), now - 7 * RepeatPlanner.DAY_MILLIS)
+        val added = smart.addReviewed("milk", scope, now) as io.theficos.usuals.ui.list.ReviewAddResult.Added
+        val replica = LocalReplica(db)
+        val before = replica.projection(scope)
+        assertThat(smart.undoReviewed(added.version)).isTrue()
+        val deletion = replica.pendingIntents(scope, 10).single { it.kind == "delete" }
+        val reducer = Reducer(NORMALIZER_VERSION)
+        for (field in listOf("note", "store")) {
+            val edit = Intent("housemate-$field", scope, "edit", buildJsonObject {
+                put("target", added.version.id)
+                put("expected", buildJsonObject { put(field, JsonNull) })
+                put("changes", buildJsonObject { put(field, "new detail") })
+            }, normalizer = NORMALIZER_VERSION)
+            val edited = reducer.apply(before, edit)
+            assertThat(edited.outcome).isEqualTo(Outcome.APPLIED)
+            val replay = reducer.apply(edited.projection, deletion)
+            assertThat(replay.outcome).isEqualTo(Outcome.CONFLICT)
+            assertThat(replay.projection.rows.getValue(added.version.id)).isEqualTo(edited.projection.rows.getValue(added.version.id))
+            assertThat(replay.projection.tombstones).doesNotContainKey(added.version.id)
+        }
+    }
+
     @Test fun `review undo preserves a subsequently edited checked or switched row`() = runTest {
         ListRepository(db).create("Source")
         history.importPast(listOf(ParsedItem("milk")), now - 7 * RepeatPlanner.DAY_MILLIS)
@@ -107,6 +147,26 @@ class RepositorySmartStoreTest {
         assertThat(rejected).isTrue()
         assertThat(items.items()).hasSize(1)
         assertThat(tools.state.value.portable.favorites).containsExactly(favorite)
+    }
+
+    @Test fun `pack import checks the envelope before touching preferences or shopping data`() = runTest {
+        val tools = io.theficos.usuals.ui.shopping.ShoppingToolsStore()
+        val adapter = RepositoryHistoryStore(history, io.theficos.usuals.parse.LocalUtteranceParser(), smart, tools)
+        val text = requireNotNull(javaClass.getResourceAsStream("/pack-roundtrip.json")).bufferedReader().use { it.readText() }
+        for (invalid in listOf(text.replace("\"formatVersion\": 1", "\"formatVersion\": 999"),
+            text.replace("\"formatVersion\": 1,", ""))) {
+            for (preview in listOf(true, false)) {
+                val error = runCatching { if (preview) adapter.previewJson(invalid) else adapter.importJson(invalid) }.exceptionOrNull()
+                assertThat((error as ShoppingArchiveFailure).problem).isEqualTo(ArchiveProblem.VERSION)
+            }
+        }
+        assertThat(tools.state.value.portable.packs).isEmpty()
+        assertThat(adapter.previewJson(text).lists).isEmpty()
+        repeat(2) { adapter.importJson(text) }
+        val pack = tools.state.value.portable.packs.single()
+        assertThat(pack.items.map { it.unit }).containsExactlyElementsIn(MeasureUnit.entries.map { it.name })
+        assertThat(history.snapshot().trips).isEmpty()
+        assertThat(items.items()).isEmpty()
     }
 
     @Test fun `rebuying a long trip adds each new key once, after the open rows, keeping gtin and store`() = runTest {
@@ -238,6 +298,75 @@ class RepositorySmartStoreTest {
         assertThat(items.items().map { it.name }).containsExactly("milk", "bread")
     }
 
+    @Test fun `a concurrent rename rejects frozen category and repeat changes before writing anything`() = runTest {
+        val id = items.add(ParsedItem("Milk"))
+        val frozen = items.items().single().version!!
+        items.rename(id, "Tea")
+        val tea = items.items().single()
+        val before = history.snapshot()
+        now++
+        assertThat(smart.edit(ItemEdit(id, "Milk", null, null, 7, version = frozen, changeCategory = false))).isFalse()
+        assertThat(smart.edit(ItemEdit(id, "Milk", null, Category.DAIRY, null, version = frozen, changeRepeat = false))).isFalse()
+        assertThat(items.items().single().version).isEqualTo(tea.version)
+        assertThat(items.items().single().name).isEqualTo("Tea")
+        assertThat(history.snapshot()).isEqualTo(before)
+    }
+
+    @Test fun `a frozen preference edit preserves a concurrent quantity change`() = runTest {
+        val id = items.add(ParsedItem("Milk"))
+        val frozen = items.items().single().version!!
+        items.setQuantity(id, Quantity.pieces(2))
+        assertThat(smart.edit(ItemEdit(id, "Milk", null, Category.DAIRY, 7, version = frozen))).isTrue()
+        assertThat(items.items().single().quantity).isEqualTo(Quantity.pieces(2))
+        assertThat(history.snapshot().preferences.single().repeatEveryDays).isEqualTo(7)
+    }
+
+    @Test fun `alias change after opening an edit cannot redirect preferences`() = runTest {
+        val id = items.add(ParsedItem("Milk"))
+        val frozen = items.items().single().version!!
+        history.saveAlias(ItemAlias("oat milk", "oat drink"))
+        val before = history.snapshot()
+        assertThat(smart.edit(ItemEdit(id, "Oat milk", null, Category.DAIRY, 7, version = frozen))).isFalse()
+        assertThat(items.items().single().name).isEqualTo("Milk")
+        assertThat(history.snapshot()).isEqualTo(before)
+        assertThat(smart.edit(ItemEdit(id, "Milk", null, null, null, version = frozen, note = "fresh"))).isTrue()
+        assertThat(items.items().single().note).isEqualTo("fresh")
+    }
+
+    @Test fun `three local category choices produce only a suggestion on a new unknown name`() = runTest {
+        for (i in 1..3) {
+            val name = "borvex $i"
+            val id = items.add(ParsedItem(name))
+            assertThat(smart.edit(ItemEdit(id, name, null, Category.DAIRY, null))).isTrue()
+        }
+        val fresh = items.add(ParsedItem("borvex 4"))
+        val before = history.snapshot()
+        val shown = smart.present(items.items(), before).getValue(fresh)
+        assertThat(shown.categoryHint).isEqualTo(Category.DAIRY)
+        assertThat(shown.category).isEqualTo(Category.OTHER)
+        assertThat(history.snapshot()).isEqualTo(before)
+        history.savePreference(ItemPreference("borvex 4", category = "DRINKS"))
+        val manual = smart.present(items.items(), history.snapshot()).getValue(fresh)
+        assertThat(manual.category).isEqualTo(Category.DRINKS)
+        assertThat(manual.categoryHint).isNull()
+    }
+
+    @Test fun `Replay rechecks a chosen quantity and Undo respects later changes`() = runTest {
+        val amount = Quantity(2.0, MeasureUnit.LITRE)
+        for (day in 1..5) history.importPast(listOf(ParsedItem("milk", amount.takeIf { day <= 2 })), now - day * RepeatPlanner.DAY_MILLIS)
+        val scope = items.currentListId()
+        val candidate = smart.review(now, history.snapshot(), items.items()).single()
+        assertThat(candidate.quantityHint).isEqualTo(amount)
+        assertThat(smart.addReviewed("milk", scope, now, Quantity.pieces(1))).isEqualTo(io.theficos.usuals.ui.list.ReviewAddResult.Unavailable)
+        val added = smart.addReviewed("milk", scope, now, amount) as io.theficos.usuals.ui.list.ReviewAddResult.Added
+        val milk = items.items().single()
+        assertThat(milk.quantity).isEqualTo(amount)
+        items.setQuantity(milk.id, Quantity.pieces(1))
+        assertThat(smart.addReviewed("milk", scope, now, amount)).isEqualTo(io.theficos.usuals.ui.list.ReviewAddResult.AlreadyPresent)
+        assertThat(smart.undoReviewed(added.version)).isFalse()
+        assertThat(items.items().single().quantity).isEqualTo(Quantity.pieces(1))
+    }
+
     @Test fun `a second explicit scan rename replaces the old barcode alias`() = runTest {
         val code = Gtin.parse("4006381333931")!!
         val scanned = items.add(ParsedItem(code.value), gtin = code)
@@ -354,7 +483,7 @@ class RepositorySmartStoreTest {
     @Test fun `confirmed capture match records an alias and preserves explicit quantity atomically`() = runTest {
         history.importPast(listOf(ParsedItem("milk")), now - RepeatPlanner.DAY_MILLIS)
         val milk = items.add(ParsedItem("milk", Quantity(1.0, MeasureUnit.LITRE)))
-        val usual = smart.nameMatches("milkk", history.snapshot(), items.items()).single().item
+        val usual = smart.prepareNames(history.snapshot(), items.items()).candidates("milkk").single().item
         val source = items.add(ParsedItem("milkk", Quantity(500.0, MeasureUnit.MILLILITRE), "for breakfast"))
         val captured = items.items().first { it.id == source }
         assertThat(items.items()).hasSize(2)
@@ -363,7 +492,7 @@ class RepositorySmartStoreTest {
         assertThat(items.items()).hasSize(1)
         assertThat(items.find(milk)!!.quantity).isEqualTo(Quantity(1.5, MeasureUnit.LITRE))
         assertThat(items.find(milk)!!.note).isEqualTo("for breakfast")
-        assertThat(smart.nameMatches("milkk", history.snapshot(), items.items())).isEmpty()
+        assertThat(smart.prepareNames(history.snapshot(), items.items()).candidates("milkk")).isEmpty()
     }
 
     @Test fun `accepting an offered repeat preserves a manual category`() = runTest {
@@ -409,7 +538,7 @@ class RepositorySmartStoreTest {
     }
     @Test fun `stale capture match keeps the original and never changes another identity`() = runTest {
         history.importPast(listOf(ParsedItem("milk")), now - RepeatPlanner.DAY_MILLIS)
-        val usual = smart.nameMatches("milkk", history.snapshot(), emptyList()).single().item
+        val usual = smart.prepareNames(history.snapshot(), emptyList()).candidates("milkk").single().item
         val id = items.add(ParsedItem("milkk", Quantity.pieces(2)))
         val incoming = items.items().single()
         history.saveAlias(ItemAlias("milk", "soap"))

@@ -16,7 +16,7 @@
     <string name="archive_error_version">Diese Sicherung verwendet ein nicht unterstütztes Format. Aktualisiere Usuals oder wähle eine ältere kompatible Sicherung.</string>
     <string name="archive_error_read">Die Datei konnte nicht gelesen werden. Prüfe den Ordnerzugriff oder lade eine lokale Kopie herunter und versuche es erneut.</string>
     <string name="archive_error_write">Die Sicherung konnte nicht geschrieben werden. Prüfe freien Speicher und Zielzugriff. Ersetze unvollständige Dateien.</string>
-    <string name="archive_error_recovery">Eine unterbrochene Wiederherstellung gehört zu einem anderen Konto. Verbinde dieses Konto erneut, um sie vor einer weiteren Wiederherstellung abzuschließen.</string>
+    <string name="archive_error_recovery">Wechsle für einen neuen Versuch zum ursprünglichen Konto und zur ursprünglichen Liste. Falls das nicht möglich ist, verwirf den ausstehenden Vorgang und prüfe die Sicherung erneut.</string>
     <string name="archive_error_passphrase">Die Passphrase ist falsch. Prüfe sie und versuche es erneut.</string>
     <string name="history_scoped_title">Verlauf · %1$s</string>
     <string name="history_delete_scope">Liste: %1$s\nEinkaufsdatum: %2$s</string>

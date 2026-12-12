@@ -4,10 +4,11 @@ import io.theficos.usuals.model.*
 import io.theficos.usuals.parse.ItemIdentity
 
 data class ReviewCandidate(val key: String, val name: String, val lastBoughtAt: Long,
-    val shopCount: Int, val windowSize: Int, val gtin: Gtin? = null, val recentShopScore: Int = 0)
+    val shopCount: Int, val windowSize: Int, val gtin: Gtin? = null, val recentShopScore: Int = 0,
+    val quantityHint: Quantity? = null)
 
 /** A factual history review. Inferred purchase intervals remain separately gated. */
-class ReviewRanker {
+class ReviewRanker(private val hints: QuantityHints = QuantityHints()) {
     fun rank(now: Long, history: HistorySnapshot, active: List<Item>): List<ReviewCandidate> {
         val trips = history.trips.filter { it.closedAt <= now }
             .sortedWith(compareByDescending<Trip> { it.closedAt }.thenBy { it.id }).take(8)
@@ -27,7 +28,7 @@ class ReviewRanker {
                 val latest = purchases.sortedWith(compareByDescending<Purchase> { it.boughtAt }.thenBy { it.id.value }).first()
                 if (latest.boughtAt > now - RepeatPlanner.DAY_MILLIS) return@mapNotNull null
                 val recentScore = purchases.map { it.tripId }.distinct().sumOf { weights.getValue(it) }
-                ReviewCandidate(key, latest.name, latest.boughtAt, count, trips.size, latest.gtin, recentScore)
+                ReviewCandidate(key, latest.name, latest.boughtAt, count, trips.size, latest.gtin, recentScore, hints.hint(purchases))
             }.sortedWith(compareByDescending<ReviewCandidate> { it.shopCount }.thenByDescending { it.recentShopScore }
                 .thenBy { it.lastBoughtAt }.thenBy { it.key })
     }

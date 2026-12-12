@@ -65,6 +65,9 @@ class ListsTest {
         val capabilities = Wire.json.decodeFromString(InstanceCapabilities.serializer(), client.get("/v1/capabilities").bodyAsText())
         assertThat(capabilities.historyDeletion).isTrue()
         assertThat(capabilities.serverId).isEqualTo(identity.serverId)
+        val catalog = Wire.json.decodeFromString(FeatureCatalog.serializer(), client.get("/v1/capabilities/2").bodyAsText())
+        assertThat(catalog.serverId).isEqualTo(identity.serverId)
+        assertThat(catalog.features).containsAtLeast("historyDeletion", "occasionPacks")
     }
 
     @Test fun membersReusingTheSamePurchaseKeepOneOriginalQuantity() = http {

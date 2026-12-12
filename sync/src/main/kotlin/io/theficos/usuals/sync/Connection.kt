@@ -6,6 +6,7 @@ import kotlinx.serialization.json.decodeFromJsonElement
 
 @Serializable data class ServiceError(val code: String)
 @Serializable data class InstanceCapabilities(val serverId: String, val historyDeletion: Boolean = false)
+@Serializable data class FeatureCatalog(val serverId: String, val features: List<String>)
 @Serializable data class InstanceInfo(val version: Int = 1, val name: String, val server: ServerInfo, val accounts: Boolean, val ai: Boolean, val occasionPacks: Boolean = false)
 @Serializable data class ConnectStart(val device: DeviceKeys, val verifierHash: String, val offer: OfferClaim? = null)
 /** The secret from a signed-in browser's QR; it lets that account, not this phone's browser, approve the connection. */
@@ -98,8 +99,14 @@ class ConnectionClient(private val store: SyncStateStore, private val transport:
     suspend fun supportsHistoryDeletion(): Boolean {
         val connection = current() ?: return false
         if (connection.historyDeletion) return true
-        val capabilities = try { call<InstanceCapabilities>(connection.origin, "GET", "/v1/capabilities") }
-            catch (failure: RelayProblem) { if (failure.status == 404) return false else throw failure }
+        val capabilities = try {
+            val catalog = call<FeatureCatalog>(connection.origin, "GET", "/v1/capabilities/2")
+            InstanceCapabilities(catalog.serverId, historyDeletion = "historyDeletion" in catalog.features)
+        } catch (failure: RelayProblem) {
+            if (failure.status != 404) throw failure
+            try { call<InstanceCapabilities>(connection.origin, "GET", "/v1/capabilities") }
+            catch (legacy: RelayProblem) { if (legacy.status == 404) return false else throw legacy }
+        }
         require(capabilities.serverId == connection.info.server.serverId)
         store.update { state ->
             if (state.connection == connection) state.copy(connection = connection.copy(historyDeletion = capabilities.historyDeletion)) else state

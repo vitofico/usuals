@@ -26,7 +26,7 @@ internal fun ConflictDetails(conflict: ListConflict) {
         return
     }
     val labels = mapOf("name" to R.string.edit_name, "quantity" to R.string.edit_quantity,
-        "note" to R.string.lists_note, "store" to R.string.lists_store, "checked" to R.string.lists_check,
+        "gtin" to R.string.variant_barcode, "note" to R.string.lists_note, "store" to R.string.lists_store, "checked" to R.string.lists_check,
         "category" to R.string.edit_category, "repeatEveryDays" to R.string.edit_repeat_days, "color" to R.string.list_color_title)
     val changes = labels.keys.filter { key ->
         key in conflict.incoming &&

@@ -1,7 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { webcrypto } from "node:crypto";
-import { validatePacks, packFacts, mergePacks, readPackArchive } from "../src/occasion-packs.mjs";
+import { readFileSync } from "node:fs";
+import { units, isUnit } from "../src/units.mjs";
+import { PackVersionError, validatePacks, packFacts, mergePacks, readPackArchive } from "../src/occasion-packs.mjs";
 import { ShoppingChoices, addAgain } from "../src/shopping.mjs";
 globalThis.crypto ??= webcrypto;
 const pack = { id: "picnic", name: "Picnic", items: [{ id: "milk", name: "Whole milk", amount: 2, unit: "LITRE", note: "For visitors", store: "Market", category: "DAIRY" }] };
@@ -58,4 +60,30 @@ test("damaged packs preserve valid favourites and archive the original only afte
   assert.equal(data.get(`${choices.key}:recovery`), original);
   assert.equal(choices.read().damaged, undefined);
   assert.deepEqual(choices.read().muted, ["milk"]);
+});
+
+test("standalone packs and Android full archives preserve the shared unit vocabulary and saved pack", () => {
+  const file = readFileSync(new URL("../../app/src/test/resources/pack-roundtrip.json", import.meta.url), "utf8");
+  const [saved] = readPackArchive(file);
+  assert.deepEqual(saved.items.map(item => item.unit), units);
+  assert.ok(units.every(isUnit));
+  const favorites = saved.items.map(({ name, unit }) => ({ name, unit, quantity: "1.0" }));
+  const choices = new ShoppingChoices({ getItem: () => JSON.stringify({ favorites }) }, "test");
+  assert.deepEqual(choices.read().favorites, favorites);
+  const items = saved.items.map(({ id, name, amount, unit }) => ({ id, name, amount, unit, gtin: null, store: null, category: null }));
+  const android = { id: saved.id, name: saved.name, items };
+  for (const formatVersion of [3, 4]) {
+    const incoming = readPackArchive(JSON.stringify({ formatVersion, personalShopping: { packs: [android, pack] } }));
+    const result = mergePacks([saved], incoming);
+    assert.deepEqual(result, [saved, pack]);
+    assert.equal(result[0], saved);
+  }
+  for (const changed of [[...items].reverse(), [{ ...items[0], amount: 2 }, ...items.slice(1)]]) {
+    assert.throws(() => mergePacks([saved], [pack, { ...android, items: changed }]), /conflict/);
+  }
+  for (const formatVersion of [undefined, 999, "1"]) {
+    for (const envelope of [{ occasionPacks: [saved] }, { personalShopping: { packs: [saved] } }]) {
+      assert.throws(() => readPackArchive(JSON.stringify({ formatVersion, ...envelope })), PackVersionError);
+    }
+  }
 });

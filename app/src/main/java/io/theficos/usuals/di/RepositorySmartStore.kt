@@ -25,11 +25,14 @@ class RepositorySmartStore(
     private val repeatDetails: (String, String) -> RepeatDetails? = { _, _ -> null },
     private val saveRepeatDetails: (String, String, RepeatDetails?) -> Unit = { _, _, _ -> },
     private val packSupported: suspend (String) -> Boolean = { true },
+    private val corrections: CategoryCorrections = CategoryCorrections(),
+    private val correctionScope: (String) -> String = { it },
 ) : SmartStore {
     private val maintenance = Mutex()
     override fun review(now: Long, history: HistorySnapshot, active: List<Item>) = reviewRanker.rank(now, history, active)
 
-    override suspend fun addReviewed(key: String, scope: String, now: Long): ReviewAddResult = maintenance.withLock {
+    override suspend fun addReviewed(key: String, scope: String, now: Long, quantity: Quantity?): ReviewAddResult = maintenance.withLock {
+        val supportsPack = packSupported(scope)
         items.transaction {
             if (items.currentListId() != scope) return@transaction ReviewAddResult.Unavailable
             val facts = history.snapshot()
@@ -40,7 +43,9 @@ class RepositorySmartStore(
             val candidate = review(now, facts, active).firstOrNull { it.key == canonical }
                 ?: return@transaction ReviewAddResult.Unavailable
             val gtin = candidate.gtin?.takeIf { ItemIdentity.key(candidate.name, Normalizer.normalize(candidate.name), null, aliases) != canonical }
-            val id = items.add(ParsedItem(candidate.name), gtin = gtin, fromSuggestion = true)
+            if (quantity != null && quantity != candidate.quantityHint) return@transaction ReviewAddResult.Unavailable
+            val row = NewItem(ParsedItem(candidate.name, quantity), gtin = gtin, fromSuggestion = true)
+            val id = items.addAll(listOf(row), reuse = true, includeChecked = supportsPack).single()
             ReviewAddResult.Added(requireNotNull(items.items().first { it.id == id }.version))
         }
     }
@@ -90,8 +95,7 @@ class RepositorySmartStore(
         }
     }
 
-    override fun nameMatches(name: String, history: HistorySnapshot, active: List<Item>) = similar.candidates(name, history, active)
-    override fun confirmedName(name: String, history: HistorySnapshot, active: List<Item>) = similar.confirmedName(name, history, active)
+    override fun prepareNames(history: HistorySnapshot, active: List<Item>) = similar.prepare(history, active)
     override fun repeatOffers(active: List<Item>, history: HistorySnapshot) = offers.offers(active, history)
 
     override suspend fun setRepeat(offer: RepeatOffer) {
@@ -137,15 +141,21 @@ class RepositorySmartStore(
     override fun present(items: List<Item>, history: HistorySnapshot): Map<ItemId, ItemPresentation> {
         val aliases = history.aliases.associate { it.fromKey to it.toKey }
         val preferences = ItemIdentity.preferences(history.preferences, aliases)
+        val hints by lazy {
+            val list = items.firstOrNull()?.version?.list.orEmpty()
+            corrections.hints(correctionScope(list), preferences.mapValues { it.value.category })
+        }
         // Grouped once for the whole list: a per-row scan of history is items x purchases.
         val bought by lazy { history.purchases.groupBy { ItemIdentity.purchaseKey(it, aliases) } }
         return items.associate { item ->
             val key = ItemIdentity.key(item, aliases)
             val pref = preferences[key]
-            item.id to ItemPresentation(categories.classify(item.name, pref?.category),
+            val category = categories.classify(item.name, pref?.category)
+            item.id to ItemPresentation(category,
                 Category.entries.firstOrNull { it.name == pref?.category }, pref?.repeatEveryDays,
                 if (item.quantity == null) quantities.hint(bought[key].orEmpty()) else null,
-                repeatDetails(item.version?.list.orEmpty(), key) != null)
+                repeatDetails(item.version?.list.orEmpty(), key) != null,
+                if (category == Category.OTHER && pref?.category == null) hints.suggest(key) else null)
         }
     }
 
@@ -198,10 +208,14 @@ class RepositorySmartStore(
             val original = items.find(value.id) ?: return@transaction false
             val facts = history.snapshot()
             val aliases = facts.aliases.associate { it.fromKey to it.toKey }
-            val pinned = value.version?.facts?.let { org.json.JSONObject(it) }
-            val oldKey = pinned?.optString("key")?.takeIf { it.isNotEmpty() } ?: ItemIdentity.key(original, aliases)
             val name = value.name.trim()
-            val newKey = if (name == (pinned?.optString("name") ?: original.name)) oldKey else ItemIdentity.resolve(Normalizer.normalize(name), aliases)
+            val identity = items.editIdentity(original, name, aliases, value.version) ?: return@transaction false
+            val (oldKey, newKey) = identity
+            if (oldKey != identity.current) {
+                // A concurrent rename can still merge a quantity, note or store edit. Never move or save its rules.
+                if (value.changeCategory || value.changeRepeat || value.changeRepeatDetails || oldKey != newKey) return@transaction false
+                return@transaction items.edit(value.id, name, value.quantity, emptyList(), value.store, value.version, value.note)
+            }
             val effective = ItemIdentity.preferences(facts.preferences, aliases)
             val old = effective[oldKey]?.copy(key = oldKey) ?: ItemPreference(oldKey)
             val base = effective[newKey]?.copy(key = newKey) ?: old.copy(key = newKey)
@@ -215,6 +229,7 @@ class RepositorySmartStore(
             val saved = items.edit(value.id, name, value.quantity, updates, value.store, value.version, value.note)
             if (saved) {
                 val scope = items.currentListId()
+                if (value.changeCategory) corrections.record(correctionScope(scope), newKey, value.category)
                 if (oldKey != newKey) saveRepeatDetails(scope, oldKey, null)
                 saveRepeatDetails(scope, newKey, if (repeat != null && value.useRepeatDetails) RepeatDetails(value.quantity, value.store, value.note) else null)
             }

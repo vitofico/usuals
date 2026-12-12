@@ -6,7 +6,6 @@ import path from "node:path";
 import assert from "node:assert/strict";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const playwright = await import(process.env.PLAYWRIGHT_MODULE ? pathToFileURL(process.env.PLAYWRIGHT_MODULE).href : "playwright");
 const engine = process.env.BROWSER_ENGINE ?? "chromium";
 const output = process.env.BROWSER_OUTPUT ?? "/tmp/usuals-browser-journeys";
 await mkdir(output, { recursive: true });
@@ -29,9 +28,16 @@ await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
 const origin = `http://127.0.0.1:${server.address().port}`;
 let browser;
 const reports = [];
+// Keep the failing viewport even when a setup or focus assertion aborts before the first screenshot.
+const evidence = { stage: "dependencies", width: null, checks: [] };
 try {
+  if (process.env.GITHUB_ACTIONS === "true") assert.ok(process.env.AXE_MODULE, "CI browser checks require axe-core");
+  const playwright = await import(process.env.PLAYWRIGHT_MODULE ? pathToFileURL(process.env.PLAYWRIGHT_MODULE).href : "playwright");
+  evidence.stage = "launch";
   browser = await playwright[engine].launch({ headless: true, ...(process.env.BROWSER_EXECUTABLE ? { executablePath: process.env.BROWSER_EXECUTABLE } : {}) });
   for (const width of [390, 1280]) {
+    const checks = [], accessibilityScans = [];
+    Object.assign(evidence, { stage: "journey", width, checks });
     const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
     await context.addInitScript(() => localStorage.setItem("usuals-tutorial-v2", "complete"));
     const page = await context.newPage(), errors = [];
@@ -47,7 +53,9 @@ try {
     const list = { id: "synthetic-list", seq: 1, role: "owner", owner: { id: "me", name: "Synthetic shopper" }, members: [{ id: "me", name: "Synthetic shopper", role: "owner" }], projection, archived: false };
     let failPreference = true, rejectImport = true, droppedReply = false, editWrites = 0, preferenceWrites = 0;
     let inventoryCalls = 0, catalogCalls = 0;
-    const operationIds = new Set(), checked = [];
+    const operationIds = new Set(), checked = [], bananas = [], finishes = [];
+    let releaseCheck = null;
+    const slowCheck = new Promise(resolve => { releaseCheck = resolve; });
     const json = (route, body, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
     const routeHandler = async route => {
       const url = new URL(route.request().url()), pathname = url.pathname;
@@ -76,6 +84,8 @@ try {
       }
       if (pathname.endsWith("/intents")) {
         const operations = route.request().postDataJSON().intents, results = [];
+        const lost = operations.length === 1 && operations[0].kind === "capture" && operations[0].payload.rawText === "2 bananas";
+        if (lost) bananas.push(operations[0]);
         await new Promise(resolve => setTimeout(resolve, 80));
         for (const operation of operations) {
           const payload = operation.payload;
@@ -87,27 +97,44 @@ try {
           } else if (operation.kind === "edit") {
             editWrites++; Object.assign(projection.rows[payload.target].facts, payload.changes);
           } else if (operation.kind === "check") {
+            if (payload.target === "late") await slowCheck;
             checked.push(payload.target); Object.assign(projection.rows[payload.target].facts, { checked: payload.checked, checkedAt: payload.checkedAt });
-          } else if (["reuse", "capture"].includes(operation.kind)) {
+          } else if (operation.kind === "finish") {
+            finishes.push(payload.rows.map(row => row.id));
+            const itemIds = finishes.at(-1).filter(id => id !== "row1");
+            for (const id of itemIds) projection.rows[id].archived = true;
+            projection.closes = { [operation.id]: { tripId: payload.tripId, itemIds } };
+            projection.conflicts[operation.id] = { code: "stale" };
+          } else if (operation.kind === "undo") {
+            for (const id of projection.closes[payload.finishId].itemIds) projection.rows[id].archived = false;
+            projection.cancelledCloses = [payload.finishId];
+          } else if (["reuse", "pack", "capture"].includes(operation.kind)) {
+            if (payload.key === "vanilla" && operation.kind === "capture") {
+              projection.conflicts[operation.id] = { code: "variant", current: { ...payload, note: "Pods" },
+                incoming: { ...payload, note: "Extract" } };
+              results.push({ id: operation.id, outcome: "conflict" }); continue;
+            }
             if (payload.name === "RejectMe" && rejectImport) { rejectImport = false; results.push({ id: operation.id, outcome: "rejected" }); continue; }
             if (!Object.values(projection.rows).some(row => row.facts.key === payload.key)) projection.rows[payload.proposedId] = { id: payload.proposedId, lifecycle: operation.id, revisions: {}, facts: { ...payload, checked: false, checkedAt: null } };
           }
           operationIds.add(operation.id); results.push({ id: operation.id, outcome: "applied" });
         }
         list.seq++;
+        if (lost && bananas.length === 1) return route.abort("failed");
         if (operations.length === 50 && !droppedReply) { droppedReply = true; return route.abort("failed"); }
         return json(route, { list: visibleList(), results });
       }
       return route.continue();
     };
     await page.route("**/*", routeHandler);
-    const checks = [], accessibilityScans = [];
     async function scan(label, target = page) {
       if (!process.env.AXE_MODULE) return;
+      evidence.stage = "axe-" + label;
       if (!await target.evaluate(() => !!window.axe)) await target.addScriptTag({ path: process.env.AXE_MODULE });
       const violations = await target.evaluate(async () => { const result = await axe.run(document, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21aa"] } }); return result.violations.map(({ id, impact, nodes }) => ({ id, impact, nodes: nodes.map(node => ({ target: node.target, summary: node.failureSummary })) })); });
       accessibilityScans.push({ label, violations });
       await target.screenshot({ path: path.join(output, `${engine}-${width}-${label}.png`) });
+      evidence.stage = "journey";
     }
     await page.goto(origin);
     for (let failure = 0; failure < 2; failure++) {
@@ -153,6 +180,17 @@ try {
     await page.waitForFunction(id => document.getElementById(id)?.getAttribute("aria-checked") === "true", keyboardId);
     assert.equal(checked.filter(id => `check-${id}` === keyboardId).length, 1);
     checks.push("keyboard Space records one check while native focus remains usable");
+    const field = page.locator("#capture-name");
+    await field.fill("2 bananas"); await field.press("Enter");
+    await page.locator(".capture-retry").waitFor();
+    await field.fill("Another draft");
+    await page.getByRole("button", { name: "Retry this addition" }).click();
+    await page.locator(".capture-retry").waitFor({ state: "detached" });
+    assert.equal(await field.inputValue(), "Another draft");
+    assert.equal(bananas.length, 2);
+    assert.deepEqual(bananas[0], bananas[1]);
+    assert.equal(bananas[0].payload.quantity, "2.0");
+    checks.push("ambiguous capture retries the same ID without losing newer text");
     await page.locator("#history-shortcut").click();
     await page.locator("#history-search").waitFor();
     const start = performance.now();
@@ -162,6 +200,14 @@ try {
     await page.waitForFunction(() => document.querySelectorAll(".history-trip").length === 1);
     const searchMs = performance.now() - start;
     await page.locator("#history-search").fill("");
+    for (const index of [169, 139]) {
+      await page.locator("#history-more").press("Enter");
+      assert.equal(await page.evaluate(() => document.activeElement.id), "trip-trip" + index);
+    }
+    await page.locator("#history-search").fill("no matching grocery");
+    await page.getByRole("button", { name: "Clear search", exact: true }).click();
+    assert.equal(await page.evaluate(() => document.activeElement.id), "history-search");
+    checks.push("pagination focuses first new summary and clearing no-match restores search");
     await page.locator("#trip-trip198").click();
     list.seq++;
     await page.waitForTimeout(300);
@@ -190,6 +236,48 @@ try {
     await page.waitForFunction(() => !document.querySelector("dialog").open);
     assert.equal(Object.values(projection.rows).filter(row => row.facts.name.startsWith("Upload ingredient")).length, 150);
     console.log("progress", width, checks.length); checks.push("real file upload recovers lost second batch without duplicate rows");
+    await page.locator("#list-menu-button").click();
+    await page.getByRole("button", { name: "Start shopping", exact: true }).click();
+    await page.locator(".shopping-banner").waitFor();
+    projection.rows.late = { id: "late", lifecycle: "life", revisions: {}, facts: {
+      key: "pear", name: "Pear", quantity: "3.0", unit: "PIECE", note: "Ripe", store: "Market", checked: false, position: 0 } };
+    list.seq++;
+    await page.locator("#store-filter").selectOption("Market");
+    await page.locator(".late-additions").click();
+    assert.equal(await page.evaluate(() => document.activeElement.id), "check-late");
+    await page.locator("#check-late .quantity-badge").click();
+    assert.ok(await page.locator(".picked-section .finish-actions .secondary").isDisabled());
+    await page.locator("#list-menu-button").click();
+    const checkout = page.locator("dialog .finish-actions .secondary");
+    assert.ok(await checkout.isDisabled());
+    assert.match(await page.locator("#menu-finish-scope").innerText(), /11 picked items, including 11 hidden/);
+    releaseCheck();
+    await page.waitForFunction(() => !document.querySelector("dialog .finish-actions .secondary").disabled);
+    assert.match(await page.locator("#menu-finish-scope").innerText(), /12 picked items, including 11 hidden/);
+    await checkout.click();
+    await page.locator("#finish-undo").waitFor();
+    assert.match(await page.locator("#finish-undo").innerText(), /Grocery 1/);
+    assert.equal(finishes.length, 1);
+    assert.ok(finishes[0].includes("late"));
+    assert.equal(checked.filter(id => id === "late").length, 1);
+    await page.locator("#finish-undo").getByRole("button", { name: "Undo", exact: true }).click();
+    await page.locator("#finish-undo").waitFor({ state: "detached" });
+    assert.equal(projection.rows.late.archived, false);
+    await page.getByRole("button", { name: "Leave shopping mode", exact: true }).click();
+    checks.push("late addition, quantity tap, both guarded Finish controls, updated hidden scope, partial and Undo");
+    await field.fill("2 Vanilla"); await field.press("Enter");
+    await page.getByRole("button", { name: "Review differences (1)" }).click();
+    const modal = page.locator("dialog");
+    assert.match(await modal.innerText(), /Pods/);
+    assert.match(await modal.innerText(), /Extract/);
+    await scan("variant-review");
+    await modal.getByLabel("Choose a different name").fill("Vanilla extract");
+    await modal.getByRole("button", { name: "Add separately" }).click();
+    await modal.waitFor({ state: "hidden" });
+    const variants = Object.values(projection.rows).filter(row => row.facts.name === "Vanilla extract");
+    assert.equal(variants.length, 1);
+    assert.equal(variants[0].facts.note, "Extract");
+    checks.push("a conflicting variant retains its details under a separate name");
     await page.locator('[data-view="account"]').click();
     await page.getByText("SIGNED IN AS", { exact: true }).waitFor();
     await page.getByRole("button", { name: "Connect a phone", exact: true }).click();
@@ -206,6 +294,19 @@ try {
     await page.locator("#list-switcher").waitFor();
     console.log("progress", width, checks.length); checks.push("browser reload and Back restore working context");
     await scan("list");
+    await page.locator("#preferences").click();
+    await page.getByRole("button", { name: "What’s new, unread updates" }).click();
+    const entries = page.locator(".whats-new-entry h3");
+    await entries.first().waitFor();
+    assert.deepEqual((await entries.allTextContents()).slice(0, 4), [
+      "Find your way around the store", "Buy the right amount", "Keep different products separate", "Plum is back",
+    ]);
+    await scan("whats-new");
+    await page.locator(".whats-new-page > button").first().click();
+    await page.getByRole("button", { name: "What’s new", exact: true }).waitFor();
+    assert.equal(await page.locator(".whats-new-dot").count(), 0);
+    await page.keyboard.press("Escape");
+    checks.push("opening the shopping update clears its dot and retains the earlier palette entry");
     await page.emulateMedia({ colorScheme: "dark" });
     await page.evaluate(() => localStorage.setItem("usuals-language", "de"));
     await page.reload();
@@ -231,9 +332,15 @@ try {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true, "no horizontal overflow");
     reports.push({ engine, width, checks, history: { ...historyMetrics, searchMs }, accessibility, accessibilityScans: accessibilityScans.map(scan => scan.label), errors });
     await writeFile(path.join(output, `${engine}.json`), JSON.stringify(reports, null, 2));
-    if (accessibility) assert.equal(accessibility.length, 0, "WCAG A/AA automated violations; inspect JSON report");
+    if (accessibility) {
+      assert.equal(accessibilityScans.length, width === 1280 ? 8 : 7, "incomplete accessibility scan");
+      assert.equal(accessibility.length, 0, "WCAG A/AA automated violations; inspect JSON report");
+    }
     await peerContext?.close();
     await context.close();
   }
   console.log(JSON.stringify({ engine, scenarios: reports.length, checks: reports.reduce((sum, report) => sum + report.checks.length, 0), accessibilityViolations: reports.map(report => report.accessibility?.length ?? null), output }));
+} catch (error) {
+  await writeFile(path.join(output, "failure.json"), JSON.stringify(evidence, null, 2));
+  throw error;
 } finally { await browser?.close(); await new Promise(resolve => server.close(resolve)); }

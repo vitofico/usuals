@@ -44,9 +44,10 @@ internal class Lists(private val relay: Relay, private val config: WebIdentityCo
             c.query("SELECT 1 FROM web_user WHERE id=? FOR UPDATE", id(access.user)) { Unit }
             existing(c, access.user, list)?.let { return@transaction it to false }
             expect(c.query("SELECT count(*) FROM list WHERE owner=? AND deleted_at IS NULL", id(access.user)) { it.getLong(1) }.single() < config.accountLimits.ownedLists(c, access.user), "limit_reached", 409)
+            val sealed = cipher.seal(list, plain)
             val seq = next(c)
             expect(c.execute("INSERT INTO list(id,owner,projection,seq,created_at) VALUES (?,?,?,?,?) ON CONFLICT(id) DO NOTHING",
-                id(list), id(access.user), cipher.seal(list, plain), seq, relay.auth.now()) == 1, "list_exists", 409)
+                id(list), id(access.user), sealed, seq, relay.auth.now()) == 1, "list_exists", 409)
             c.execute("INSERT INTO list_member(list_id,user_id,role) VALUES (?,?,'owner')", id(list), id(access.user))
             view(c, access.user, list, seq, plain) to true
         }
@@ -71,8 +72,7 @@ internal class Lists(private val relay: Relay, private val config: WebIdentityCo
             woken += current(c, list)
             val seq = next(c)
             if (owner == user) {
-                c.execute("UPDATE list SET projection=NULL,activity=NULL,deleted_at=?,seq=? WHERE id=?", now, seq, id(list))
-                c.execute("UPDATE list_member SET removed=? WHERE list_id=? AND removed IS NULL", seq, id(list))
+                retireOwned(c, list, now, seq)
                 c.execute("DELETE FROM email_invitation WHERE list_id=?", id(list))
             } else c.execute("UPDATE list SET seq=? WHERE id=?", seq, id(list))
         }
@@ -123,6 +123,11 @@ internal class Lists(private val relay: Relay, private val config: WebIdentityCo
         return result
     }
 
+    private fun retireOwned(c: Connection, list: String, now: Long, seq: Long) {
+        c.execute("UPDATE list SET projection=NULL,activity=NULL,deleted_at=?,seq=? WHERE id=?", now, seq, id(list))
+        c.execute("UPDATE list_member SET removed=? WHERE list_id=? AND removed IS NULL", seq, id(list))
+    }
+
     fun delete(access: AccountAccess, list: String) {
         id(list)
         val members = db.transaction { c ->
@@ -130,8 +135,7 @@ internal class Lists(private val relay: Relay, private val config: WebIdentityCo
             expect(lock(c, access.user, list).role == "owner", "forbidden", 403)
             val members = current(c, list)
             val seq = next(c)
-            c.execute("UPDATE list SET projection=NULL,activity=NULL,deleted_at=?,seq=? WHERE id=?", relay.auth.now(), seq, id(list))
-            c.execute("UPDATE list_member SET removed=? WHERE list_id=? AND removed IS NULL", seq, id(list))
+            retireOwned(c, list, relay.auth.now(), seq)
             c.execute("UPDATE email_invitation SET state='revoked',delivery='cancelled',mail_cipher=NULL WHERE list_id=? AND state='pending'", id(list))
             members
         }

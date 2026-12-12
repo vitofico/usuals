@@ -1,19 +1,33 @@
 # Android distribution
 
-The production package is `io.theficos.usuals`. Debug builds use
-`io.theficos.usuals.debug` and have independent data. Keep existing installations
-and their data when testing a release. To move from a private debug preview,
-export/import shopping data through History and verify the imported facts before
-removing the old app. Sync identities are not exported; enroll the production
-installation through a fresh invitation.
+Usuals requires Android 8.0 (API 26) or newer. The production package is
+`io.theficos.usuals`. Debug builds use `io.theficos.usuals.debug` and have
+independent data. Keep existing installations and their data when testing
+a release. Follow the [transfer guide](transfer.md) to move shopping data
+from a debug preview. Connect your new phone separately for shared lists.
 
 ## Install and update
 
 Download `app-release.apk`, `app-release.apk.sha256` and `release-identity.json`
-from the [GitHub releases](https://github.com/vitofico/usuals/releases). Verify the
-checksum before installation. The identity record binds the binary, source
-commit, version and signing certificate. The public certificate pin is
-[release-certificate-sha256.txt](../scripts/release-certificate-sha256.txt).
+from the same [GitHub release](https://github.com/vitofico/usuals/releases).
+In the download folder on Linux, run
+
+```sh
+sha256sum -c app-release.apk.sha256
+```
+
+On macOS, use `shasum -a 256 -c app-release.apk.sha256`. Expect
+`app-release.apk: OK`. A mismatch means the file differs from the checksum.
+Stop and download the matching files again.
+
+The checksum identifies the file bytes. For a separate signer check, use
+`apksigner verify --print-certs app-release.apk` with Android SDK Build Tools.
+Compare the SHA-256 certificate digest with the
+[public signing identity](../scripts/release-certificate-sha256.txt) and
+`signingCertificateSha256` in `release-identity.json`. The record also gives
+the APK digest under `apk.sha256`, the version and the source commit.
+If verification fails or the signer changes, stop and check the release
+with the maintainer. Keep your existing installation and shopping data.
 
 [Obtainium](https://obtainium.imranr.dev/) follows this GitHub repository directly.
 Add `https://github.com/vitofico/usuals` or use the
@@ -49,38 +63,32 @@ continues to use only complete `values-xx/` resources.
 
 ## Automatic GitHub releases
 
-Every push to `main` runs the Android build, tests, lint, native alignment,
-release-tool tests and the server/browser gate. After both gates pass,
-`android-ci` calls `release-apk` to publish a signed stable Android update.
-Documentation-only changes run CI without creating another APK. Changes to
-application, server, browser, distribution or build inputs qualify for a release.
-No manual version edit, tag creation or APK upload is needed.
+Every push to `main` runs Android builds, tests, lint, alignment, packaged
+notice checks, release-tool tests, PostgreSQL, browser protocol tests and
+synthetic Chromium journeys. Changes confined to guides or unshipped
+experiments under `web/pilots/` run CI without creating a new APK. Packaged
+resources, application, server, browser runtime, distribution and build inputs
+qualify for publication even in a mixed change.
 
-The release job:
+CI uses the run's UTC creation time for both clean unsigned builds. Each
+runner prepares the same local version commit on the exact source SHA.
+Only `gradle.properties` and per-locale version-code changelogs change.
+The name is `YYYY.MM.DD.N` with the next daily run number. The Android
+code is the greater of the highest previous code plus one and `yyMMdd * 100 + 1`.
+A backward date or exhausted code stops publication.
 
-1. Uses the exact `main` commit that passed CI. It prepares a local bot commit
-   containing only `gradle.properties` and localized version-code changelogs.
-   The version name is UTC `YYYY.MM.DD.N`; N advances beyond all existing releases
-   that day. The Android code is the greater of every previous code plus one and
-   `yyMMdd * 100 + 1`, so updates remain monotonic even after many daily releases.
-   A backward calendar date or exhausted Android code fails closed.
-2. Builds the unsigned publication candidate separately with
-   `scripts/dgradle :app:clean :app:assembleRelease --no-daemon --no-build-cache`.
-   It signs offline with the existing production identity, checks package,
-   version, certificate, licenses and 16 KB alignment, then independently builds
-   again and requires exact signature-copy reproduction. The combined CI gate's
-   incremental APK is never the publication candidate.
-3. Atomically pushes the verified bot commit and its immutable version tag.
-   It uses a normal fast-forward push. If `main` advanced, it discards the
-   candidate and dispatches fresh CI on current `main`; it never rebases an
-   untested candidate or force-pushes. A source trailer binds the version commit
-   to the checked parent.
-4. Publishes `app-release.apk`, its SHA-256 file and `release-identity.json`.
-   Obtainium discovers this stable release automatically. Retrying the original
-   run reuses its version and any existing APK bytes; existing assets must match
-   exactly before missing sidecars can be repaired. Published assets are never
-   overwritten. Main runs and release publication are serialized. Bot pushes do
-   not recursively trigger another release with GitHub's built-in token.
+| Situation | Inputs and action |
+| --- | --- |
+| New candidate | Two isolated jobs build the unsigned candidate and reproduction in parallel with the full gate. Each uploads a commit-named artifact and reports its digest. After the gates pass, publication recreates the same commit, checks the artifacts, signs offline, checks native alignment and copies the signature onto the independent rebuild to require identical bytes. |
+| Main advanced before publication | A stale plan or failed fast-forward due to newer main triggers fresh CI for current main. No force push or rebase is performed. |
+| Retry with published version refs | A source trailer, parent, metadata diff and matching tag identify the previous version. An existing APK is downloaded and verified. If missing, recovery builds a clean candidate, signs it and builds again to check reproduction. |
+| Manual recovery | Dispatch `release-apk` on main with the existing reachable tag. A missing APK requires tests and lint, then the recovery builds. An existing APK is verified in place. |
+
+Publication checks package, version, certificate and notices against the
+tagged source. It pushes the verified version commit and tag atomically.
+The three public files above are immutable. Retrying compares existing
+files before repairing any missing ones. The workflow token prevents bot
+commits from triggering recursive releases. Obtainium follows stable releases.
 
 Each store locale supplies `changelogs/template.txt` with 1 to 500 characters.
 CI copies it to the next version-code filename. Change these templates for
@@ -91,7 +99,9 @@ Android publication does not submit or update an inclusion request.
 
 ### Recovery and local verification
 
-Rerun a failed `android-ci` run to finish its same version. To repair a tagged
+Before the refs are pushed, rerun `android-ci` to recreate the plan from its
+original timestamp if the source is still current. Rerun all jobs if unsigned
+artifacts expired. After a successful push, a rerun reuses the tagged version. To repair a tagged
 release independently, dispatch `release-apk` from `main` with its existing
 `vYYYY.MM.DD.N` tag. The tag must be reachable from `main`. Manual recovery runs
 its own Docker tests and lint before building a missing APK; an existing signed

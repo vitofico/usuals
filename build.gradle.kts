@@ -71,13 +71,21 @@ subprojects {
         timeout.set(Duration.ofMinutes(10))
         // Preserve the last test name when a worker exceeds its budget before XML is written.
         if (System.getenv("USUALS_CI") == "true") testLogging.events("started", "failed", "skipped")
+    }
 
-        dependsOn(stageRobolectricSdk)
-        systemProperty("robolectric.offline", "true")
-        systemProperty(
-            "robolectric.dependency.dir",
-            rootProject.layout.buildDirectory.dir("robolectric-sdks").get().asFile.absolutePath,
-        )
+    // Pure JVM tests do not need Android runtime jars.
+    val module = this
+    listOf("com.android.application", "com.android.library").forEach { androidPlugin ->
+        pluginManager.withPlugin(androidPlugin) {
+            module.tasks.withType<Test>().configureEach {
+                dependsOn(stageRobolectricSdk)
+                systemProperty("robolectric.offline", "true")
+                systemProperty(
+                    "robolectric.dependency.dir",
+                    rootProject.layout.buildDirectory.dir("robolectric-sdks").get().asFile.absolutePath,
+                )
+            }
+        }
     }
 }
 

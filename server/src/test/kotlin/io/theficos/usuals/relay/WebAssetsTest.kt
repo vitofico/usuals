@@ -8,6 +8,24 @@ import io.ktor.server.testing.*
 import org.junit.Test
 
 class WebAssetsTest {
+    @Test fun publicFontAndMarkRequireValidationAndPrivateResponsesStayUncached() = testApplication {
+        application { routing { webAssets() } }
+        for (path in listOf("/assets/manrope.ttf", "/assets/mark.svg")) {
+            val first = client.get(path)
+            val tag = requireNotNull(first.headers["ETag"])
+            assertThat(first.headers["Cache-Control"]).isEqualTo("private, no-cache")
+            val same = client.get(path) { header("If-None-Match", tag) }
+            assertThat(same.status.value).isEqualTo(304)
+            assertThat(same.bodyAsText()).isEmpty()
+            assertThat(client.get(path) { header("If-None-Match", "\"old\"") }.status.value).isEqualTo(200)
+        }
+        for (path in listOf("/", "/src/wire.mjs", "/model-origins.json")) {
+            val response = client.get(path)
+            assertThat(response.headers["Cache-Control"]).isEqualTo("no-store")
+            assertThat(response.headers["ETag"]).isNull()
+        }
+    }
+
     @Test fun localeInventoryIsIndependentOfCatalogRequestsAndLegacyCodesRemainAvailable() = testApplication {
         application { routing { webAssets() } }
         val inventory = kotlinx.serialization.json.Json.parseToJsonElement(client.get("/api/locale-inventory").bodyAsText())

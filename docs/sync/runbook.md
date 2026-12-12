@@ -90,7 +90,22 @@ Borg credentials and encrypted repository configuration are operator-owned.
 Pruning is off by default. Setting `USUALS_KEEP_BASES` to N on the base-backup
 CronJob turns it on: after each verified base, `prune-backups` re-verifies the
 newest N bases, then removes older bases and the archived WAL before the oldest
-kept base's start segment (`pg_archivecleanup`). Any failure removes nothing.
+kept base's start segment (`pg_archivecleanup`). A failed preflight or retained
+base verification leaves bases and WAL untouched. Deletions are sequential.
+A later failure may leave some older bases or WAL already removed. Check the
+last completed phase and the actual retained set. With exactly N verified bases
+left, the same paths and `USUALS_KEEP_BASES=N`, run `prune-backups --preview-wal`.
+Inspect the proposed cutoff and dry run before an approved
+`prune-backups --retry-wal`. Both modes acquire the backup lock, recheck the
+base set and reverify the retained backups. Neither removes any base directory.
+
+Run `base-backup --staging-report` for the partial base count, allocated bytes,
+oldest directory modification age and lock presence. This read-only report
+includes any active job. Check the CronJob, running pods and manual backup
+owners before declaring a partial abandoned. Inspect failed-job logs and
+verify recovery coverage before approved removal of a specific abandoned
+staging directory. Keep active stages, locks, verified bases and WAL intact.
+An old modification time alone does not establish abandonment.
 Bases taken by hand count toward N. Size N to the recovery window you need after
 verifying off-site coverage, and test `pg_archivecleanup -n` dry runs before
 changing host retention. Do not delete live `pg_wal`. A WAL failure retains live

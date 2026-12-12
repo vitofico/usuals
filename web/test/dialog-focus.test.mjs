@@ -68,3 +68,15 @@ test("closing or replacing a dialog cannot leak its cancellation action", () => 
   assert.equal(current, 2);
   assert.equal(fallback, 1);
 });
+
+test("a refreshed Edit trigger is used only on the list where the dialog opened", () => {
+  for (const scope of ["home", "party"]) {
+    const focus = new DialogFocus(), replacement = control(), fallback = control();
+    const trigger = control({ id: "edit-milk", ownerDocument: { getElementById: () => replacement } });
+    focus.remember({ nested: false, activeElement: trigger, scope: "home" });
+    trigger.isConnected = false;
+    focus.restore(fallback, scope);
+    assert.equal(replacement.calls.length, Number(scope === "home"));
+    assert.equal(fallback.calls.length, Number(scope !== "home"));
+  }
+});

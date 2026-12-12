@@ -72,7 +72,8 @@ class ShoppingProfileDeviceTest {
             var now = 1_800_000_000_000L
             val list = UUID.randomUUID().toString()
             val owner = Person(UUID.randomUUID().toString(), "Synthetic profile")
-            val replica = LocalReplica(db)
+            val phases = mutableMapOf<String, MutableList<Long>>()
+            val replica = LocalReplica(db, measure = { phase, duration -> phases.getOrPut(phase) { mutableListOf() }.add(duration) })
             val items = ItemRepository(db, clock = { now }, replica = replica)
             val history = HistoryRepository(db, items, clock = { now }, replica = replica)
             replica.accept(SharedList(list, 1, "owner", owner, listOf(Member(owner.id, owner.name, "owner")), fixture(purchaseCount, now)))
@@ -101,6 +102,7 @@ class ShoppingProfileDeviceTest {
             var walPeak = 0L; var heapPeak = 0L; var nativePeak = 0L
             repeat(24) { iteration ->
                 if (iteration == 4) {
+                    phases.clear()
                     walBefore = wal.length(); queryBefore = queries.get(); purchaseReadsBefore = purchaseReads.get()
                 }
                 val row = current.items.first { it.id == target }
@@ -118,6 +120,7 @@ class ShoppingProfileDeviceTest {
                 assertEquals(expectedHistory, current.history)
                 if (iteration >= 4) {
                     commitNanos += committed - started; observedNanos += observed - started
+                    phases.getOrPut("afterCommit") { mutableListOf() }.add(observed - committed)
                     walPeak = maxOf(walPeak, wal.length())
                     heapPeak = maxOf(heapPeak, Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory())
                     nativePeak = maxOf(nativePeak, Debug.getNativeHeapAllocatedSize())
@@ -133,15 +136,28 @@ class ShoppingProfileDeviceTest {
             assertEquals(30, optimistic.rows.size)
             assertEquals(current.items.first { it.id == target }.checked,
                 optimistic.rows.getValue(target.value).facts.getValue("checked").toString().toBooleanStrict())
+            val timing = phases.entries.joinToString(" ") { (phase, samples) -> "${phase}P95Ms=${millis(samples, .95)}" }
+            // Verify persisted edits with a fresh Room connection outside the measured interval.
+            val pending = replica.pendingIntents(list, 100)
+            assertTrue(pending.isNotEmpty())
+            db.close()
+            val reopened = Room.databaseBuilder(context, UsualsDatabase::class.java, file.absolutePath).build()
+            try {
+                val fresh = LocalReplica(reopened)
+                val restored = ItemRepository(reopened, clock = { now }, replica = fresh)
+                assertEquals(optimistic, fresh.projection(list))
+                assertEquals(pending, fresh.pendingIntents(list, 100))
+                assertEquals(expectedHistory, HistoryRepository(reopened, restored, clock = { now }, replica = fresh).snapshot())
+            } finally { reopened.close() }
             Log.i("ShoppingProfileQA", "synthetic=true purchases=$purchaseCount activeRows=30 warmupEdits=4 measuredEdits=20 " +
                 "commitP50Ms=${millis(commitNanos, .50)} commitP95Ms=${millis(commitNanos, .95)} " +
                 "observerP50Ms=${millis(observedNanos, .50)} observerP95Ms=${millis(observedNanos, .95)} " +
                 "roomQueries=$queryDelta purchaseQueries=$purchaseReadDelta walBeforeBytes=$walBefore walAfterBytes=$walAfter walPeakBytes=$walPeak " +
-                "sampledJavaHeapPeakBytes=$heapPeak sampledNativeHeapPeakBytes=$nativePeak snapshotVerified=true")
+                "sampledJavaHeapPeakBytes=$heapPeak sampledNativeHeapPeakBytes=$nativePeak snapshotVerified=true $timing")
         } finally {
             observer?.cancelAndJoin()
             scope.cancel(); updates.cancel()
-            db.close()
+            if (db.isOpen) db.close()
             check(directory.deleteRecursively())
         }
     }

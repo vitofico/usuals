@@ -8,7 +8,7 @@ La recherche facultative Open Food Facts identifie les emballages et affiche mar
 
 Si vous le souhaitez, connectez-vous à votre propre serveur Usuals : vos listes restent alors synchronisées entre le téléphone et l'application web, et vous pouvez partager n'importe quelle liste avec les personnes qui ont un compte sur ce serveur. Connectez le téléphone en scannant un code QR de l'application web. Le serveur peut lire les listes qu'il conserve, choisissez donc un serveur de confiance. Le web accepte des comptes locaux ou un SSO configuré. Les listes d'un téléphone non connecté ne le quittent jamais.
 
-Trois thèmes avec mode sombre, visite guidée, widget, export et import de l'historique. Interface en français, anglais, espagnol, italien et allemand.
+Thèmes au choix avec mode sombre, visite guidée, widget, export et import de l'historique. Interface en français, anglais, espagnol, italien et allemand.
 
 Sans publicité, analyse d'utilisation, rapports automatiques d'erreurs ni Google Play Services. Recherche produit et modèles sont désactivés par défaut. La voix utilise le service Android choisi, qui peut traiter l'audio en ligne ; le clavier reste utilisable hors ligne. Les requêtes partent directement de l'appareil. La sauvegarde cloud est exclue et les identifiants sont absents des exports.
 

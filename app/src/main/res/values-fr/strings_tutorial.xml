@@ -11,7 +11,7 @@
     <string name="tutorial_welcome_body">Votre liste de courses fonctionne hors ligne, sans compte ni serveur. Commencez par ce dont vous avez besoin et adaptez-la à vos habitudes.</string>
     <string name="tutorial_welcome_hint">Vous pouvez rouvrir cette visite dans les Paramètres à tout moment.</string>
     <string name="tutorial_capture_title">Ajoutez-le sur le moment.</string>
-    <string name="tutorial_capture_body">Touchez le clavier pour écrire ou maintenez le micro pour parler. Vous pouvez ajouter plusieurs produits à la fois.</string>
+    <string name="tutorial_capture_body">Touchez %1$s pour écrire ou maintenez le micro pour parler. Vous pouvez ajouter plusieurs produits à la fois.</string>
     <string name="tutorial_capture_hint">Maintenez un produit pour modifier son nom, sa quantité, sa catégorie ou son magasin, ou programmer une répétition.</string>
     <string name="tutorial_scan_title">Importez une liste ou recette.</string>
     <string name="tutorial_scan_body">Ouvrez le menu de la liste pour importer une note ou une recette. Utilisez le bouton de code-barres pour les produits emballés. Vérifiez tout avant de les ajouter.</string>
@@ -22,6 +22,6 @@
     <string name="tutorial_review_body">Après vos premières courses, ce raccourci apparaît au-dessus de la liste. Vos achats fréquents passent en premier : choisissez Ajouter ou Passer, un produit à la fois.</string>
     <string name="tutorial_review_hint">Jusqu’à 10 par série. Fermez quand vous voulez ; les ajouts restent. Annuler le dernier choix revient sur votre dernière action.</string>
     <string name="tutorial_share_title">Votre quotidien, ensemble.</string>
-    <string name="tutorial_share_body">Ouvrez Compte dans les Paramètres et connectez-vous via votre navigateur. Vous pouvez y créer un compte. Utilisez ensuite l’icône de partage d’une liste pour ajouter des personnes par nom ou e-mail.</string>
+    <string name="tutorial_share_body">Ouvrez Compte dans les Paramètres et connectez-vous via votre navigateur. Vous pouvez y créer un compte. Dans la liste, choisissez %1$s → %2$s pour ajouter des personnes par nom ou e-mail.</string>
     <string name="tutorial_share_hint">Le partage nécessite des comptes sur le même serveur Usuals. Vos listes fonctionnent hors ligne et se synchronisent à la connexion.</string>
 </resources>

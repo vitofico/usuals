@@ -16,7 +16,7 @@
     <string name="archive_error_version">This backup uses an unsupported format version. Update Usuals or choose an older compatible backup.</string>
     <string name="archive_error_read">The file could not be read. Check access to its folder or download a local copy and try again.</string>
     <string name="archive_error_write">The backup could not be written. Check free space and destination access. Any incomplete file should be replaced.</string>
-    <string name="archive_error_recovery">An interrupted restore belongs to another account. Reconnect that account to finish it before starting another restore.</string>
+    <string name="archive_error_recovery">Return to the original account and list to retry this restore. If either is unavailable, discard the pending recovery and review the backup again.</string>
     <string name="archive_error_passphrase">The passphrase is incorrect. Check it and try again.</string>
     <string name="history_scoped_title">History · %1$s</string>
     <string name="history_delete_scope">List: %1$s\nShop date: %2$s</string>

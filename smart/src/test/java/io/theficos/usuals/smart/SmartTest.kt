@@ -9,6 +9,26 @@ import io.theficos.usuals.parse.Normalizer
 import org.junit.Test
 
 class SmartTest {
+    @Test fun categoryEvidenceIsLocalDistinctAndUnanimous() {
+        val corrections = CategoryCorrections()
+        val current = mutableMapOf<String, String>()
+        fun correct(key: String, category: Category) {
+            current[key] = category.name
+            corrections.record("list", key, category)
+        }
+        fun hint(list: String = "list") = corrections.hints(list, current).suggest("hazelnut kefir")
+        correct("plain kefir", Category.DAIRY)
+        correct("plain kefir", Category.DAIRY)
+        correct("berry kefir", Category.DAIRY)
+        assertThat(hint()).isNull()
+        correct("mango kefir", Category.DAIRY)
+        assertThat(hint()).isEqualTo(Category.DAIRY)
+        assertThat(hint("other")).isNull()
+        assertThat(corrections.hints("list", current).suggest("mango kefir")).isNull()
+        correct("water kefir", Category.DRINKS)
+        assertThat(hint()).isNull()
+    }
+
     private val day = RepeatPlanner.DAY_MILLIS
     private fun purchase(id: String, name: String, at: Long, key: String = Normalizer.normalize(name)) =
         Purchase(ItemId(id), "trip-$id", key, name, boughtAt = at)

@@ -119,10 +119,12 @@ class ItemRepository(
         val results = replica.submitAll(scope, if (reuse && includeChecked) "pack" else if (reuse) "reuse" else "capture", facts.map { (proposed, row) -> JsonObject(row + ("proposedId" to JsonPrimitive(proposed))) })
         facts.zip(results) { (proposed, row), result ->
             require(result.outcome in setOf(Outcome.APPLIED, Outcome.MERGED, Outcome.CONFLICT, Outcome.NO_OP))
-            // An incompatible amount remains a visible conflict beside the existing row.
-            ItemId(requireNotNull(if (result.outcome in setOf(Outcome.CONFLICT, Outcome.NO_OP)) result.projection.rows.values.firstOrNull {
-                !it.archived && it.facts.string("key") == row.string("key")
-            }?.id else result.projection.redirects[proposed] ?: proposed))
+            // Match the reducer's live candidate, even if an older row of that name was deleted.
+            val state = result.projection
+            ItemId(requireNotNull(if (result.outcome in setOf(Outcome.CONFLICT, Outcome.NO_OP)) state.rows.values.firstOrNull {
+                !it.archived && it.id !in state.tombstones && (includeChecked || it.facts["checked"]?.jsonPrimitive?.booleanOrNull != true) &&
+                    ItemIdentity.resolve(it.facts.string("key").orEmpty(), state.aliases) == row.string("key")
+            }?.id else state.redirects[proposed] ?: proposed))
         }
     }
     /**
@@ -185,8 +187,8 @@ class ItemRepository(
         if (payloads.isNotEmpty()) replica.submitAll(scope, "repeat", payloads)
     }
     suspend fun setChecked(id: ItemId, checked: Boolean, version: ItemVersion? = null) {
-        if (version != null) require(version.id == id.value && version.list == listId())
-        replica.submit("check") { state, _ ->
+        replica.submit("check") { state, scope ->
+            if (version != null) require(version.id == id.value && version.list == scope)
             val row = state.rows[id.value]
             buildJsonObject {
                 put("target", id.value); put("expected", buildJsonObject { put("check", (if (version != null) version.fields["check"] else row?.revisions?.get("check"))?.let(::JsonPrimitive) ?: JsonNull); put("lifecycle", (if (version != null) version.lifecycle else row?.lifecycle)?.let(::JsonPrimitive) ?: JsonNull) })
@@ -199,6 +201,13 @@ class ItemRepository(
         put("quantity", quantity?.amount?.toString()?.let(::JsonPrimitive) ?: JsonNull)
         put("unit", quantity?.unit?.name?.let(::JsonPrimitive) ?: JsonNull)
     }, version = version) }
+    /** A recipe total only applies to the same open ingredient, even if a remote change arrives after local review. */
+    suspend fun setRecipeTotal(id: ItemId, quantity: Quantity, version: ItemVersion): Boolean =
+        editFields(id, buildJsonObject {
+            put("quantity", quantity.amount.toString())
+            put("unit", quantity.unit.name)
+        }, version = version, guards = version.fields.keys + rowRevisionKeys)
+
     suspend fun rename(id: ItemId, name: String) = database.withTransaction {
         val aliases = database.historyDao().aliases(listId()).associate { it.fromKey to it.toKey }
         val item = dao.find(id.value, listId()) ?: return@withTransaction
@@ -206,9 +215,10 @@ class ItemRepository(
             put("name", name.trim()); put("key", ItemIdentity.key(name.trim(), Normalizer.normalize(name), item.parsedGtin(), aliases))
         })
     }
-    private suspend fun editFields(id: ItemId, changes: JsonObject, aliasDelta: Map<String, String> = emptyMap(), version: ItemVersion? = null): Boolean {
-        if (version != null) require(version.id == id.value && version.list == listId())
-        val result = replica.submit("edit") { state, _ ->
+    private suspend fun editFields(id: ItemId, changes: JsonObject, aliasDelta: Map<String, String> = emptyMap(),
+        version: ItemVersion? = null, guards: Set<String> = emptySet()): Boolean {
+        val result = replica.submit("edit") { state, scope ->
+            if (version != null) require(version.id == id.value && version.list == scope)
             val row = state.rows[id.value]
             val frozen = version?.facts?.let { kotlinx.serialization.json.Json.parseToJsonElement(it).jsonObject } ?: row?.facts.orEmpty()
             val delta = changes.filter { (field, value) -> value != frozen[field] }
@@ -216,7 +226,7 @@ class ItemRepository(
             val fields = delta.keys.map { when (it) { "unit" -> "quantity"; "key", "gtin" -> "name"; else -> it } }
             buildJsonObject {
                 put("target", id.value)
-                put("expected", JsonObject((fields + "lifecycle").associateWith { (if (it == "lifecycle") { if (version != null) version.lifecycle else row?.lifecycle } else if (version != null) version.fields[it] else row?.revisions?.get(it))?.let(::JsonPrimitive) ?: JsonNull }))
+                put("expected", JsonObject((fields + guards + "lifecycle").associateWith { (if (it == "lifecycle") { if (version != null) version.lifecycle else row?.lifecycle } else if (version != null) version.fields[it] else row?.revisions?.get(it))?.let(::JsonPrimitive) ?: JsonNull }))
                 put("changes", JsonObject(delta + ("updatedAt" to JsonPrimitive(clock()))))
                 if (aliasDelta.isNotEmpty()) {
                     put("expectedAliasRevision", (if (version != null) version.aliasRevision else state.aliasRevision)?.let(::JsonPrimitive) ?: JsonNull)
@@ -226,18 +236,43 @@ class ItemRepository(
         }
         return result.outcome == Outcome.APPLIED
     }
+    data class EditIdentity(val from: String, val to: String, val aliasDelta: Map<String, String>, val current: String)
+
+    /** Resolve both the user's original row and the proposed name against one alias snapshot.
+     * A stale unrelated field still goes through the usual field-by-field revision guards. */
+    fun editIdentity(existing: Item, name: String, aliases: Map<String, String>, version: ItemVersion?): EditIdentity? {
+        val frozen = version?.let { Json.parseToJsonElement(it.facts).jsonObject }
+        val originalName = frozen?.string("name") ?: existing.name
+        val old = frozen?.string("key") ?: ItemIdentity.key(existing, aliases)
+        val normalized = Normalizer.normalize(name)
+        val barcode = existing.gtin?.let { "gtin:${it.value}" }
+        val pinned = version?.aliases ?: aliases
+        val relevant = listOfNotNull(old, Normalizer.normalize(originalName), normalized, barcode)
+        if (pinned != aliases && relevant.any { ItemIdentity.resolve(it, pinned) != ItemIdentity.resolve(it, aliases) }) return null
+        val from = ItemIdentity.resolve(old, aliases)
+        val renameBarcode = barcode != null && name != existing.gtin?.value && name != originalName
+        val to = when {
+            name == originalName -> from
+            renameBarcode -> ItemIdentity.resolve(normalized, aliases)
+            else -> ItemIdentity.key(name, normalized, existing.gtin, aliases)
+        }
+        val delta = if (barcode != null && renameBarcode && aliases[barcode] != to) mapOf(barcode to to) else emptyMap()
+        return EditIdentity(from, to, delta, ItemIdentity.key(existing, aliases))
+    }
+
     suspend fun edit(id: ItemId, name: String, quantity: Quantity?, preferences: List<ItemPreference>, store: String? = null, version: ItemVersion? = null, note: String? = null): Boolean = database.withTransaction {
         val existing = dao.find(id.value, listId()) ?: return@withTransaction false
         if (existing.deletedAt != null) return@withTransaction false
-        val aliases = version?.aliases ?: database.historyDao().aliases(listId()).associate { it.fromKey to it.toKey }
-        val key = if (existing.gtin != null && name != existing.gtin) ItemIdentity.resolve(Normalizer.normalize(name), aliases)
-            else ItemIdentity.key(name, Normalizer.normalize(name), existing.parsedGtin(), aliases)
+        val aliases = database.historyDao().aliases(listId()).associate { it.fromKey to it.toKey }
+        val identity = editIdentity(existing.toItem(), name.trim(), aliases, version) ?: return@withTransaction false
+        if (preferences.isNotEmpty() && identity.from != identity.current) return@withTransaction false
+        val key = identity.to
         val saved = editFields(id, buildJsonObject {
             put("name", name.trim()); put("key", key)
             put("quantity", quantity?.amount?.toString()?.let(::JsonPrimitive) ?: JsonNull)
             put("unit", quantity?.unit?.name?.let(::JsonPrimitive) ?: JsonNull); put("store", store?.trim()?.ifBlank { null }?.let(::JsonPrimitive) ?: JsonNull)
             put("note", note?.trim()?.ifBlank { null }?.let(::JsonPrimitive) ?: JsonNull)
-        }, if (existing.gtin != null && name != existing.gtin) mapOf("gtin:${existing.gtin}" to key) else emptyMap(), version)
+        }, identity.aliasDelta, version)
         if (saved) {
             for (preference in preferences) savePreference(preference.entity().copy(listId = listId()), version)
         }
@@ -304,7 +339,10 @@ class ItemRepository(
             .distinctBy { it.key }.map { LocalPreferenceEntity(scope, it.key, it.muted, clock()) })
         val state = replica.projection(scope)
         replica.submitAll(scope, "delete", live.map { (row, version) -> buildJsonObject {
-            put("target", row.id); put("expected", buildJsonObject { version?.fields?.forEach { (key, value) -> put(key, value?.let(::JsonPrimitive) ?: JsonNull) }; put("lifecycle", (if (version != null) version.lifecycle else state.rows[row.id]?.lifecycle)?.let(::JsonPrimitive) ?: JsonNull) })
+            put("target", row.id)
+            put("expected", version?.expectedRow() ?: buildJsonObject {
+                put("lifecycle", state.rows[row.id]?.lifecycle?.let(::JsonPrimitive) ?: JsonNull)
+            })
             put("deletedAt", clock()); put("updatedAt", clock())
         } })
     }
@@ -439,8 +477,12 @@ data class NewItem(val parsed: ParsedItem, val addedBy: MemberId? = null, val gt
     val rawText: String = parsed.name, val fromSuggestion: Boolean = false, val store: String? = null, val category: String? = null)
 
 
+// Reducer revision groups, also used by the browser's guardedRemoval. Missing revisions
+// must be explicit nulls so a first edit after review conflicts even during offline replay.
+private val rowRevisionKeys = setOf("name", "rawText", "quantity", "check", "note", "store", "position")
+
 /** Only for operations conditional on the entire row. Edits guard their changed fields separately. */
 private fun ItemVersion.expectedRow() = buildJsonObject {
-    fields.forEach { (key, value) -> put(key, value?.let(::JsonPrimitive) ?: JsonNull) }
+    for (key in rowRevisionKeys + fields.keys) put(key, fields[key]?.let(::JsonPrimitive) ?: JsonNull)
     put("lifecycle", lifecycle?.let(::JsonPrimitive) ?: JsonNull)
 }

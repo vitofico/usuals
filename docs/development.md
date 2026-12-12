@@ -1,6 +1,6 @@
 # Development
 
-Docker is required. Use `scripts/dgradle` for every Gradle invocation:
+Docker is required. Use `scripts/dgradle` for every Gradle invocation.
 
 Before submitting, run `scripts/check-ci`. CI calls the same script. It includes
 the history secret scan, debug and release builds, unit tests, lint, native
@@ -8,9 +8,11 @@ alignment, release tooling, and the disposable PostgreSQL and browser protocol
 tests. Use `scripts/check-ci android`, `server` or `secrets` for a focused check.
 The server helper always reruns integration tests against its fresh database;
 previously cached test results do not count as PostgreSQL verification.
-CodeQL and native emulator checks are separate. Only explicit transient HTTP
-download errors receive up to three attempts; test and compilation failures stop
-immediately. JDK and Node major upgrades require a coordinated toolchain change;
+CodeQL, native emulator checks and [Chromium journeys](../scripts/browser/README.md)
+are separate. Transient HTTP download errors receive up to three attempts.
+Gradle sometimes conceals the HTTP status for a plugin resolution failure.
+This ambiguous case gets one retry. A reported 404, compilation error, lint
+failure or failed test stops immediately. JDK and Node major upgrades require a coordinated toolchain change;
 Dependabot still proposes patch, minor and digest updates.
 
 For iteration, individual Gradle tasks remain available:
@@ -19,6 +21,7 @@ For iteration, individual Gradle tasks remain available:
 scripts/dgradle test
 scripts/dgradle :core:parse:test
 scripts/dgradle :llm:test
+scripts/dgradle -p server webTest
 scripts/dgradle :app:assembleDebug
 scripts/dgradle lint
 python3 scripts/check-native-alignment.py app/build/outputs/apk/debug/app-debug.apk
@@ -29,21 +32,32 @@ on the Dockerfile contents and keeps Gradle and Android caches in named volumes.
 Each checkout has a separate Gradle volume; concurrent builds of the same checkout wait
 for a shared container lock instead of failing on Gradle's cache journal lock.
 The Android volume stays shared to preserve the debug signing identity.
-No host JDK is required. Full tests take about ten minutes; keep their logs in a
-local file and run them in the background during pivot verification.
+No host JDK is required. The focused browser task uses the image's Node
+runtime without a database. Pure Kotlin JVM tests do not stage the Robolectric
+SDKs. Run the server gate before submitting browser changes.
+
+For brand changes, regenerate exports using `scripts/sync-brand-assets` and
+check them with `scripts/sync-brand-assets --check` using the same librsvg
+renderer. Review the source SVG and generated store icon together. Update
+the two reviewed SHA-256 values in `scripts/tests/test_distribution.py`
+only after reviewing those files. The release gate checks every locale's icon
+without re-rendering with a potentially different system renderer.
 
 The native-alignment check needs only Python 3. It inspects every packaged ABI:
 ELF LOAD segments must support 16 KB pages, and uncompressed libraries must start
-on 16 KB ZIP boundaries. Both APK workflows run it before uploading an artifact.
-CameraX 1.4.2 replaces the 4 KB native library in 1.3.4; AGP 8.5.2 already handles
-ZIP alignment. Do not suppress compatibility warnings or enable legacy packaging
-to conceal an incompatible native dependency. Follow the Android
+on 16 KB ZIP boundaries. The universal APK compresses native libraries.
+Compression does not remove the ELF requirement. Android CI checks the unsigned
+release and its packaged notices. Publication verifies the signed APK again. Follow the Android
 [16 KB verification guide](https://developer.android.com/guide/practices/page-sizes)
 and exercise camera preview and scanning on a 16 KB emulator after native updates.
 
 Tests use JUnit 4, Truth, `runTest` and Robolectric. Use deterministic clocks,
 explicit locales and stable tie-breaking. Network clients use scripted fixtures;
-live Open Food Facts contract tests run only with `USUALS_OFF_LIVE` set.
+the default suite skips live Open Food Facts requests. Only when a deliberate
+live verification is needed, run
+`USUALS_OFF_LIVE=1 scripts/dgradle :enrich:test --tests "*OpenFoodFactsLiveContractTest" --rerun --no-build-cache`.
+The opt-in disables cache reuse for this test task. Check the report for
+executed cases before counting a run as live evidence.
 New behavior needs meaningful tests and fixes need regression coverage.
 
 Install with host ADB, selecting the emulator explicitly when a phone is also

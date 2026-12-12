@@ -29,4 +29,18 @@ class QuantityTextTest {
             assertWithMessage("formatting $quantity").that(formatQuantity(context, quantity)).isEqualTo(text)
         }
     }
+
+    @Test fun arabic_keyboard_and_editable_amounts_round_trip_without_grouping() {
+        val quantity = Quantity(1.23456, MeasureUnit.LITRE)
+        val amount = editableAmount(quantity, java.util.Locale.forLanguageTag("ar-EG"))
+        assertWithMessage("importable text").that(amount).isEqualTo("1.23456")
+        assertWithMessage("editor round trip").that(parseEditableAmount(amount)).isEqualTo(quantity.amount)
+        assertWithMessage("Arabic keyboard").that(parseEditableAmount("١٫٢٣٤٥٦")).isEqualTo(quantity.amount)
+        assertWithMessage("mixed separators").that(parseEditableAmount("١٫٢,٣")).isNull()
+    }
+
+    @Test fun decimal_comma_editing_keeps_full_precision() {
+        assertWithMessage("decimal separator").that(editableAmount(Quantity(1.23456, MeasureUnit.LITRE), java.util.Locale.GERMAN))
+            .isEqualTo("1,23456")
+    }
 }

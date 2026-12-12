@@ -16,7 +16,7 @@
     <string name="archive_error_version">Cette sauvegarde utilise un format non pris en charge. Mettez Usuals à jour ou choisissez une sauvegarde compatible.</string>
     <string name="archive_error_read">Impossible de lire le fichier. Vérifiez l’accès au dossier ou téléchargez une copie locale, puis réessayez.</string>
     <string name="archive_error_write">Impossible d’écrire la sauvegarde. Vérifiez l’espace libre et l’accès à la destination. Remplacez tout fichier incomplet.</string>
-    <string name="archive_error_recovery">Une restauration interrompue appartient à un autre compte. Reconnectez ce compte pour la terminer avant d’en démarrer une autre.</string>
+    <string name="archive_error_recovery">Revenez au compte et à la liste d’origine pour réessayer. Sinon, abandonnez la restauration en attente et vérifiez à nouveau la sauvegarde.</string>
     <string name="archive_error_passphrase">La phrase secrète est incorrecte. Vérifiez-la et réessayez.</string>
     <string name="history_scoped_title">Historique · %1$s</string>
     <string name="history_delete_scope">Liste : %1$s\nDate des courses : %2$s</string>

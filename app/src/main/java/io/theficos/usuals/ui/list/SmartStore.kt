@@ -5,20 +5,19 @@ import io.theficos.usuals.smart.Category
 import io.theficos.usuals.smart.ItemMemory
 import io.theficos.usuals.smart.RepeatOffer
 
-data class ItemPresentation(val category: Category, val override: Category?, val repeatEveryDays: Int?, val quantityHint: Quantity? = null, val useRepeatDetails: Boolean = false)
-data class ItemEdit(val id: ItemId, val name: String, val quantity: Quantity?, val category: Category?, val repeatEveryDays: Int?, val store: String? = null, val version: ItemVersion? = null, val changeCategory: Boolean = true, val changeRepeat: Boolean = true, val note: String? = null, val useRepeatDetails: Boolean = false) {
+data class ItemPresentation(val category: Category, val override: Category?, val repeatEveryDays: Int?, val quantityHint: Quantity? = null, val useRepeatDetails: Boolean = false, val categoryHint: Category? = null)
+data class ItemEdit(val id: ItemId, val name: String, val quantity: Quantity?, val category: Category?, val repeatEveryDays: Int?, val store: String? = null, val version: ItemVersion? = null, val changeCategory: Boolean = true, val changeRepeat: Boolean = true, val note: String? = null, val useRepeatDetails: Boolean = false, val changeRepeatDetails: Boolean = false) {
     companion object { const val MAX_NOTE = 500 }
 }
 
 interface SmartStore {
     fun review(now: Long, history: HistorySnapshot, active: List<Item>): List<io.theficos.usuals.smart.ReviewCandidate> = emptyList()
-    suspend fun addReviewed(key: String, scope: String, now: Long): ReviewAddResult = ReviewAddResult.Unavailable
+    suspend fun addReviewed(key: String, scope: String, now: Long, quantity: Quantity? = null): ReviewAddResult = ReviewAddResult.Unavailable
     suspend fun muteReviewed(key: String, scope: String, now: Long): Boolean = false
     suspend fun undoReviewed(version: ItemVersion): Boolean = false
     suspend fun addPack(items: List<io.theficos.usuals.ui.shopping.SavedShoppingItem>, scope: String): Int = addAgain(items, scope)
     suspend fun addAgain(items: List<io.theficos.usuals.ui.shopping.SavedShoppingItem>, scope: String): Int = 0
-    fun confirmedName(name: String, history: HistorySnapshot, active: List<Item>): String? = null
-    fun nameMatches(name: String, history: HistorySnapshot, active: List<Item>): List<io.theficos.usuals.smart.NameMatch> = emptyList()
+    fun prepareNames(history: HistorySnapshot, active: List<Item>): io.theficos.usuals.smart.CaptureMatcher? = null
     fun repeatOffers(active: List<Item>, history: HistorySnapshot): List<RepeatOffer> = emptyList()
     suspend fun setRepeat(offer: RepeatOffer) = Unit
     suspend fun acceptQuantityHint(id: ItemId, quantity: Quantity, version: ItemVersion?) = Unit

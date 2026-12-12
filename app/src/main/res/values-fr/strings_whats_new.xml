@@ -5,6 +5,12 @@
     <string name="whats_new_latest">Récent</string>
     <string name="whats_new_earlier">Précédemment</string>
     <string name="whats_new_badge">Nouveau</string>
+    <string name="whats_new_shortcut_title">Ajoutez un article depuis l’écran d’accueil</string>
+    <string name="whats_new_shortcut_body">Appuyez longuement sur l’icône Usuals, puis choisissez « Ajouter » pour commencer à écrire.</string>
+    <string name="whats_new_resume_title">Reprenez là où vous en étiez</string>
+    <string name="whats_new_resume_body">Poursuivez la revue de vos achats habituels. Si vous achetez souvent la même quantité, ajoutez-la en un geste.</string>
+    <string name="whats_new_amount_title">Achetez la bonne quantité</string>
+    <string name="whats_new_amount_body">Si une recette demande plus que la quantité prévue dans la liste, vérifiez ce qui manque avant de modifier le total.</string>
     <string name="whats_new_plum_title">La palette Prune est de retour</string>
     <string name="whats_new_plum_body">Choisissez Prune dans Apparence, aux côtés d’Aubergine, de Bosquet et de Marée. Le fond que vous avez choisi reste en place.</string>
     <string name="whats_new_artwork_title">Deux fonds illustrés</string>

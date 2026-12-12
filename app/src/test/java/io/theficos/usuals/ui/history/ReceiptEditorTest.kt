@@ -35,6 +35,44 @@ class ReceiptEditorTest {
         assertThat(backing.reads).isEqualTo(1)
     }
 
+    @Test fun pending_preview_cannot_overwrite_a_quick_correction_or_trigger_an_upload() = runTest {
+        val store = Store()
+        val editor = ReceiptEditor(this, store, { "2026-10-25" }, ZoneId.of("UTC")) {}
+        editor.open("list"); editor.photo("content://qa/receipt"); runCurrent()
+        editor.text("milk\n".repeat(100))
+        assertThat(editor.state.value!!.previewPending).isTrue()
+        editor.read(); editor.save()
+        editor.text("tea"); runCurrent()
+        assertThat(store.reads).isEqualTo(0)
+        assertThat(store.saves).isEqualTo(0)
+        assertThat(editor.state.value!!.previewPending).isFalse()
+        assertThat(editor.state.value!!.text).isEqualTo("tea")
+        editor.text("milk\n".repeat(100))
+        editor.scopeChanged("different")
+        editor.open("different"); runCurrent()
+        assertThat(editor.state.value!!.text).isNull()
+    }
+
+    @Test fun outage_preserves_the_prepared_photo_and_requires_a_new_read() = runTest {
+        var attempts = 0
+        val store = object : ReceiptStore by Store() {
+            override suspend fun read(image: ModelImage): String {
+                attempts++
+                if (attempts == 1) throw ReceiptFailure(ReceiptProblem.UNREACHABLE)
+                return "tea"
+            }
+        }
+        val editor = ReceiptEditor(this, store, { "2026-10-25" }, ZoneId.of("UTC")) {}
+        editor.open("list"); editor.photo("content://qa/receipt"); runCurrent()
+        val image = editor.state.value!!.image
+        editor.read(); advanceUntilIdle()
+        assertThat(attempts).isEqualTo(1)
+        assertThat(editor.state.value!!.image).isSameInstanceAs(image)
+        assertThat(editor.state.value!!.problem).isEqualTo(ReceiptProblem.UNREACHABLE)
+        editor.read(); runCurrent()
+        assertThat(editor.state.value!!.text).isEqualTo("tea")
+    }
+
     @Test fun photo_stays_local_until_read_and_only_edited_lines_are_saved() = runTest {
         val store = Store()
         val saved = mutableListOf<String>()

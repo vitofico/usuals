@@ -57,6 +57,35 @@ class SuggestionTest {
             .containsExactly(SuggestionReason.REPEAT, SuggestionReason.STAPLE).inOrder()
     }
 
+    @Test fun `replay must beat live review at equal cutoffs and report final aliases`() {
+        val report = ReplayHarness(engine, ranker).evaluate(facts(List(12) { listOf("milk") })
+            .copy(aliases = listOf(ItemAlias("milkk", "milk"))))
+        assertThat(report.review.firstThree).isEqualTo(9)
+        assertThat(report.review.shown).isEqualTo(9)
+        assertThat(report.review.slots).isEqualTo(report.candidate.slots)
+        assertThat(report.finalAliases).isTrue()
+        val loses = report.copy(candidate = ReplayScore(8, 54, 9, 8), staples = ReplayScore(7, 54), lastTrip = ReplayScore(6, 54))
+        assertThat(loses.beatsBoth).isTrue()
+        assertThat(loses.beatsCurrent).isFalse()
+    }
+
+    @Test fun `companion needs repeated evidence above popularity and only one revealed item`() {
+        val shops = List(3) { setOf("bread", "jam", "milk") } + List(3) { setOf("milk") }
+        val eligible = listOf("milk", "jam")
+        assertThat(companionFor("bread", shops, eligible, setOf("bread"))).isEqualTo(Companion("bread", "jam", 3, 3))
+        assertThat(companionFor("bread", shops.take(3), eligible, setOf("bread"))).isNull()
+        assertThat(companionFor("bread", shops, eligible, setOf("bread", "jam"))).isNull()
+        val history = facts(shops.map { it.toList() } + listOf(listOf("bread", "jam")))
+        val harness = ReplayHarness(engine, ranker)
+        val report = harness.evaluate(history)
+        assertThat(report.companion.shown).isEqualTo(1)
+        assertThat(report.companion.hits).isEqualTo(1)
+        assertThat(report.companion.improves).isFalse()
+        for (pref in listOf(ItemPreference("jam", muted = true), ItemPreference("jam", repeatEveryDays = 7))) {
+            assertThat(harness.evaluate(history.copy(preferences = listOf(pref))).companion.shown).isEqualTo(0)
+        }
+    }
+
     @Test fun `replay withholds future trips and reports both baselines without enabling anything`() {
         val history = facts(List(12) { listOf("milk") })
         val report = ReplayHarness(engine, ranker).evaluate(history)

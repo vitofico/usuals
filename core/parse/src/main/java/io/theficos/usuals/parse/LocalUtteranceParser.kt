@@ -21,9 +21,7 @@ import io.theficos.usuals.model.Quantity
  * - Several items in one breath, separated by a comma, "y" or "and".
  * - A note after "para", "for", or in parentheses.
  *
- * Anything messier is somebody else's job. A dictated paragraph or a pasted
- * recipe goes to the LLM parser instead, and this one is allowed to return
- * fewer items rather than wrong ones.
+ * Capture stays local. Parts we cannot interpret remain available for correction.
  *
  * Two contracts it will not break: it never throws, whatever arrives, and it
  * never emits an item with a blank name. A capture path that crashes on a
@@ -34,9 +32,17 @@ class LocalUtteranceParser(
 ) : UtteranceParser {
     private val grammar = InputGrammar(packs)
 
-    override fun parse(utterance: String): List<ParsedItem> {
-        if (utterance.isBlank()) return emptyList()
-        return grammar.segments(utterance).mapNotNull { parseSegment(it) }
+    override fun parse(utterance: String): List<ParsedItem> = parseCapture(utterance).items
+
+    override fun parseCapture(utterance: String): CaptureParse {
+        if (utterance.isBlank()) return CaptureParse(emptyList())
+        val remainder = mutableListOf<String>()
+        val items = grammar.segments(utterance).mapNotNull { segment ->
+            parseSegment(segment).also {
+                if (it == null && segment.any(Char::isLetterOrDigit)) remainder += segment.trim()
+            }
+        }
+        return CaptureParse(items, remainder.joinToString(", "))
     }
 
     internal fun parseIngredientLine(line: String): ParsedItem? = parseSegment(line)
@@ -49,11 +55,11 @@ class LocalUtteranceParser(
         var words = text.split(WHITESPACE).filter { it.isNotBlank() }
         if (words.isEmpty()) return null
 
-        words = words.drop(leadingNoise(words.map(::foldToken)))
+        words = words.drop(leadingNoise(words))
         if (words.isEmpty()) return null
 
         var quantity: Quantity? = null
-        val leading = leadingQuantity(words.map(::foldToken))
+        val leading = leadingQuantity(words.map(::quantityToken))
         if (leading != null) {
             quantity = leading.quantity
             words = words.drop(leading.consumed)
@@ -61,9 +67,11 @@ class LocalUtteranceParser(
             // phrase, not to the name.
             if (words.isNotEmpty() && foldToken(words.first()) in grammar.connectors) {
                 words = words.drop(1)
+            } else if (words.isNotEmpty()) {
+                words = listOf(stripElision(words.first())) + words.drop(1)
             }
         } else {
-            val trailing = trailingQuantity(words.map(::foldToken))
+            val trailing = trailingQuantity(words.map(::quantityToken))
             if (trailing != null && words.size > trailing.consumed) {
                 quantity = trailing.quantity
                 words = words.dropLast(trailing.consumed)
@@ -88,11 +96,22 @@ class LocalUtteranceParser(
      * first token that could be part of a name, so "compra el pan" loses two
      * tokens and "un pan" loses none: "un" is a count, not an article.
      */
-    private fun leadingNoise(folded: List<String>): Int {
+    private fun leadingNoise(words: List<String>): Int {
         var i = 0
-        while (i < folded.size && folded[i] in grammar.noise) i++
+        while (i < words.size) {
+            val word = words[i]
+            val token = foldToken(word)
+            if (token !in grammar.noise) break
+            // French thé and Spanish/Italian té or tè collide with English and French noise.
+            if (token == "the" && !java.text.Normalizer.normalize(word, java.text.Normalizer.Form.NFC).contains("the", ignoreCase = true)) break
+            if (token == "te" && words.getOrNull(i + 1)?.let(::foldToken) != "plait") break
+            i++
+        }
         return i
     }
+
+    private fun quantityToken(raw: String): String =
+        foldToken(if (raw.startsWith('.') && raw.getOrNull(1)?.isDigit() == true) "0$raw" else raw)
 
     /**
      * Reads a quantity off the front of the segment.
@@ -128,6 +147,10 @@ class LocalUtteranceParser(
             val multiplier = grammar.multipliers[folded[cursor]]
             if (multiplier != null) {
                 return Taken(Quantity((amount ?: 1.0) * multiplier, MeasureUnit.PIECE), cursor + 1)
+            }
+            // Italian “chili di” is a mass. English “chili peppers” is a product.
+            if (folded[cursor] == "chili" && folded.getOrNull(cursor + 1) !in grammar.connectors) {
+                return amount?.let { Taken(Quantity(it, MeasureUnit.PIECE), cursor) }
             }
             val unit = grammar.units[folded[cursor]]
             if (unit != null) {
@@ -227,6 +250,9 @@ class LocalUtteranceParser(
         return name.split(WHITESPACE).any { foldToken(it) !in grammar.nonNames }
     }
 }
+
+internal fun stripElision(word: String): String =
+    if (word.length > 2 && word[0].equals('d', ignoreCase = true) && word[1] in "'’" && word[2].isLetter()) word.drop(2) else word
 
 private val WHITESPACE = Regex("\\s+")
 private val DECIMAL = Regex("\\d+(?:[.,]\\d+)?")

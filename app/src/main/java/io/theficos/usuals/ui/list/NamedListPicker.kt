@@ -60,7 +60,12 @@ internal fun NamedListPicker(name: String?, directory: ListDirectory, busy: Bool
                     description, Modifier.size(24.dp).rotate(rotation),
                     tint = if (attention) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
             }
-        } else Spacer(Modifier.size(48.dp))
+        }
+    }
+    if (directory.unconfirmedRemovals > 0) {
+        TextButton(onClick = actions.onDismissRemovalNotice) {
+            Text(stringResource(R.string.removed_pending, directory.unconfirmedRemovals))
+        }
     }
     if (syncInfo) AlertDialog(onDismissRequest = { syncInfo = false },
         title = { Text(stringResource(R.string.sync_details)) },
@@ -76,8 +81,21 @@ internal fun NamedListPicker(name: String?, directory: ListDirectory, busy: Bool
             Text(stringResource(if (directory.status == SyncStatus.CAPACITY) R.string.account_title else R.string.account_expired_title))
         } })
     if (review) directory.conflicts.firstOrNull()?.let { conflict ->
-        AlertDialog(onDismissRequest = { review = false }, title = { Text(stringResource(R.string.lists_review_title)) },
-            text = { ConflictDetails(conflict) }, confirmButton = { TextButton(enabled = conflict.itemId != null, onClick = { review = false; actions.onReviewConflict(conflict) }) { Text(stringResource(R.string.lists_review_item)) } },
+        var renameVariant by remember(conflict.id) { mutableStateOf(false) }
+        var variantName by remember(conflict.id) { mutableStateOf(conflict.incoming["name"].orEmpty()) }
+        if (renameVariant) AlertDialog(onDismissRequest = { renameVariant = false },
+            title = { Text(stringResource(R.string.variant_separate)) },
+            text = { OutlinedTextField(variantName, { if (it.length <= 1000) variantName = it },
+                label = { Text(stringResource(R.string.edit_name)) }, singleLine = true) },
+            confirmButton = { TextButton(enabled = variantName.trim() != conflict.incoming["name"] && variantName.any { it.isLetterOrDigit() },
+                onClick = { review = false; actions.onAddVariant(directory.selected, conflict.id, variantName) }) {
+                Text(stringResource(R.string.variant_separate))
+            } },
+            dismissButton = { TextButton(onClick = { renameVariant = false }) { Text(stringResource(R.string.edit_cancel)) } })
+        else AlertDialog(onDismissRequest = { review = false }, title = { Text(stringResource(R.string.lists_review_title)) },
+            text = { ConflictDetails(conflict) }, confirmButton = {
+                if (conflict.variant) TextButton(onClick = { renameVariant = true }) { Text(stringResource(R.string.variant_separate)) }
+                TextButton(enabled = conflict.itemId != null, onClick = { review = false; actions.onReviewConflict(conflict) }) { Text(stringResource(R.string.lists_review_item)) } },
             dismissButton = { TextButton(onClick = { actions.onDismissConflict(conflict.id); if (directory.conflicts.size <= 1) review = false }) { Text(stringResource(R.string.lists_keep_current)) } })
     }
     // Keeping one dialog window avoids a focus handoff when entering a new list's name.

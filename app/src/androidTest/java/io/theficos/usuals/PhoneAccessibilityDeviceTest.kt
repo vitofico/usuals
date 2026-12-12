@@ -31,6 +31,19 @@ class PhoneAccessibilityDeviceTest {
     } }
     private fun text(id: Int) = compose.activity.getString(id)
 
+    @Test fun shoppingUpdateIsReadableAndEarlierEntriesRemainReachable() {
+        compose.setContent { UsualsTheme {
+            io.theficos.usuals.ui.settings.WhatsNewScreen(onBack = {}, onFindListDensity = {})
+        } }
+        for (id in listOf(R.string.whats_new_latest, R.string.whats_new_shortcut_title,
+            R.string.whats_new_resume_title, R.string.whats_new_amount_title,
+            R.string.whats_new_earlier, R.string.whats_new_plum_title)) {
+            compose.onNodeWithText(text(id)).performScrollTo().assertIsDisplayed()
+        }
+        assertTrue(text(R.string.whats_new_shortcut_body).contains(text(R.string.capture_shortcut)))
+        compose.onNodeWithText(text(R.string.whats_new_shortcut_body)).performScrollTo().assertIsDisplayed()
+    }
+
     @Test fun microphoneHasSemanticStartAndStopAndCaptureHasPersistentLabel() {
         var capture by mutableStateOf<CaptureState>(CaptureState.Idle)
         var started = 0

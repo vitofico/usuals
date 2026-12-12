@@ -6,6 +6,11 @@ import io.theficos.usuals.parse.LocalUtteranceParser
 import io.theficos.usuals.ui.history.HistoryStore
 import io.theficos.usuals.ui.history.NoHistoryStore
 import io.theficos.usuals.ui.history.ScopedHistoryStore
+import io.theficos.usuals.parse.ParsedItem
+import io.theficos.usuals.recipe.IngredientReason
+import io.theficos.usuals.recipe.IngredientReview
+import io.theficos.usuals.smart.ItemMemory
+import io.theficos.usuals.ui.recipe.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
@@ -144,5 +149,103 @@ class CaptureRecoveryTest {
         val vm = ListViewModel(FakeItemStore(), LocalUtteranceParser(), NoSpeechSource, smartStore = smart, compute = main.dispatcher)
         vm.onHintRow(ListRow(ItemId("milk"), "Milk", quantityHint = Quantity.pieces(2), version = version))
         assertThat(accepted).containsExactly(Triple(ItemId("milk"), Quantity.pieces(2), version))
+    }
+
+    @Test fun only_unparsed_items_need_correction() = runTest(main.dispatcher) {
+        val store = FakeItemStore()
+        val vm = vm(store)
+        vm.onType()
+        vm.onDraftChange("milk, 2 bags, bread,")
+        vm.onDraftSubmit()
+        assertThat((vm.state.value.capture as CaptureState.Typing).draft).isEqualTo("2 bags")
+        vm.onDraftChange("2 shopping bags")
+        vm.onDraftSubmit()
+        assertThat(store.current.map { it.name }).containsExactly("milk", "bread", "shopping bags")
+    }
+
+    @Test fun dictation_preserves_hidden_draft_and_blank_final() = runTest(main.dispatcher) {
+        val store = FakeItemStore()
+        val speech = FakeSpeechSource()
+        val vm = ListViewModel(store, LocalUtteranceParser(), speech, compute = main.dispatcher)
+        vm.onType()
+        vm.onDraftChange("apples")
+        vm.onDraftDismiss()
+        vm.onCaptureStart()
+        speech.finish("bread")
+        vm.onType()
+        assertThat((vm.state.value.capture as CaptureState.Typing).draft).isEqualTo("apples")
+        vm.onDraftDismiss()
+        vm.onCaptureStart()
+        speech.hear("two pears")
+        speech.finish("")
+        assertThat((vm.state.value.capture as CaptureState.Typing).draft).isEqualTo("two pears")
+        assertThat(store.current.single().name).isEqualTo("bread")
+    }
+
+    @Test fun real_permission_grant_starts_speech_after_refusal() = runTest(main.dispatcher) {
+        val speech = FakeSpeechSource()
+        val vm = ListViewModel(FakeItemStore(), LocalUtteranceParser(), speech, compute = main.dispatcher)
+        vm.onSpeechUnavailable()
+        vm.onDraftDismiss()
+        vm.onMicrophoneGranted()
+        assertThat(speech.listenCount).isEqualTo(1)
+        vm.onCaptureCancel()
+    }
+
+    @Test fun forced_reselection_never_moves_open_recipes_or_capture_to_the_new_list() = runTest(main.dispatcher) {
+        for (directoryFirst in listOf(true, false)) {
+            val snapshot = MutableStateFlow(ShoppingSnapshot("one"))
+            val lists = MutableStateFlow(ListDirectory("one", listOf(NamedList("one", "One", false), NamedList("two", "Two", false))))
+            val history = object : ScopedHistoryStore, HistoryStore by NoHistoryStore {
+                override fun observeShopping() = snapshot
+            }
+            val directory = object : ListDirectoryStore {
+                override fun observe() = lists
+                override suspend fun select(id: String) = Unit
+                override suspend fun create(name: String) = Unit
+            }
+            val captures = mutableListOf<CapturedDraft>()
+            val store = object : ItemStore by FakeItemStore() {
+                override suspend fun capture(drafts: List<CapturedDraft>): List<Item> { captures += drafts; return emptyList() }
+            }
+            val saved = mutableListOf<String>()
+            val recipe = object : RecipeStore by NoRecipeStore {
+                override suspend fun markdown(text: String, emojiQuantities: Boolean) = RecipeLoad.Review("", null, null,
+                    listOf(IngredientReview("milk", "milk", ParsedItem("milk"), IngredientReason.NONE)))
+                override suspend fun add(rows: List<IngredientReview>, scope: String) { saved += scope }
+            }
+            val vm = ListViewModel(store, LocalUtteranceParser(), NoSpeechSource, historyStore = history,
+                directoryStore = directory, recipeStore = recipe, compute = main.dispatcher)
+            val memory = ItemMemory("milk", "milk", 3, 1000)
+            vm.onType()
+            vm.onDraftChange("apples")
+            vm.onSharedText("[ ] milk")
+            assertThat(vm.state.value.recipe!!.scope).isEqualTo("one")
+            assertThat(vm.state.value.recipe!!.selected).containsExactly(0)
+            if (directoryFirst) lists.value = lists.value.copy(selected = "two") else snapshot.value = ShoppingSnapshot("two")
+            assertThat(vm.hasCaptureDestination()).isFalse()
+            vm.onAddRecipe()
+            vm.onDraftSubmit()
+            vm.onAutocomplete(memory)
+            if (directoryFirst) snapshot.value = ShoppingSnapshot("two") else lists.value = lists.value.copy(selected = "two")
+            assertThat(vm.state.value.recipe).isNull()
+            assertThat(vm.state.value.capture).isEqualTo(CaptureState.Idle)
+            vm.onAddRecipe()
+            vm.onDraftSubmit()
+            vm.onAutocomplete(memory)
+            assertThat(captures).isEmpty()
+            assertThat(saved).isEmpty()
+            vm.onType()
+            assertThat((vm.state.value.capture as CaptureState.Typing).draft).isEmpty()
+            vm.onDraftChange("mi")
+            vm.onAutocomplete(memory)
+            assertThat(captures.single().expectedScope).isEqualTo("two")
+            lists.value = lists.value.copy(selected = "one")
+            snapshot.value = ShoppingSnapshot("one")
+            vm.onType()
+            assertThat((vm.state.value.capture as CaptureState.Typing).draft).isEqualTo("apples")
+            vm.onDraftSubmit()
+            assertThat(captures.last().expectedScope).isEqualTo("one")
+        }
     }
 }

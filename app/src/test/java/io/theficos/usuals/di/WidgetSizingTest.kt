@@ -13,4 +13,15 @@ class WidgetSizingTest {
         assertThat(widgetVisibleCount(2, 2)).isEqualTo(2)
         assertThat(widgetVisibleCount(3, 0)).isEqualTo(0)
     }
+
+    @Test fun deferred_item_is_hidden_until_a_new_trip_or_lifecycle() {
+        val item = io.theficos.usuals.model.Item(io.theficos.usuals.model.ItemId("milk"), "milk", "milk", "milk",
+            createdAt = 123, updatedAt = 123)
+        val saved = io.theficos.usuals.ui.shopping.DeferredShoppingRows(setOf("old"), mapOf("milk" to "123"))
+        val hidden = io.theficos.usuals.ui.shopping.deferredItems(saved, listOf("old"))
+        assertThat(hidden(item)).isTrue()
+        assertThat(hidden(item.copy(createdAt = 124))).isFalse()
+        assertThat(io.theficos.usuals.ui.shopping.deferredItems(saved, listOf("new"))(item)).isFalse()
+        assertThat(io.theficos.usuals.ui.shopping.deferredItems(null, listOf("old"))(item)).isFalse()
+    }
 }

@@ -54,7 +54,7 @@ export function captures(p, items, now) {
 export function check(row, checked, now) {
   return {
     target: row.id,
-    expected: { check: row.revisions.check ?? null },
+    expected: { check: row.revisions.check ?? null, lifecycle: row.lifecycle ?? null },
     checked,
     checkedAt: checked ? now : null,
     updatedAt: now,
@@ -64,7 +64,7 @@ const revisionField = (field) =>
   ["name", "key", "gtin"].includes(field) ? "name" : ["quantity", "unit"].includes(field) ? "quantity" : field;
 /** Each changed field is guarded by the revision this browser last saw, so a concurrent edit becomes a conflict. */
 export function edit(row, changes, now) {
-  const expected = {};
+  const expected = { lifecycle: row.lifecycle ?? null };
   for (const field of Object.keys(changes)) expected[revisionField(field)] = row.revisions[revisionField(field)] ?? null;
   return { target: row.id, changes: { ...changes, updatedAt: now }, expected };
 }

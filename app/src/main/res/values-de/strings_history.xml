@@ -46,4 +46,15 @@
     <string name="history_deleted">Einkauf aus dem Verlauf gelöscht.</string>
     <string name="history_delete_unsupported">Aktualisiere deinen Usuals-Server, um gespeicherte Einkäufe zu löschen.</string>
     <string name="history_shop_options">Einkaufsoptionen</string>
+    <string name="history_clear_selection">Auswahl aufheben</string>
+    <string name="history_select_matches">Treffer auswählen</string>
+    <string name="history_unselect_matches">Trefferauswahl aufheben</string>
+    <string name="history_unselect_trip">Diesen Einkauf abwählen</string>
+    <string name="history_clear_search">Suche löschen</string>
+    <string name="history_trip_contents">Gesamter Einkauf · %1$d Artikel, darunter %2$s</string>
+    <string name="history_one_purchase">Gesamter Einkauf · %1$s</string>
+    <string name="undo_not_available">Einkauf konnte nicht rückgängig gemacht werden. Prüfe Verlauf und Liste, bevor du Artikel erneut hinzufügst.</string>
+    <string name="first_shop_hint">Du kannst diese Artikel aus dem Verlauf erneut hinzufügen. Nach einem Tag können sie in deinen üblichen Einkäufen erscheinen.</string>
+    <string name="first_shop_view">Gespeicherten Einkauf ansehen</string>
+    <string name="finish_retention">Einige Artikel liegen vor den letzten 5.000 Käufen und fehlen im Verlauf (%1$d). Du kannst den Einkauf noch rückgängig machen.</string>
 </resources>

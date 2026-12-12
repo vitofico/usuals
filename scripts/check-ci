@@ -16,8 +16,10 @@ android() {
   if [[ "$mode" == debug ]]; then return; fi
   local apk=app/build/outputs/apk/release/app-release-unsigned.apk
   python3 scripts/check-native-alignment.py "$apk"
+  python3 scripts/android-release.py --check-notices "$apk"
   python3 - "$apk" <<'PYTHON'
 from pathlib import Path
+import os
 import sys
 from zipfile import ZipFile
 
@@ -25,7 +27,15 @@ path = Path(sys.argv[1])
 with ZipFile(path) as apk:
     dex = sum(entry.compress_size for entry in apk.infolist() if entry.filename.endswith(".dex"))
     table = apk.getinfo("resources.arsc").compress_size
-    print(f"Unsigned release APK in bytes: total={path.stat().st_size} dex={dex} resources.arsc={table}")
+    total = path.stat().st_size
+    print(f"Unsigned release APK in bytes: total={total} dex={dex} resources.arsc={table}")
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+            print("### Unsigned APK", file=summary)
+            print("Native alignment and packaged notices passed.\n", file=summary)
+            print("| Total bytes | DEX bytes | resources.arsc bytes |", file=summary)
+            print("| ---: | ---: | ---: |", file=summary)
+            print(f"| {total} | {dex} | {table} |", file=summary)
 PYTHON
 }
 

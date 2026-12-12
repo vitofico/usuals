@@ -23,4 +23,5 @@
     <string name="wallet_choose">Choisir l’appli Wallet</string>
     <string name="wallet_unavailable">Impossible d’ouvrir cette appli. Choisissez à nouveau votre appli Wallet dans Favoris, Préférences de courses.</string>
     <string name="receipt_model_failed">Le modèle n’a pas pu lire le ticket. La photo est toujours là. Saisissez les produits ou réessayez.</string>
+    <string name="receipt_line_limit">Placez les articles dans les 500 premières lignes. Raccourcissez le texte pour enregistrer.</string>
 </resources>

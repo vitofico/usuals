@@ -98,3 +98,9 @@ test("shared browser Android capture contract", async () => {
     assert.equal(actual, expected, input);
   }
 });
+
+test("only meaningful rejected segments stay in the draft", () => {
+  const rejected = [];
+  assert.deepEqual(parse("milk, 2 bags, bread,", rejected).map(row => row.name), ["milk", "bread"]);
+  assert.deepEqual(rejected, ["2 bags"]);
+});

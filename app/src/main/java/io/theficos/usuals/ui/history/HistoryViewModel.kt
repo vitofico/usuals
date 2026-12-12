@@ -85,8 +85,8 @@ class HistoryViewModel(
     private data class Filtered(val source: Sourced, val receipts: Set<String>, val query: String, val rows: Map<String, List<io.theficos.usuals.model.Purchase>>)
     private val filtered = combine(inventories, query) { inventory, text -> inventory to text }.mapLatest { (inventory, text) ->
         val (source, photos) = inventory
-        val wanted = folded(text.trim())
-        val rows = source.names.asSequence().filter { wanted.isEmpty() || it.second.contains(wanted) }.map { it.first }.groupBy { it.tripId }
+        val matches = historyMatcher(text, namesAlreadyFolded = true)
+        val rows = source.names.asSequence().filter { matches(it.second) }.map { it.first }.groupBy { it.tripId }
         Filtered(source, photos, text, rows)
     }.flowOn(workDispatcher)
     val state: StateFlow<HistoryUiState> = combine(filtered, notice, selected, added, importing) { filtered, message, ids, count, busy ->
@@ -125,9 +125,14 @@ class HistoryViewModel(
         selected.value = Selection(current.scope, if (id in ids) ids - id else ids + id)
     }
     fun selectTrip(id: String) {
-        val matches = historyMatcher(query.value)
-        selected.value = Selection(state.value.scope, state.value.history.purchases.filter { it.tripId == id && matches(it.name) }.map { it.id.value }.toSet())
+        val current = state.value
+        // The text field can be one query ahead while filtering on a background dispatcher.
+        val ids = current.visiblePurchases[id].orEmpty().mapTo(mutableSetOf()) { it.id.value }
+        if (ids.isEmpty()) return
+        val previous = selected.value.takeIf { it.scope == current.scope }?.ids.orEmpty()
+        selected.value = Selection(current.scope, if (previous.containsAll(ids)) previous - ids else previous + ids)
     }
+    fun clearSelection() { selected.value = Selection() }
     fun rebuy() {
         val snapshot = state.value
         val rows = snapshot.history.purchases.filter { it.id.value in snapshot.selected }
@@ -185,7 +190,7 @@ class HistoryViewModel(
         try { staged.outputStream().use { store.writeArchive(it, includeReceipts) }; staged }
         catch (failure: Exception) { staged.delete(); throw failure }
     }
-    suspend fun receiptCount() = store.receiptCount()
+    suspend fun exportSummary() = store.exportSummary()
     suspend fun prepareImport(text: String) {
         val scope = state.value.scope
         val preview = store.previewJson(text)
@@ -197,15 +202,15 @@ class HistoryViewModel(
         val draft = pending.value ?: return
         if (importing.value) return
         if (state.value.scope != draft.scope) { pending.value = null; notice.value = HistoryNotice.FAILED; return }
-        viewModelScope.launch { importJson(draft.text); if (notice.value == HistoryNotice.IMPORTED) pending.value = null }
+        viewModelScope.launch { importJson(draft.text, draft.scope); if (notice.value == HistoryNotice.IMPORTED) pending.value = null }
     }
     fun exported() { notice.value = HistoryNotice.EXPORTED }
 
-    suspend fun importJson(text: String) {
+    suspend fun importJson(text: String, scope: String = state.value.scope) {
         if (importing.value) return
         importing.value = true
         notice.value = try {
-            store.importJson(text)
+            store.importReviewedJson(text, scope)
             HistoryNotice.IMPORTED
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -255,8 +260,8 @@ private fun folded(value: String) = java.text.Normalizer.normalize(value, java.t
     .replace(MARKS, "").lowercase(java.util.Locale.ROOT)
 
 /** Folds the query once: a search runs over every purchase on each keystroke. */
-internal fun historyMatcher(query: String): (String) -> Boolean {
+internal fun historyMatcher(query: String, namesAlreadyFolded: Boolean = false): (String) -> Boolean {
     val wanted = folded(query.trim())
     if (wanted.isEmpty()) return { true }
-    return { name -> folded(name).contains(wanted) }
+    return { name -> (if (namesAlreadyFolded) name else folded(name)).contains(wanted) }
 }

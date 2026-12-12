@@ -50,7 +50,13 @@ class ListSharingTest {
         val send = chooser.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)!!
         assertThat(send.action).isEqualTo(Intent.ACTION_SEND)
         assertThat(send.type).isEqualTo("text/plain")
-        assertThat(send.getStringExtra(Intent.EXTRA_TEXT)).isEqualTo("☐ Milk ×2\n☑ Bread")
+        val text = requireNotNull(send.getStringExtra(Intent.EXTRA_TEXT))
+        assertThat(text).isEqualTo("☐ 2 Pieces Milk\n☑ Bread")
+        val note = io.theficos.usuals.recipe.MarkdownIngredients().read(text)
+        val milk = io.theficos.usuals.parse.IngredientLineParser().parse(note.ingredients.first())
+        assertThat(milk?.name).isEqualTo("Milk")
+        assertThat(milk?.quantity).isEqualTo(Quantity.pieces(2))
+        assertThat(note.checked).containsExactly(1)
     }
 
     @Test fun `sharing remains available through the labelled list menu`() {

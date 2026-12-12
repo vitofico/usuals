@@ -11,6 +11,8 @@ import io.theficos.usuals.model.Quantity
 import io.theficos.usuals.ui.recipe.RecipeUiState
 import io.theficos.usuals.ui.scan.ScanNameOffer
 
+enum class ListProblem { UNDO, REMOVAL, PREFERENCES }
+
 /**
  * Everything the list screen draws, and nothing it has to work out for itself.
  *
@@ -31,6 +33,8 @@ data class ListUiState(
     val swipeRemoval: SwipeRemoval? = null,
     val finishedTrip: FinishedTrip? = null,
     val finishedInShoppingMode: Boolean = false,
+    val firstShop: Boolean = false,
+    val listProblem: ListProblem? = null,
     val prompt: ListPrompt? = null,
     val busy: Boolean = false,
     val historyError: Boolean = false,
@@ -72,6 +76,12 @@ data class ListUiState(
 data class ListHeader(
     val name: String? = null,
     val itemCount: Int = 0,
+    val clearTarget: ClearTarget = ClearTarget(),
+)
+
+data class ClearTarget(
+    val scope: String = "",
+    val rows: List<Pair<ItemId, io.theficos.usuals.model.ItemVersion?>> = emptyList(),
 )
 
 data class SwipeRemoval(val token: Long, val scope: String, val rows: List<ListRow>)
@@ -111,6 +121,7 @@ data class ListRow(
     /** Avoided allergens the cached record lists; null when there is nothing to flag. */
     val allergens: io.theficos.usuals.smart.AllergenMatch? = null,
     val useRepeatDetails: Boolean = false,
+    val categoryHint: Category? = null,
 )
 
 /**
@@ -132,6 +143,7 @@ sealed interface CaptureState {
         val draft: String = "",
         val becauseSpeechIsUnavailable: Boolean = false,
         val unrecognized: Boolean = false,
+        val incomplete: Boolean = false,
         val saving: Boolean = false,
     ) : CaptureState
 }

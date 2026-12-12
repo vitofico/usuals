@@ -16,7 +16,7 @@
     <string name="archive_error_version">Questo backup usa una versione non supportata. Aggiorna Usuals o scegli un backup precedente compatibile.</string>
     <string name="archive_error_read">Impossibile leggere il file. Controlla l’accesso alla cartella o scarica una copia locale e riprova.</string>
     <string name="archive_error_write">Impossibile scrivere il backup. Controlla spazio libero e accesso alla destinazione. Sostituisci eventuali file incompleti.</string>
-    <string name="archive_error_recovery">Un ripristino interrotto appartiene a un altro account. Ricollega quell’account per completarlo prima di avviarne un altro.</string>
+    <string name="archive_error_recovery">Torna all’account e alla lista originali per riprovare il ripristino. Se non sono disponibili, annulla il recupero in sospeso e ricontrolla il backup.</string>
     <string name="archive_error_passphrase">La frase segreta non è corretta. Controllala e riprova.</string>
     <string name="history_scoped_title">Cronologia · %1$s</string>
     <string name="history_delete_scope">Lista: %1$s\nData della spesa: %2$s</string>

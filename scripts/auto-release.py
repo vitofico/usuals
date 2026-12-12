@@ -19,6 +19,20 @@ INPUTS = ("app/", "auth/", "capture/", "core/", "data/", "enrich/", "llm/", "rec
 FILES = {"Dockerfile", ".dockerignore", "build.gradle.kts", "settings.gradle.kts", "gradle.properties", "gradlew", "gradlew.bat"}
 
 
+def release_input(path):
+    # The server only stages the runtime. Pilot experiments stay outside the package.
+    if path.startswith("web/pilots/"):
+        return False
+    # Keep packaged resources eligible even when they happen to be Markdown.
+    if path in {"web/README.md", "web/PROTOCOL.md", "server/README.md",
+                "scripts/browser/README.md", "distribution/fdroid/README.md",
+                "distribution/fdroid/merge-request-draft.md"}:
+        return False
+    if re.fullmatch(r"fastlane/metadata/android/[^/]+/changelogs/README\.md", path):
+        return False
+    return path in FILES or path.startswith(INPUTS)
+
+
 def git(root, *args):
     return subprocess.check_output(["git", *args], cwd=root, text=True).strip()
 
@@ -121,7 +135,7 @@ def prepare(root, source, day):
     if history:
         last = max(history, key=lambda v: RELEASE.calendar_version(v["versionName"]))
         changed = git(root, "diff", "--name-only", f"refs/tags/{last['tag']}", source).splitlines()
-        if not any(p in FILES or p.startswith(INPUTS) for p in changed):
+        if not any(release_input(p) for p in changed):
             return {"status": "unchanged"}
     properties = root / "gradle.properties"
     text = properties.read_text()
