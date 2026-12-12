@@ -62,7 +62,7 @@ internal fun WhatsNewScreen(onBack: () -> Unit, onFindListDensity: () -> Unit) {
                 UpdateEntry(null, R.string.whats_new_resume_title, R.string.whats_new_resume_body)
                 UpdateEntry(null, R.string.whats_new_amount_title, R.string.whats_new_amount_body)
                 HorizontalDivider()
-                UpdateEntry(R.string.whats_new_earlier, R.string.whats_new_plum_title, R.string.whats_new_plum_body)
+                UpdateEntry(R.string.whats_new_earlier, R.string.whats_new_aegean_title, R.string.whats_new_aegean_body)
                 UpdateEntry(null, R.string.whats_new_artwork_title, R.string.whats_new_artwork_body)
                 UpdateEntry(null, R.string.whats_new_aubergine_title, R.string.whats_new_aubergine_body)
                 UpdateEntry(null, R.string.whats_new_density_title, R.string.whats_new_density_body) {

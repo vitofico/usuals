@@ -37,7 +37,7 @@ class PhoneAccessibilityDeviceTest {
         } }
         for (id in listOf(R.string.whats_new_latest, R.string.whats_new_shortcut_title,
             R.string.whats_new_resume_title, R.string.whats_new_amount_title,
-            R.string.whats_new_earlier, R.string.whats_new_plum_title)) {
+            R.string.whats_new_earlier, R.string.whats_new_aegean_title)) {
             compose.onNodeWithText(text(id)).performScrollTo().assertIsDisplayed()
         }
         assertTrue(text(R.string.whats_new_shortcut_body).contains(text(R.string.capture_shortcut)))

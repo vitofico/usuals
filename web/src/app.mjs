@@ -384,7 +384,7 @@ function renderWhatsNew() {
     entry("whatsNewLatest", "whatsNewStoreTitle", "whatsNewStoreBody"),
     entry(null, "whatsNewAmountTitle", "whatsNewAmountBody"),
     entry(null, "whatsNewVariantsTitle", "whatsNewVariantsBody"),
-    entry("whatsNewEarlier", "whatsNewPlumTitle", "whatsNewPlumBody"),
+    entry("whatsNewEarlier", "whatsNewAegeanTitle", "whatsNewAegeanBody"),
     entry(null, "whatsNewArtworkTitle", "whatsNewArtworkBody"),
     entry(null, "whatsNewAubergineTitle", "whatsNewAubergineBody"),
     entry(null, "whatsNewCompactTitle", "whatsNewCompactBody", findCompact),
@@ -447,10 +447,13 @@ async function languageDialog() {
   }
 }
 function appearanceDialog() {
+  const legacy = paragraph("palette_plum_current", "helper");
+  legacy.hidden = palette !== "plum";
   const choices = palettes.map((id) => el("label", { class: "theme-choice" },
     el("input", { type: "radio", name: "palette", value: id, checked: id === palette,
       onchange: () => {
         palette = writePalette(id, localStore());
+        legacy.hidden = true;
         applyAppearance();
       },
     }),
@@ -477,7 +480,7 @@ function appearanceDialog() {
   openDialog(el("div", {},
     el("h2", {}, t("appearance")),
     el("fieldset", { class: "theme-options" },
-      el("legend", { class: "helper" }, t("appearanceHint")), ...choices),
+      el("legend", { class: "helper" }, t("appearanceHint")), legacy, ...choices),
     el("fieldset", { class: "theme-options" },
       el("legend", {}, t("backgroundStyle")), paragraph("backgroundStyleHint", "helper"), ...backgrounds),
     el("div", { class: "button-row" }, button(t("close"), closeDialog)),

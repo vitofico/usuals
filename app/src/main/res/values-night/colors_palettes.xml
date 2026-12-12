@@ -15,4 +15,9 @@
     <color name="widget_tide_ink">#ECF3F7</color>
     <color name="widget_tide_secondary">#BACDD8</color>
     <color name="widget_tide_accent">#A7D6E5</color>
+    <color name="widget_aegean_surface">#1C3A53</color>
+    <color name="widget_aegean_outline">#304B60</color>
+    <color name="widget_aegean_ink">#FAF1E0</color>
+    <color name="widget_aegean_secondary">#B7C9D6</color>
+    <color name="widget_aegean_accent">#9AC7E8</color>
 </resources>

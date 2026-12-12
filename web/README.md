@@ -162,7 +162,7 @@ cancellation and failures stop the stream.
 
 ## Appearance and languages
 
-Use **Preferences > Appearance** for Plum, Grove or Tide. The choice is local
+Use **Preferences > Appearance** for Aubergine, Grove, Tide or Aegean. The choice is local
 to this browser and follows system light or dark mode.
 Choose **Background style > Plain** or **Artwork** separately. Artwork is the
 default, with a faint collage along the page edge; list rows and inputs stay on

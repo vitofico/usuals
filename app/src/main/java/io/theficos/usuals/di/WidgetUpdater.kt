@@ -74,6 +74,7 @@ class WidgetUpdater(private val context: Context, private val items: ItemReposit
             AppPalette.PLUM -> R.layout.shopping_widget
             AppPalette.GROVE -> R.layout.shopping_widget_grove
             AppPalette.TIDE -> R.layout.shopping_widget_tide
+            AppPalette.AEGEAN -> R.layout.shopping_widget_aegean
         }
         val intent = Intent(context, MainActivity::class.java).putExtra(EXTRA_OPEN_LIST, true)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)

@@ -12,6 +12,14 @@
   self-hosted servers first to get the new variant checks on shared lists.
   The database schema is unchanged.
 
+## Aegean
+
+- Choose Aegean in Appearance on Android and the web. Blue controls and
+  terracotta accents follow light and dark mode. The Android widget follows
+  your palette.
+- Plum leaves the picker. Saved Plum preferences still work, and Plum remains
+  available as a list color.
+
 ## Shopping, recovery and sharing
 
 - Android asks before uploading existing lists. Rejected edits stay available for

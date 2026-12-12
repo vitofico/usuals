@@ -27,7 +27,7 @@ class ThemePreferencesTest {
     @Test fun `new installs default to Aubergine while saved Plum and unknown values retain the old appearance`() {
         val prefs = context.getSharedPreferences("appearance", Context.MODE_PRIVATE)
         assertThat(ThemePreferences(context).palette.value).isEqualTo(AppPalette.AUBERGINE)
-        assertThat(AppPalette.entries).containsExactly(AppPalette.AUBERGINE, AppPalette.PLUM, AppPalette.GROVE, AppPalette.TIDE).inOrder()
+        assertThat(AppPalette.selectable).containsExactly(AppPalette.AUBERGINE, AppPalette.GROVE, AppPalette.TIDE, AppPalette.AEGEAN).inOrder()
         for (stored in listOf("plum", "future")) {
             prefs.edit().putString("palette", stored).commit()
             assertThat(ThemePreferences(context).palette.value).isEqualTo(AppPalette.PLUM)
@@ -79,6 +79,7 @@ class ThemePreferencesTest {
             Triple(AppPalette.PLUM, R.color.widget_surface, R.color.widget_outline),
             Triple(AppPalette.GROVE, R.color.widget_grove_surface, R.color.widget_grove_outline),
             Triple(AppPalette.TIDE, R.color.widget_tide_surface, R.color.widget_tide_outline),
+            Triple(AppPalette.AEGEAN, R.color.widget_aegean_surface, R.color.widget_aegean_outline),
         )) {
             val scheme = paletteScheme(palette, dark)
             assertThat(context.getColor(surface)).isEqualTo(scheme.surface.toArgb())
@@ -88,6 +89,7 @@ class ThemePreferencesTest {
                 AppPalette.PLUM -> R.layout.shopping_widget
                 AppPalette.GROVE -> R.layout.shopping_widget_grove
                 AppPalette.TIDE -> R.layout.shopping_widget_tide
+                AppPalette.AEGEAN -> R.layout.shopping_widget_aegean
             }
             val widget = RemoteViews(context.packageName, layout).apply(context, FrameLayout(context))
             assertThat(widget.findViewById<TextView>(R.id.widget_title).currentTextColor).isEqualTo(scheme.primary.toArgb())
