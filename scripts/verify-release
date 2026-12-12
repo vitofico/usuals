@@ -2,7 +2,7 @@
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 tag=${1:?usage: verify-release vYYYY.MM.DD.N}
-image="usuals-build:$(shasum -a 256 "$root/Dockerfile" | cut -c1-12)"
+image=$("$root/scripts/build-image-name")
 docker run --rm --pull never --network none --platform linux/amd64 \
   -v "$root":/workspace "$image" bash -euo pipefail -c '
     # Linux bind mounts retain the runner UID; trust only this chosen checkout.

@@ -5,6 +5,12 @@
     <string name="whats_new_latest">Latest</string>
     <string name="whats_new_earlier">Earlier</string>
     <string name="whats_new_badge">New</string>
+    <string name="whats_new_shortcut_title">Add an item from your home screen</string>
+    <string name="whats_new_shortcut_body">Press and hold the Usuals icon, then choose Add item to start typing.</string>
+    <string name="whats_new_resume_title">Pick up where you left off</string>
+    <string name="whats_new_resume_body">Resume a review of your usual purchases. When the same amount comes up often, you can add it in one tap.</string>
+    <string name="whats_new_amount_title">Buy the right amount</string>
+    <string name="whats_new_amount_body">When a recipe needs more than you’ve listed, check how much is missing before changing the total.</string>
     <string name="whats_new_aegean_title">The Aegean palette</string>
     <string name="whats_new_aegean_body">Choose Aegean in Appearance for blue controls and terracotta accents on warm paper or deep navy.</string>
     <string name="whats_new_artwork_title">Two background artworks</string>

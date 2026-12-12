@@ -58,7 +58,18 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - run: scripts/check-ci android-release
+      - shell: bash
+        run: |
+          set -o pipefail
+          scripts/check-ci android-release 2>&1 | tee android-release-checks.log
+      - name: Retain release build and alignment results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: android-release-results
+          path: android-release-checks.log
+          if-no-files-found: error
+          retention-days: 3
   device:
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.body, '[device-qa]')
     runs-on: ubuntu-24.04
@@ -69,6 +80,59 @@ jobs:
           persist-credentials: false
       - run: scripts/retry-gradle-download scripts/dgradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --no-watch-fs --no-parallel --max-workers=2
       - run: scripts/browser/device-ci
+      - name: Collect stage names and synthetic measurements
+        if: ${{ !cancelled() }}
+        run: python3 scripts/browser/device-evidence.py "$RUNNER_TEMP" > device-summary.json
+      - name: Retain disposable device results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: device-results
+          path: device-summary.json
+          if-no-files-found: error
+          retention-days: 3
+  optimized-upgrade:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.body, '[optimized-qa]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: scripts/check-ci android-release
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: qa-base
+      - name: Assemble the PR base without signing
+        working-directory: qa-base
+        run: scripts/retry-gradle-download scripts/dgradle :app:assembleRelease --no-daemon --no-watch-fs --no-parallel --max-workers=2
+      - name: Verify offline replacement on an empty emulator with a disposable test identity
+        run: scripts/browser/device-ci --optimized
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check synthetic journeys and accessibility in Chromium
+        run: |
+          npm install --no-audit --no-fund --ignore-scripts --prefix "$RUNNER_TEMP/pilot" playwright@1.62.1 axe-core@4.11.0
+          export PLAYWRIGHT_MODULE="$RUNNER_TEMP/pilot/node_modules/playwright/index.mjs"
+          export AXE_MODULE="$RUNNER_TEMP/pilot/node_modules/axe-core/axe.min.js"
+          BROWSER_EXECUTABLE="$(command -v google-chrome)"
+          export BROWSER_EXECUTABLE
+          BROWSER_OUTPUT="$RUNNER_TEMP/browser" node scripts/browser/journeys.mjs
+      - name: Retain synthetic browser results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: browser-journeys
+          path: ${{ runner.temp }}/browser/
+          if-no-files-found: error
+          retention-days: 3
   server:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -168,7 +232,7 @@ jobs:
           overwrite: true
 
   release:
-    needs: [secrets-scan, android, android-release, server, unsigned]
+    needs: [secrets-scan, android, android-release, browser, server, unsigned]
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     permissions:
       contents: write

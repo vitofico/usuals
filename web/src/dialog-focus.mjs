@@ -2,15 +2,20 @@
 export class DialogFocus {
   opener = null;
 
-  remember({ nested, activeElement }) {
-    if (!nested) this.opener = activeElement;
+  remember({ nested, activeElement, scope }) {
+    if (!nested) {
+      this.opener = activeElement;
+      this.scope = scope;
+    }
   }
 
-  restore(fallback) {
+  restore(fallback, scope) {
     const opener = this.opener;
     this.opener = null;
     const available = (node) => node?.isConnected && !node.disabled && !node.hidden;
-    const target = available(opener) ? opener : available(fallback) ? fallback : null;
+    const original = scope === this.scope ? opener : null;
+    const substitute = original?.id && !original.isConnected ? original.ownerDocument?.getElementById(original.id) : null;
+    const target = [original, substitute, fallback].find(node => available(node) && !node.closest?.("[hidden]"));
     target?.focus({ preventScroll: true });
   }
 }

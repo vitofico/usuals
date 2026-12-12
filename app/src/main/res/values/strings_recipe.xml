@@ -5,7 +5,7 @@
     <string name="recipe_url">Recipe URL</string>
     <string name="recipe_read">Read recipe</string>
     <string name="recipe_intro">Paste or share a recipe link. %1$s reads the page on your phone and lets you review the ingredients before adding them.</string>
-    <string name="recipe_no_structured">This page has no structured ingredients. You can try your optional model or close this sheet and type the ingredients.</string>
+    <string name="recipe_no_structured">No structured ingredients found. Keep only the lines you want to review.</string>
     <string name="recipe_model_privacy">Reading with a model sends this recipe text to your chosen direct provider or, with server AI, through your connected server to its displayed provider. It uses a model attempt.</string>
     <string name="recipe_use_model">Read with my model</string>
     <string name="recipe_servings">Recipe yield: %1$s</string>

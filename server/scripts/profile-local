@@ -1,6 +1,12 @@
 #!/usr/bin/env python3
 """Build and exercise the wrapper-built distribution under proposed container limits."""
 import concurrent.futures, http.client, json, os, pathlib, secrets, shutil, subprocess, tempfile, threading, time, uuid
+import argparse
+from profile_summary import catchup_summary
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--relay-memory-mib", choices=(512, 768), type=int, default=512)
+limit_mib = parser.parse_args().relay_memory_mib
 os.umask(0o077)
 if not __debug__:
     raise SystemExit('Local deployment checks require Python validation enabled; remove -O/PYTHONOPTIMIZE')
@@ -60,7 +66,7 @@ try:
     else: raise RuntimeError('Non-root database did not become ready')
     roles = run(['docker','exec',pg,'psql','-qAt','-U','postgres','-d','postgres','-c',"SELECT rolname,rolsuper,rolreplication FROM pg_roles WHERE rolname IN ('usuals','usuals_backup') ORDER BY rolname"])
     assert roles == 'usuals|f|f\nusuals_backup|f|t'
-    common = ['--platform','linux/amd64','--network',prefix,'--user','10001:10001','--memory','512m','--cpus','1',*hardened,'-v',volumes[1]+':/identity','-v',volumes[3]+':/run/secrets:ro',
+    common = ['--platform','linux/amd64','--network',prefix,'--user','10001:10001','--memory',f'{limit_mib}m','--cpus','1',*hardened,'-v',volumes[1]+':/identity','-v',volumes[3]+':/run/secrets:ro',
         '-e','USUALS_IDENTITY_FILE=/identity/identity','-e','USUALS_FENCE_FILE=/identity/fence','-e','USUALS_ORIGIN=https://usuals.invalid','-e','USUALS_JDBC_URL=jdbc:postgresql://'+pg+':5432/usuals','-e','USUALS_DB_USER=usuals','-e','USUALS_DB_PASSWORD_FILE=/run/secrets/app-password','-e','USUALS_OPS_BIND=0.0.0.0',
         '-e','USUALS_LIST_KEY_FILE=/identity/list-key','-e','USUALS_LOCAL_AUTH_ENABLED=true']
     run(['docker','run','--rm',*common,image,'init-identity']); run(['docker','run','--rm',*common,image,'migrate'])
@@ -106,10 +112,9 @@ try:
     assert all(status in [200,201,503] for status in bulk_statuses)
     status, data, _ = request(port,'GET','/api/lists/changes?limit=1',headers=account)
     assert status == 200 and json.loads(data)['lists'][0]['projection']['name'] == 'Synthetic capacity fixture'
-    times = sorted(t for _,t in catch)
-    authenticated = {'passed':True,'listRequestBytes':len(body),'bulkRequests':len(bulk_statuses),'bulkAccepted':sum(s in [200,201] for s in bulk_statuses),
-        'bulkShed':bulk_statuses.count(503),'catchupRequests':len(catch),'catchupAccepted':sum(s == 200 for s,_ in catch),
-        'catchupP95IncludingShedMs':round(times[min(int(len(times)*.95),len(times)-1)],1)}
+    summary = catchup_summary(catch)
+    authenticated = {'passed':summary['catchupAccepted'] > 0,'postLoadRecovery':True,'listRequestBytes':len(body),'bulkRequests':len(bulk_statuses),'bulkAccepted':sum(s in [200,201] for s in bulk_statuses),
+        'bulkShed':bulk_statuses.count(503),**summary}
     metrics = request(ops,'GET','/metrics')[1].decode(); assert 'usuals_storage_probe_ok 1' in metrics, 'Post-load storage probe failed'
     assert 'profile_owner' not in metrics and session.split('=')[1] not in metrics, 'Metrics expose an account'
     sampling.set(); thread.join(timeout=3)
@@ -119,11 +124,12 @@ try:
     assert run(['docker','exec',pg,'uname','-m']) == 'x86_64', 'PostgreSQL runtime is not amd64'
     assert postgres_metadata['Architecture'] == 'amd64' and postgres_metadata['Os'] == 'linux', 'Unexpected PostgreSQL platform: '+postgres_metadata['Architecture']+'/'+postgres_metadata['Os']
     assert state['Running'] and not state['OOMKilled'], 'Relay stopped or was OOM-killed'
-    assert 0 < peak[0] < 512*1024*1024, 'Sampled cgroup memory: '+str(peak[0])+' bytes; limit: '+str(512*1024*1024)
-    print(json.dumps({'passed':True,'imageId':run(['docker','image','inspect',image,'--format','{{.Id}}']),
-        'postgresImageId':postgres_id,'postgresPlatform':'linux/amd64','relayLimitMiB':512,'sampledPeakMiB':round(peak[0]/1024/1024,2),'sampledPeakAnonMiB':round(peak[1]/1024/1024,2),'unauthenticatedBulkRequests':len(statuses),'authenticated':authenticated,
+    assert 0 < peak[0] < limit_mib*1024*1024, 'Sampled cgroup memory: '+str(peak[0])+' bytes; limit: '+str(limit_mib*1024*1024)
+    print(json.dumps({'passed':authenticated['passed'],'processSurvived':True,'imageId':run(['docker','image','inspect',image,'--format','{{.Id}}']),
+        'postgresImageId':postgres_id,'postgresPlatform':'linux/amd64','relayLimitMiB':limit_mib,'sampledPeakMiB':round(peak[0]/1024/1024,2),'sampledPeakAnonMiB':round(peak[1]/1024/1024,2),'unauthenticatedBulkRequests':len(statuses),'authenticated':authenticated,
         'publicMetricsAbsent':True,'postgresNonRootAndLeastPrivilegeRoles':True,'oomKilled':False,
         'scope':'local amd64 anonymous and authenticated near-limit single-account smoke, not many-account/long-duration or cluster capacity'}))
+    if not authenticated['passed']: raise SystemExit(1)
 except Exception as error:
     (directory/'failure.txt').write_text(type(error).__name__+'\n'+str(error)+'\n'+(getattr(error,'stderr',None) or b'').decode(errors='replace'))
     for name in [pg,relay]:

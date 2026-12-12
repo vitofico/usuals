@@ -23,4 +23,5 @@
         <item quantity="other">%d of these lists are archived.</item>
     </plurals>
     <string name="account_failed_generic">Shopping change</string>
+    <string name="removed_pending">A list was removed. Changes with unconfirmed delivery (%1$d). Dismiss</string>
 </resources>

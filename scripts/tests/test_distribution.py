@@ -1,3 +1,4 @@
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -44,6 +45,18 @@ class DistributionTest(unittest.TestCase):
         candidate_properties = f"VERSION_NAME={version}\nVERSION_CODE={code}\n"
         self.assertEqual(re.search(data[1], candidate_properties).group(1), code)
         self.assertEqual(re.search(data[3], candidate_properties).group(1), version)
+
+    def test_localized_icons_match_the_reviewed_brand_export(self):
+        def digest(path):
+            return hashlib.sha256(path.read_bytes()).hexdigest()
+
+        # Only revise these pins with a reviewed sync-brand-assets export.
+        self.assertEqual(digest(ROOT / "web/assets/mark.svg"),
+                         "eb0cdc56a835d20604b6d5c91121fba2bb2cf31c1d051d5eaad2a6e78c3e9035")
+        for listing in (ROOT / "fastlane/metadata/android").glob("*/title.txt"):
+            icon = listing.parent / "images/icon.png"
+            self.assertEqual(digest(icon),
+                             "b9aeea19bcc41efb8aa81f3b697cb1e6e48df4e6807b829ec9df4eaead863b33", str(icon))
 
     def test_all_store_locales_are_complete_and_within_catalog_limits(self):
         code = re.search(r"(?m)^VERSION_CODE=(\d+)$", (ROOT / "gradle.properties").read_text()).group(1)

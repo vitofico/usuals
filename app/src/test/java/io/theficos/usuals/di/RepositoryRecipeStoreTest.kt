@@ -9,6 +9,9 @@ import io.theficos.usuals.model.*
 import io.theficos.usuals.parse.*
 import io.theficos.usuals.recipe.*
 import io.theficos.usuals.ui.recipe.*
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -144,7 +147,7 @@ class RepositoryRecipeStoreTest {
             }
             val budget = ModelBudget(1)
             val store = RepositoryRecipeStore(RecipeFetcher(RecipeJsonLd()), IngredientReviewPlanner(IngredientLineParser(), listOf("salt")),
-                items, history, { model }, budget)
+                items, history, { RecipeModelAccess(model) }, budget)
             server.enqueue(MockResponse().setHeader("Content-Type", "text/html").setBody("""<script type="application/ld+json">{"@type":"Recipe","recipeIngredient":["1 onion","salt"]}</script>"""))
             val review = store.read(server.url("/structured").toString()) as RecipeLoad.Review
             assertThat(calls).isEqualTo(0)
@@ -182,7 +185,7 @@ class RepositoryRecipeStoreTest {
             }
             val budget = ModelBudget(3, clock = { 1000 })
             var capabilityAt = 0L
-            val store = RepositoryRecipeStore(RecipeFetcher(RecipeJsonLd()), IngredientReviewPlanner(IngredientLineParser(), emptyList()), items, history, { configured }, budget,
+            val store = RepositoryRecipeStore(RecipeFetcher(RecipeJsonLd()), IngredientReviewPlanner(IngredientLineParser(), emptyList()), items, history, { configured?.let { RecipeModelAccess(it) } }, budget,
                 imageCapabilities = ImageCapabilityCache { capabilityAt })
             val image = ModelImage("image/png", byteArrayOf(1))
             assertThat(store.photo(image)).isEqualTo(RecipeLoad.Failed(modelProblem = RecipeModelProblem.NOT_CONFIGURED))
@@ -225,7 +228,7 @@ class RepositoryRecipeStoreTest {
             }
             val legacy = ModelBudget(0)
             val store = RepositoryRecipeStore(RecipeFetcher(RecipeJsonLd()), IngredientReviewPlanner(IngredientLineParser(), emptyList()),
-                items, history, { model }, legacy, access = { RecipeModelAccess(model, serverManaged = true) })
+                items, history, { RecipeModelAccess(model, serverManaged = true) }, legacy)
             assertThat(store.model("", "carrots")).isInstanceOf(RecipeLoad.Review::class.java)
             val image = ModelImage("image/png", byteArrayOf(1))
             assertThat(store.photo(image)).isEqualTo(RecipeLoad.Failed(modelProblem = RecipeModelProblem.NO_IMAGES))
@@ -257,7 +260,7 @@ class RepositoryRecipeStoreTest {
             }
             val budget = ModelBudget(2)
             val store = RepositoryRecipeStore(RecipeFetcher(RecipeJsonLd()), IngredientReviewPlanner(IngredientLineParser(), emptyList()),
-                items, history, { model }, budget, access = { RecipeModelAccess(model, isCurrent = { routeCurrent }) })
+                items, history, { RecipeModelAccess(model, isCurrent = { routeCurrent }) }, budget)
             val read = async { store.photo(ModelImage("image/png", byteArrayOf(1))) }
             entered.await(); routeCurrent = false; release.complete(Unit)
             assertThat(read.await()).isEqualTo(RecipeLoad.Failed(modelProblem = RecipeModelProblem.NOT_CONNECTED))
@@ -280,7 +283,7 @@ class RepositoryRecipeStoreTest {
                 override suspend fun parseImage(image: ModelImage) = error("No photo with one attempt left")
             }
             val budget = ModelBudget(1)
-            val store = RepositoryRecipeStore(RecipeFetcher(RecipeJsonLd()), IngredientReviewPlanner(IngredientLineParser(), emptyList()), items, history, { model }, budget)
+            val store = RepositoryRecipeStore(RecipeFetcher(RecipeJsonLd()), IngredientReviewPlanner(IngredientLineParser(), emptyList()), items, history, { RecipeModelAccess(model) }, budget)
             assertThat(store.photo(ModelImage("image/png", byteArrayOf(1)))).isEqualTo(RecipeLoad.Failed(modelProblem = RecipeModelProblem.BUDGET))
             assertThat(budget.usedToday()).isEqualTo(0)
         } finally { db.close() }
@@ -300,9 +303,49 @@ class RepositoryRecipeStoreTest {
             assertThat(revised.rows).hasSize(2)
             assertThat(revised.rows.first().item.quantity).isEqualTo(Quantity(1000.0, MeasureUnit.GRAM))
             assertThat(revised.rows.first().checked).isTrue()
+            val note = store.markdown("[x] milk; bread\n[ ] bread") as RecipeLoad.Review
+            val changed = store.pantry(note, "milk", true)
+            assertThat(changed.rows.first().checked).isTrue()
+            assertThat(changed.rows.first().sourceIndexes).containsExactly(0)
+            val merged = store.revise(changed, 1, ParsedItem("milk"))
+            assertThat(merged.rows.single().checked).isFalse()
+            assertThat(merged.rows.single().sourceIndexes).containsExactly(0, 1)
             val pantry = store.pantry(revised, "salt", false)
             assertThat(pantry.rows.last().reason).isEqualTo(IngredientReason.NONE)
             assertThat(items.items()).isEmpty()
+        } finally { db.close() }
+    }
+
+    @Test fun changing_recipe_total_requires_a_fresh_list_version() = runTest {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), UsualsDatabase::class.java)
+            .allowMainThreadQueries().setQueryExecutor { it.run() }.setTransactionExecutor { it.run() }.build()
+        try {
+            db.listDao().insert(ListEntity(LOCAL_LIST_ID, "Home", synced = true, created = true))
+            val replica = LocalReplica(db)
+            val items = ItemRepository(db, replica = replica)
+            val store = RepositoryRecipeStore(RecipeFetcher(RecipeJsonLd()), IngredientReviewPlanner(IngredientLineParser(), emptyList()),
+                items, HistoryRepository(db, items), { null }, ModelBudget(0))
+            val rice = items.add(ParsedItem("rice", Quantity(500.0, MeasureUnit.GRAM)))
+            val gap = store.markdown("0.75 kg rice") as RecipeLoad.Review
+            assertThat(gap.rows.single().shortfall).isEqualTo(Quantity(250.0, MeasureUnit.GRAM))
+            assertThat(items.items().single().quantity).isEqualTo(Quantity(500.0, MeasureUnit.GRAM))
+            items.setQuantity(rice, Quantity(600.0, MeasureUnit.GRAM))
+            val refreshed = store.setTotal(gap, gap.rows.single())
+            assertThat(refreshed.totalFailed).isTrue()
+            assertThat(items.items().single().quantity).isEqualTo(Quantity(600.0, MeasureUnit.GRAM))
+            val updated = store.setTotal(refreshed, refreshed.rows.single())
+            assertThat(updated.totalFailed).isFalse()
+            assertThat(updated.rows.single().shortfall).isNull()
+            assertThat(items.items().single().quantity).isEqualTo(Quantity(0.75, MeasureUnit.KILOGRAM))
+            assertThat(items.items().single().id).isEqualTo(rice)
+            val version = refreshed.rows.single().listedVersion!!
+            val pending = replica.pendingIntents(LOCAL_LIST_ID, 100)
+            assertThat(pending).hasSize(3)
+            val expected = pending.last().payload.getValue("expected").jsonObject
+            for (field in listOf("name", "check", "quantity", "note", "store", "rawText", "position")) {
+                assertThat(expected.getValue(field).jsonPrimitive.contentOrNull).isEqualTo(version.fields[field])
+            }
+            assertThat(expected.getValue("lifecycle").jsonPrimitive.contentOrNull).isEqualTo(version.lifecycle)
         } finally { db.close() }
     }
 }

@@ -1,5 +1,5 @@
+import { isUnit } from "./units.mjs";
 import { Problem, requireThat } from "./wire.mjs";
-const units = new Set(["PIECE", "GRAM", "KILOGRAM", "MILLILITRE", "LITRE", "PACK"]);
 export function modelItems(text) {
   requireThat(typeof text === "string" && text.length <= 512000, "importModelOutput");
   let value;
@@ -8,7 +8,7 @@ export function modelItems(text) {
   return value.items.slice(0, 50).flatMap(row => {
     if (!row || typeof row.name !== "string" || !row.name.trim()) return [];
     const quantity = typeof row.amount === "number" && Number.isFinite(row.amount) && row.amount > 0 && row.amount <= 1e9 ? row.amount : null;
-    return [{ name: row.name.trim().slice(0, 120), quantity, unit: quantity === null ? null : (units.has(row.unit) ? row.unit : "PIECE"),
+    return [{ name: row.name.trim().slice(0, 120), quantity, unit: quantity === null ? null : (isUnit(row.unit) ? row.unit : "PIECE"),
       note: typeof row.note === "string" ? row.note.slice(0, 200) : null, original: row.name.trim().slice(0, 120) }];
   });
 }

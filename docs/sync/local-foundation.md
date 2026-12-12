@@ -27,6 +27,21 @@ intents applied) in parts of at most 200,000 characters, because Android reads a
 row through a 2 MB cursor window and a list may reach 7 MB. The 7-to-8 migration
 splits the old rows inside SQLite, since a row already past the window cannot be
 read out to split it.
+
+- [Schema 9](../../data/local/src/main/java/io/theficos/usuals/data/local/ProductTypeMigration.kt)
+  adds nullable product type and grade applicability to cached products.
+  [Existing products](../../data/local/src/test/java/io/theficos/usuals/data/local/ProductTypeMigrationTest.kt)
+  retain their previous grades.
+- [Schema 10](../../data/local/src/main/java/io/theficos/usuals/data/local/ListColorMigration.kt)
+  caches each list's color and revision. [The migration test](../../data/local/src/test/java/io/theficos/usuals/data/local/ListColorTest.kt)
+  checks a color already received through sync.
+- [Schema 11](../../data/local/src/main/java/io/theficos/usuals/data/local/FailedIntentsMigration.kt)
+  adds `sync_failed` so rejected edits can survive a restart and be retried.
+  [FailedIntentsTest](../../data/local/src/test/java/io/theficos/usuals/data/local/FailedIntentsTest.kt)
+  exercises the upgrade and recovery path.
+
+The [database builder](../../data/local/src/main/java/io/theficos/usuals/data/local/UsualsDatabase.kt)
+registers the complete path used by the [upgrade fixtures](../../data/local/src/test/java/io/theficos/usuals/data/local/).
 Unreleased schemas 1 to 3 keep their destructive upgrade policy. Every later schema
 change needs a migration and a migration test.
 

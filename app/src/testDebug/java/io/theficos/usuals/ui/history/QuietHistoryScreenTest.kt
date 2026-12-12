@@ -39,7 +39,7 @@ class QuietHistoryScreenTest {
     private val snapshot = HistorySnapshot(trips = listOf(Trip("trip", 1_000_000)),
         purchases = listOf(Purchase(ItemId("milk"), "trip", "milk", "Milk", boughtAt = 1_000_000)))
     private fun render(fontScale: Float = 1f, store: HistoryStore = object : HistoryStore by NoHistoryStore { override fun observe() = flowOf(snapshot) }): HistoryViewModel {
-        val vm = HistoryViewModel(store, clock = { 1_000_000 })
+        val vm = HistoryViewModel(store, clock = { 1_000_000 }, workDispatcher = kotlinx.coroutines.Dispatchers.Main.immediate)
         models.put("history-quiet", vm)
         compose.setContent {
             val density = LocalDensity.current
@@ -69,6 +69,7 @@ class QuietHistoryScreenTest {
         compose.onNodeWithContentDescription("Shop options").performClick()
         compose.onNodeWithText("Delete shop").performClick()
         assertThat(store.deletions).isEqualTo(0)
+        compose.onNodeWithText("Whole shop · Milk").assertExists()
         compose.onNodeWithText("Cancel").performClick()
         compose.onNodeWithText("Milk").assertExists()
         compose.onNodeWithContentDescription("Shop options").performClick()
@@ -167,5 +168,15 @@ class QuietHistoryScreenTest {
         render()
         compose.onNode(hasText("Milk") and isToggleable()).performClick()
         compose.onNodeWithText("Add selected (1)").assertIsDisplayed()
+    }
+
+    @Test fun `search results offer a clear action without showing an empty history`() {
+        val vm = render()
+        compose.onNodeWithText("Search past purchases").performTextReplacement("missing")
+        compose.waitUntil(10_000) { vm.state.value.query == "missing" }
+        compose.onNodeWithText("Finish a shop to start your purchase history.").assertDoesNotExist()
+        compose.onNodeWithText("Clear search").performClick()
+        compose.waitUntil(10_000) { vm.state.value.query.isEmpty() }
+        compose.onNodeWithText("Milk").assertExists()
     }
 }

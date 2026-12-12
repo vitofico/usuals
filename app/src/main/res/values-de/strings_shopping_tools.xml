@@ -30,4 +30,14 @@
     <string name="history_no_results">Keine passenden früheren Käufe gefunden.</string>
     <string name="history_select_trip">Diesen Einkauf auswählen</string>
     <string name="shopping_preferences_unavailable">Persönliche Einkaufseinstellungen konnten nicht gelesen werden. Deine Listen sind sicher. Die gespeicherten Einstellungen bleiben zur Wiederherstellung erhalten.</string>
+    <string name="shopping_remaining">Noch zu kaufen · %1$d</string>
+    <string name="shopping_tools_menu">Favoriten und Einkaufshilfen</string>
+    <string name="density_auto">Automatische Größe verwenden</string>
+    <string name="density_dense">Kompakt</string>
+    <string name="density_snug">Eng</string>
+    <string name="density_standard">Standard</string>
+    <string name="density_roomy">Großzügig</string>
+    <string name="shopping_save_failed">Einkaufseinstellungen konnten nicht gespeichert werden. Prüfe sie vor einem weiteren Versuch.</string>
+    <string name="removal_uncertain">Entfernung konnte nicht bestätigt werden. Prüfe, ob die Artikel noch auf der Liste stehen.</string>
+    <string name="shopping_store_summary">%1$s · %2$s</string>
 </resources>

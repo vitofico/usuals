@@ -13,6 +13,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ZoomIn
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -129,14 +131,24 @@ fun ReceiptSheet(editor: ReceiptEditor) {
                 current.text?.let { text ->
                     Text(stringResource(R.string.receipt_review_hint))
                     Text(stringResource(R.string.receipt_compare))
-                    text.lines().forEachIndexed { index, line ->
-                        if (line.isNotBlank()) TextButton(onClick = { correctingLine = index }, enabled = !current.busy,
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(line) }
+                    if (current.previewPending) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    if (current.preview.any { it.number > 500 }) {
+                        Text(stringResource(R.string.receipt_line_limit), color = MaterialTheme.colorScheme.error)
                     }
-                    current.preview.forEach { line ->
-                        Text(if (line.item == null) stringResource(R.string.receipt_invalid_line, line.number)
-                            else stringResource(R.string.receipt_parsed_line, line.number, line.item.name, line.item.quantity?.let { io.theficos.usuals.ui.list.quantityText(it) }.orEmpty()),
-                            color = if (line.item == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                    val lines = current.preview.takeWhile { it.number <= 500 }
+                    if (lines.isNotEmpty()) LazyColumn(Modifier.fillMaxWidth().heightIn(max = 280.dp)) {
+                        items(lines, key = { it.number }) { line ->
+                            TextButton(onClick = { correctingLine = line.number - 1 }, enabled = !current.busy,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                                Column(Modifier.fillMaxWidth()) {
+                                    Text(line.source)
+                                    Text(if (line.item == null) stringResource(R.string.receipt_invalid_line, line.number)
+                                        else stringResource(R.string.receipt_parsed_line, line.number, line.item.name,
+                                            line.item.quantity?.let { io.theficos.usuals.ui.list.quantityText(it) }.orEmpty()),
+                                        color = if (line.item == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
                     }
                     OutlinedTextField(text, editor::text, enabled = !current.busy, minLines = 3, maxLines = 8,
                         label = { Text(stringResource(R.string.receipt_items)) }, modifier = Modifier.fillMaxWidth().testTag("receipt_items"))
@@ -146,6 +158,8 @@ fun ReceiptSheet(editor: ReceiptEditor) {
             current.problem?.let { problem -> Text(stringResource(when (problem) {
                 ReceiptProblem.NOT_CONFIGURED -> R.string.recipe_model_missing
                 ReceiptProblem.NO_IMAGES -> R.string.recipe_no_images
+                ReceiptProblem.UNREACHABLE -> R.string.model_problem_unreachable
+                ReceiptProblem.NO_STRUCTURE -> R.string.model_problem_json
                 ReceiptProblem.BUDGET -> R.string.model_problem_budget
                 ReceiptProblem.EMPTY -> R.string.receipt_empty
                 ReceiptProblem.DATE -> R.string.history_invalid_date
@@ -157,7 +171,7 @@ fun ReceiptSheet(editor: ReceiptEditor) {
             }), color = MaterialTheme.colorScheme.error) }
             if (current.image != null) {
                 if (!current.existing || current.trip == null) Button(onClick = editor::save,
-                    enabled = !current.busy && (current.trip != null || !current.text.isNullOrBlank() && current.preview.none { it.item == null }),
+                    enabled = !current.busy && !current.previewPending && (current.trip != null || !current.text.isNullOrBlank() && current.preview.none { it.item == null }),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("receipt_save")) {
                     Text(stringResource(if (current.trip == null) R.string.receipt_save_purchases else R.string.receipt_save_photo))
                 }

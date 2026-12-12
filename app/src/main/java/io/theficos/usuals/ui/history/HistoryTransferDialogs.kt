@@ -17,7 +17,6 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import io.theficos.usuals.R
 import kotlinx.coroutines.*
-import kotlinx.serialization.json.*
 
 internal class HistoryTransfers(val export: () -> Unit, val importArchive: () -> Unit)
 
@@ -127,8 +126,9 @@ internal fun rememberHistoryTransfers(vm: HistoryViewModel): HistoryTransfers {
             busy = true
             try {
                 withContext(Dispatchers.IO) {
-                    listCount = Json.parseToJsonElement(vm.exportJson(false)).jsonObject.getValue("lists").jsonArray.size
-                    photoCount = vm.receiptCount()
+                    val summary = vm.exportSummary()
+                    listCount = summary.lists
+                    photoCount = summary.photos
                 }
                 includePhotos = true; exportOpen = true
             } catch (cancelled: CancellationException) { throw cancelled }

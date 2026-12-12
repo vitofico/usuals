@@ -3,7 +3,7 @@
 # Usage: scripts/dgradle <gradle-args...>
 # Examples:
 #   scripts/dgradle test
-#   scripts/dgradle :agent:test
+#   scripts/dgradle -p server webTest
 #   scripts/dgradle :app:assembleDebug
 #
 # Host JDK and Android SDK are not required. The image is pulled on first use,
@@ -25,13 +25,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 # branches whose Dockerfiles differ is instant the second time. They are a
 # couple of gigabytes each: `docker image ls usuals-build` lists them and
 # `docker image rm` reclaims the disk.
-if command -v shasum >/dev/null 2>&1; then
-  DOCKERFILE_SHA=$(shasum -a 256 "$ROOT/Dockerfile" | cut -c1-12)
-else
-  DOCKERFILE_SHA=$(sha256sum "$ROOT/Dockerfile" | cut -c1-12)
-fi
-IMAGE="usuals-build:$DOCKERFILE_SHA"
-PUBLISHED_IMAGE="ghcr.io/vitofico/usuals-build:$DOCKERFILE_SHA"
+IMAGE=$("$ROOT/scripts/build-image-name")
+PUBLISHED_IMAGE="ghcr.io/vitofico/$IMAGE"
 
 # Different checkouts must not share writable Gradle caches: Gradle's lock-owner
 # communication cannot cross Docker PID/network namespaces. Serialize builds of

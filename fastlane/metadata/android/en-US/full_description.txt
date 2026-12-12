@@ -8,7 +8,7 @@ Opt-in Open Food Facts lookup identifies scanned packages and shows brand, pack 
 
 Optionally sign in to your own Usuals server: your lists then stay in sync between your phone and the web app, and you can share any list with other people who have an account on that server. Connect the phone by scanning a QR from the web app. The server can read the lists it holds, so choose one you trust. Web accounts can use local passwords or configured SSO. Lists on a phone that is not signed in never leave it.
 
-Includes three themes with dark mode, a first-run guided tour, a widget, shopping history export/import and English, Spanish, Italian, French and German interfaces.
+Includes selectable themes with dark mode, a first-run guided tour, a widget, shopping history export/import and English, Spanish, Italian, French and German interfaces.
 
 No ads, analytics, crash reporting or Google Play Services. Product lookup and models are optional and disabled by default. Voice uses the Android speech service you select, which may process audio remotely; keyboard capture stays offline. Recipe and catalog requests go directly from your device. Cloud backup is excluded; account and model credentials are not part of shopping exports.
 

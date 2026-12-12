@@ -103,15 +103,22 @@ class ListMigrationTest {
     }
     @Test fun interruptionAfterCopyRollsBackToAnIntactSchemaFour() {
         oldDatabase().use { it.execSQL("INSERT INTO item_alias VALUES ('a','b')") }
+        val interruption = IllegalStateException("simulated interruption before migration commit")
+        val migrations = UsualsDatabase.supportedMigrations()
+        val first = migrations.indexOf(MIGRATION_4_5)
+        check(first >= 0)
+        migrations[first] = object : androidx.room.migration.Migration(4, 5) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                MIGRATION_4_5.migrate(db)
+                throw interruption
+            }
+        }
         val db = androidx.room.Room.databaseBuilder(context, UsualsDatabase::class.java, UsualsDatabase.NAME)
-            .addMigrations(object : androidx.room.migration.Migration(4, 5) {
-                override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
-                    MIGRATION_4_5.migrate(db)
-                    error("simulated interruption before migration commit")
-                }
-            }, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8).build()
-        assertThat(runCatching { db.openHelper.writableDatabase }.isFailure).isTrue()
-        db.close()
+            .addMigrations(*migrations).build()
+        try {
+            val cause = runCatching { db.openHelper.writableDatabase }.exceptionOrNull()
+            assertThat(generateSequence(cause) { it.cause }.any { it === interruption }).isTrue()
+        } finally { db.close() }
         SQLiteDatabase.openDatabase(context.getDatabasePath(UsualsDatabase.NAME).path, null, SQLiteDatabase.OPEN_READONLY).use { old ->
             assertThat(old.version).isEqualTo(4)
             old.rawQuery("SELECT fromKey,toKey FROM item_alias", null).use { row ->
@@ -119,6 +126,14 @@ class ListMigrationTest {
             }
             old.rawQuery("SELECT name FROM sqlite_master WHERE name = 'list_scope'", null).use { assertThat(it.count).isEqualTo(0) }
         }
+        val retry = UsualsDatabase.build(context)
+        try {
+            assertThat(retry.openHelper.writableDatabase.version).isEqualTo(11)
+            runTest {
+                assertThat(retry.historyDao().aliases(retry.listDao().selected()).map { it.fromKey to it.toKey })
+                    .containsExactly("a" to "b")
+            }
+        } finally { retry.close() }
     }
 
 }

@@ -14,6 +14,14 @@ clients that strictly decode its existing fields. Android binds cached support
 to the connected credential and server identity, so verified devices can queue
 deletions offline.
 
+New clients may opt into `GET /v1/capabilities/2`. It returns
+`{"serverId":"...","features":["historyDeletion","occasionPacks"]}`.
+Ignore unknown names. Verify the server ID and require the expected field types.
+Only HTTP 404 permits falling back to the original probes. Keep both existing
+response shapes unchanged for strict readers. Android probes this catalog when
+checking uncached history deletion support and keeps the existing instance probe
+for occasion packs.
+
 Every route below accepts either:
 
 - a phone: `Authorization: Bearer <native credential>` from the connect flow, or
@@ -236,6 +244,23 @@ The household relay is gone. These answer 426 `upgrade_required` so an older app
 tells its user to update: `/v1/households*`, `/v1/invites*`, `/v1/join-requests`,
 `/v1/lists/*`, `/v1/devices/*`, `/v1/changes`, `/v1/account/households`,
 `/api/households` and `/api/devices/link`.
+
+## Capture and archive compatibility
+
+A capture with incompatible nonempty notes, barcodes or store tags records a
+`variant` conflict before combining quantities. Existing clients can display
+this as a generic conflict. Upgrade the server alongside the clients because
+an older server still applies its previous quantity merge rules. Alias source
+names, including `schema`, are data inside an alias map. Version checks still
+apply to the command and nested shopping records.
+
+An Android backup keeps item identity keys of up to 1,000 characters, separate
+from record IDs. For old purchases with an empty key, restore derives a key
+from the display name. When that yields no letters or digits, the fallback
+`legacy-purchase:<purchase ID>` keeps that record distinct. Preview and import
+use the same rule. A version 1 restore can resume only on the list selected
+when it was staged. For an older pending restore without a destination, discard
+the pending recovery, select the intended list and review the file again.
 
 ## Clients
 

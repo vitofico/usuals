@@ -6,6 +6,19 @@ import org.junit.Test
 
 class QuantityHintsEquivalentTest {
     private fun purchase(id: String, quantity: Quantity, at: Long) = Purchase(ItemId(id), id, "flour", "flour", quantity = quantity, boughtAt = at)
+    @Test fun one_vote_per_trip_and_no_hint_for_ties_or_mixed_trips() {
+        val half = Quantity(500.0, MeasureUnit.GRAM)
+        val kg = Quantity(0.5, MeasureUnit.KILOGRAM)
+        val a = purchase("a", half, 1)
+        val duplicate = a.copy(id = ItemId("aa"))
+        val b = purchase("b", kg, 2)
+        val hints = QuantityHints()
+        assertThat(hints.hint(listOf(a, duplicate))).isNull()
+        assertThat(hints.hint(listOf(a, duplicate, b))).isEqualTo(kg)
+        assertThat(hints.hint(listOf(a, duplicate.copy(quantity = Quantity.pieces(2)), b))).isNull()
+        assertThat(hints.hint(listOf(a, b, purchase("c", Quantity.pieces(2), 3), purchase("d", Quantity.pieces(2), 4)))).isNull()
+    }
+
     @Test fun physical_equivalents_count_together_and_latest_familiar_unit_is_displayed() {
         assertThat(QuantityHints().hint(listOf(purchase("a", Quantity(1000.0, MeasureUnit.GRAM), 1), purchase("b", Quantity(1.0, MeasureUnit.KILOGRAM), 2))))
             .isEqualTo(Quantity(1.0, MeasureUnit.KILOGRAM))

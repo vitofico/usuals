@@ -23,4 +23,5 @@
     <string name="wallet_choose">Choose wallet app</string>
     <string name="wallet_unavailable">Could not open this app. Choose your wallet app again in Favourites, Shopping preferences.</string>
     <string name="receipt_model_failed">Could not read the receipt with your model. The photo is still here. Enter the items yourself or try again.</string>
+    <string name="receipt_line_limit">Keep receipt items within the first 500 lines. Shorten the text to save.</string>
 </resources>

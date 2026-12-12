@@ -13,4 +13,6 @@
     <string name="reminder_channel">Promemoria della spesa</string>
     <string name="reminder_notification_title">Controlla le tue liste</string>
     <string name="reminder_notification_body">Rivedi ciò che ti serve prima della prossima spesa.</string>
+    <string name="reminder_skip_one">Salta il prossimo promemoria</string>
+    <string name="reminder_next_date">Prossimo promemoria · %1$s</string>
 </resources>

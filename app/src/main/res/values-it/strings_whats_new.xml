@@ -5,6 +5,12 @@
     <string name="whats_new_latest">Ultime novità</string>
     <string name="whats_new_earlier">In precedenza</string>
     <string name="whats_new_badge">Nuovo</string>
+    <string name="whats_new_shortcut_title">Aggiungi un articolo dalla schermata iniziale</string>
+    <string name="whats_new_shortcut_body">Tieni premuta l’icona di Usuals e scegli «Aggiungi voce» per iniziare a scrivere.</string>
+    <string name="whats_new_resume_title">Riprendi da dove hai lasciato</string>
+    <string name="whats_new_resume_body">Continua a rivedere gli acquisti abituali. Se compri spesso la stessa quantità, puoi aggiungerla con un tocco.</string>
+    <string name="whats_new_amount_title">Compra la quantità giusta</string>
+    <string name="whats_new_amount_body">Se una ricetta richiede più di quanto hai in lista, controlla quanto manca prima di cambiare il totale.</string>
     <string name="whats_new_aegean_title">La palette Egeo</string>
     <string name="whats_new_aegean_body">Scegli Egeo in Aspetto per avere comandi blu e dettagli terracotta su carta calda o blu notte.</string>
     <string name="whats_new_artwork_title">Due sfondi illustrati</string>

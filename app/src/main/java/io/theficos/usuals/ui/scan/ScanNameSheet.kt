@@ -20,11 +20,12 @@ import io.theficos.usuals.ui.components.DisclosureSection
 
 @Composable
 fun ScanNameSheet(offer: ScanNameOffer, remaining: Int, busy: Boolean, onConfirm: (String, io.theficos.usuals.model.Quantity?) -> Unit, onSkip: () -> Unit, onSkipAll: () -> Unit,
-    onEnableLookup: (() -> Unit)? = null, onRetry: (() -> Unit)? = null) {
-    var name by rememberSaveable(offer.gtin.value) { mutableStateOf(offer.name.orEmpty()) }
-    var dirty by rememberSaveable(offer.gtin.value) { mutableStateOf(false) }
-    var amount by rememberSaveable(offer.gtin.value) { mutableStateOf("") }
-    var unit by rememberSaveable(offer.gtin.value) { mutableStateOf(io.theficos.usuals.model.MeasureUnit.PIECE) }
+    onEnableLookup: ((ScanNameDraft) -> Unit)? = null, onRetry: ((ScanNameDraft) -> Unit)? = null) {
+    var name by rememberSaveable(offer.gtin.value) { mutableStateOf(offer.draft?.editedName ?: offer.name.orEmpty()) }
+    var dirty by rememberSaveable(offer.gtin.value) { mutableStateOf(offer.draft?.editedName != null) }
+    var amount by rememberSaveable(offer.gtin.value) { mutableStateOf(offer.draft?.amount.orEmpty()) }
+    var unit by rememberSaveable(offer.gtin.value) { mutableStateOf(offer.draft?.unit ?: io.theficos.usuals.model.MeasureUnit.PIECE) }
+    fun draft() = ScanNameDraft(name.takeIf { dirty }, amount, unit)
     var unitsOpen by remember { mutableStateOf(false) }
     val number = amount.replace(',', '.').toDoubleOrNull()
     val validAmount = amount.isBlank() || number?.let { it.isFinite() && it >= 0 } == true
@@ -58,7 +59,7 @@ fun ScanNameSheet(offer: ScanNameOffer, remaining: Int, busy: Boolean, onConfirm
               if (problem == ScanNameProblem.LOOKUP_DISABLED) {
                 DisclosureSection(stringResource(R.string.quiet_scan_lookup), lookupExpanded, { lookupExpanded = it }) {
                     Text(stringResource(R.string.scan_name_disabled), style = MaterialTheme.typography.bodyMedium)
-                    if (onEnableLookup != null) OutlinedButton(onClick = onEnableLookup, enabled = !busy) {
+                    if (onEnableLookup != null) OutlinedButton(onClick = { onEnableLookup(draft()) }, enabled = !busy) {
                         Text(stringResource(R.string.scan_name_enable))
                     }
                 }
@@ -71,7 +72,7 @@ fun ScanNameSheet(offer: ScanNameOffer, remaining: Int, busy: Boolean, onConfirm
                     ScanNameProblem.RESTRICTED -> R.string.scan_name_restricted
                 }, stringResource(R.string.app_name)), style = MaterialTheme.typography.bodyMedium)
                 if (problem == ScanNameProblem.UNAVAILABLE && onRetry != null) {
-                    TextButton(onClick = onRetry, enabled = !busy) { Text(stringResource(R.string.scan_name_retry)) }
+                    TextButton(onClick = { onRetry(draft()) }, enabled = !busy) { Text(stringResource(R.string.scan_name_retry)) }
                 }
               }
             }

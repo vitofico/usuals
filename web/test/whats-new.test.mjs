@@ -6,6 +6,7 @@ test("opening the feed clears its dot until the next update and leaves discovery
   const entries = new Map();
   const storage = { getItem: (key) => entries.get(key), setItem: (key, value) => entries.set(key, value) };
   const status = new WhatsNewStatus(storage);
+  status.markSeen("aegean-palette");
   assert.equal(status.isUnread(latestUpdate), true);
   status.markSeen(latestUpdate);
   const reopened = new WhatsNewStatus(storage);

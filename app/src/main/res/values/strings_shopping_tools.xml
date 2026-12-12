@@ -30,4 +30,14 @@
     <string name="history_no_results">No past purchases match this search.</string>
     <string name="history_select_trip">Select this shop</string>
     <string name="shopping_preferences_unavailable">Personal shopping preferences could not be read. Your lists are safe. The saved preferences have been kept for recovery.</string>
+    <string name="shopping_remaining">Left to buy · %1$d</string>
+    <string name="shopping_tools_menu">Favourites and shopping tools</string>
+    <string name="density_auto">Use automatic sizing</string>
+    <string name="density_dense">Dense</string>
+    <string name="density_snug">Snug</string>
+    <string name="density_standard">Standard</string>
+    <string name="density_roomy">Roomy</string>
+    <string name="shopping_save_failed">Couldn’t save your shopping preferences. Check your settings before trying again.</string>
+    <string name="removal_uncertain">Couldn’t confirm removal. Check whether the items are still on your list.</string>
+    <string name="shopping_store_summary">%1$s · %2$s</string>
 </resources>

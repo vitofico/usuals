@@ -90,6 +90,53 @@ class RepositoryReceiptStoreTest {
         }
     }
 
+    @Test fun legacy_recovery_requires_its_original_destination_and_rejects_unbound_journals() = runTest {
+        Fixture().use { f ->
+            f.list("a")
+            val journal = ArchiveRestoreJournal(File(f.root, "journal"))
+            val delegate = RepositoryHistoryStore(f.history, LocalUtteranceParser(), f.smart)
+            val restored = ReceiptHistoryStore(delegate, f.store, f.db, f.imports, journal)
+            val text = """{"formatVersion":1,"trips":[{"id":"shop","closedAt":42}]}"""
+            journal.stage(text, "local", "a")
+            f.list("b")
+            assertThat(runCatching { restored.recover() }.isFailure).isTrue()
+            assertThat(f.db.historyDao().trips("b")).isEmpty()
+            ListRepository(f.db).select("a")
+            restored.recover()
+            assertThat(f.db.historyDao().trips("a").single().id).isEqualTo("shop")
+            journal.stage(text, "local")
+            assertThat(runCatching { restored.recover() }.isFailure).isTrue()
+            restored.discardRecovery()
+            journal.stage(text, "local", "a")
+            LocalReplica(f.db).drop("a")
+            assertThat(runCatching { restored.recover() }.isFailure).isTrue()
+            assertThat(f.db.historyDao().trips("b")).isEmpty()
+        }
+    }
+
+    @Test fun an_uploaded_local_restore_cannot_be_its_own_account_backup_copy() = runTest {
+        Fixture().use { source -> Fixture().use { destination ->
+            source.list("account")
+            source.items.add(io.theficos.usuals.parse.ParsedItem("Bread"))
+            destination.list("other")
+            destination.archive.importJson(source.archive.exportJson())
+            assertThat(destination.db.listDao().find("account")?.archiveSource).isEqualTo("account")
+            LocalReplica(destination.db).adoptLocalLists()
+            val before = destination.db.syncDao().pending("account")
+            val trip = source.store.save("account", null, image(), "milk", 1_700_000_000_000)
+            LocalReplica(source.db).adoptLocalLists()
+            val archive = source.archive.exportJson()
+            assertThat(destination.archive.previewJson(archive).lists.single().existing).isFalse()
+            destination.archive.importJson(archive)
+            destination.archive.importJson(archive)
+            val copy = destination.db.listDao().all().single { it.archiveSource == "account" && it.id != "account" }
+            assertThat(destination.files.load(copy.id, trip)).isNotNull()
+            assertThat(destination.files.load("account", trip)).isNull()
+            assertThat(destination.db.historyDao().purchases("account")).isEmpty()
+            assertThat(destination.db.syncDao().pending("account")).isEqualTo(before)
+        } }
+    }
+
     @Test fun interrupted_restore_replays_after_restart_and_keeps_existing_photos() = runTest {
         Fixture().use { source -> Fixture().use { destination ->
             source.list("home")
@@ -242,6 +289,60 @@ class RepositoryReceiptStoreTest {
             try { f.store.read(image()) } catch (failure: ReceiptFailure) { problem = failure.problem }
             assertThat(problem).isEqualTo(ReceiptProblem.SCOPE)
             assertThat(calls).isEqualTo(0)
+        }
+    }
+
+    @Test fun capability_failures_have_distinct_recovery_and_never_send_the_photo() = runTest {
+        var uploads = 0
+        for ((response, expected) in listOf(
+            ModelCapabilities(false, false, "qa") to ReceiptProblem.UNREACHABLE,
+            ModelCapabilities(true, true, "qa") to ReceiptProblem.NO_IMAGES,
+            ModelCapabilities(true, false, "qa", supportsImages = true) to ReceiptProblem.NO_STRUCTURE,
+        )) {
+            val client = object : LlmClient {
+                override suspend fun probe() = response
+                override suspend fun probeImages() = response
+                override suspend fun parseUtterance(utterance: String) = emptyList<ParsedItem>()
+                override suspend fun parseImage(image: ModelImage): List<ParsedItem> { uploads++; return emptyList() }
+            }
+            Fixture(access = { RecipeModelAccess(client) }).use { f ->
+                val failed = runCatching { f.store.read(image()) }.exceptionOrNull()
+                assertThat((failed as ReceiptFailure).problem).isEqualTo(expected)
+            }
+        }
+        assertThat(uploads).isEqualTo(0)
+    }
+
+    @Test fun stale_counts_are_read_only_and_first_display_does_not_wait_for_cleanup() = runTest {
+        Fixture().use { f ->
+            f.list("home")
+            val stale = f.db.historyDao().trips("home").map { it.id }.toSet()
+            val trip = f.store.save("home", null, image(), "milk", 42)
+            val orphan = "abandoned"
+            f.files.save("home", orphan, image())
+            assertThat(f.files.ids("home", stale)).isEmpty()
+            assertThat(f.archive.exportSummary()).isEqualTo(ArchiveSummary(1, 1))
+            assertThat(f.archive.observeShopping().first().history.trips.single().id).isEqualTo(trip)
+            assertThat(f.files.has("home", orphan)).isTrue()
+            f.store.maintain()
+            assertThat(f.files.has("home", orphan)).isFalse()
+            assertThat(f.files.load("home", trip)).isNotNull()
+        }
+    }
+
+    @Test fun receipt_overflow_is_bounded_and_never_silently_truncated() = runTest {
+        Fixture().use { f ->
+            f.list("home")
+            val lines = List(500) { "milk" }.joinToString("\n")
+            assertThat(f.store.preview(lines).all { it.item != null }).isTrue()
+            val excess = lines + "\n\nbread" + "\ncoffee".repeat(300)
+            val preview = f.store.preview(excess)
+            assertThat(preview).hasSize(501)
+            assertThat(preview.last().number).isEqualTo(502)
+            assertThat(preview.last().item).isNull()
+            assertThat(runCatching { f.store.save("home", null, image(), excess, 10) }.exceptionOrNull())
+                .isInstanceOf(ReceiptFailure::class.java)
+            assertThat(f.history.snapshot().trips).isEmpty()
         }
     }
 

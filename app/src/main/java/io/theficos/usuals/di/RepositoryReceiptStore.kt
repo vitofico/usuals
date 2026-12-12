@@ -26,11 +26,18 @@ internal class RepositoryReceiptStore(private val database: UsualsDatabase, priv
     override suspend fun ids(scope: String): Set<String> = withContext(Dispatchers.IO) { database.withTransaction {
         val trips = database.historyDao().trips(scope).map { it.id }.toSet()
         synchronized(inventory) { inventory[scope] }?.takeIf { it.trips == trips && it.revision == revision.value }?.ids
-            ?: files.ids(scope, trips).also { ids -> synchronized(inventory) { inventory[scope] = Inventory(trips, revision.value, ids) } }
+            ?: files.pruneAndList(scope, trips).also { ids -> synchronized(inventory) { inventory[scope] = Inventory(trips, revision.value, ids) } }
     } }
     /** Only metadata and directory names are read under Room, never image bytes. */
-    suspend fun maintain() = withContext(Dispatchers.IO) { database.withTransaction { files.prune(validTrips()) } }
-    private suspend fun validTrips() = database.listDao().all().associate { list -> list.id to database.historyDao().trips(list.id).map { it.id }.toSet() }
+    private val sweeping = kotlinx.coroutines.sync.Mutex()
+    suspend fun maintain() = withContext(Dispatchers.IO) {
+        if (!files.hasReceipts() || !sweeping.tryLock()) return@withContext
+        try {
+            database.withTransaction { files.prune(validTrips(database.listDao().all())) }
+        } finally { sweeping.unlock() }
+    }
+    private suspend fun validTrips(lists: List<ListEntity>) = lists.filter { files.hasFolder(it.id) }
+        .associate { list -> list.id to database.historyDao().trips(list.id).map { it.id }.toSet() }
     private suspend fun checkScope(scope: String, trip: String? = null) {
         if (database.listDao().selected() != scope || database.listDao().find(scope)?.archived != false ||
             (trip != null && database.historyDao().trips(scope).none { it.id == trip })) throw ReceiptFailure(ReceiptProblem.SCOPE)
@@ -48,7 +55,9 @@ internal class RepositoryReceiptStore(private val database: UsualsDatabase, priv
         current()
         if (!selected.serverManaged && budget.remaining() < imageCapabilities.requiredCalls(selected.client)) throw ReceiptFailure(ReceiptProblem.BUDGET)
         val capability = imageCapabilities.check(selected.client) { consume(); true } ?: throw ReceiptFailure(ReceiptProblem.BUDGET)
-        if (!capability.reachable || !capability.supportsImages || !capability.supportsStructuredOutput) throw ReceiptFailure(ReceiptProblem.NO_IMAGES)
+        if (!capability.reachable) throw ReceiptFailure(ReceiptProblem.UNREACHABLE)
+        if (!capability.supportsImages) throw ReceiptFailure(ReceiptProblem.NO_IMAGES)
+        if (!capability.supportsStructuredOutput) throw ReceiptFailure(ReceiptProblem.NO_STRUCTURE)
         current(); consume()
         val rows = selected.client.parseImage(image)
         current()
@@ -61,9 +70,9 @@ internal class RepositoryReceiptStore(private val database: UsualsDatabase, priv
             listOf(java.math.BigDecimal.valueOf(quantity.amount).stripTrailingZeros().toPlainString(), unit, row.name).filter { it.isNotBlank() }.joinToString(" ")
         } ?: row.name }
     }
-    override fun preview(text: String): List<ReceiptLinePreview> = text.lines().mapIndexedNotNull { index, line ->
+    override fun preview(text: String): List<ReceiptLinePreview> = text.lineSequence().mapIndexedNotNull { index, line ->
         if (line.isBlank()) null else ReceiptLinePreview(index + 1, line, if (text.length <= 30_000 && index < 500) parser.parse(line)?.takeIf { it.name.isNotBlank() && it.name.length <= 1000 && it.quantity?.let { quantity -> quantity.amount.isFinite() && quantity.amount >= 0 } != false } else null)
-    }
+    }.take(501).toList()
     override suspend fun save(scope: String, trip: String?, image: ModelImage, text: String?, date: Long): String = withContext(Dispatchers.IO) {
         val account = binding()
         val parsed = if (trip == null) {
@@ -88,7 +97,13 @@ internal class RepositoryReceiptStore(private val database: UsualsDatabase, priv
         commit { database.withTransaction { if (binding() != account) throw ReceiptFailure(ReceiptProblem.SCOPE); checkScope(scope, trip); files.remove(scope, trip) } }
         revision.update { it + 1 }
     }
-    suspend fun photoCount(): Int = withContext(Dispatchers.IO) { database.withTransaction { validTrips() }.entries.sumOf { (scope, trips) -> files.ids(scope, trips).size } }
+    suspend fun exportSummary(): ArchiveSummary = withContext(Dispatchers.IO) {
+        val (count, valid) = database.withTransaction {
+            val lists = database.listDao().all()
+            lists.size.coerceAtLeast(1) to validTrips(lists)
+        }
+        ArchiveSummary(count, valid.entries.sumOf { (scope, trips) -> files.ids(scope, trips).size })
+    }
     suspend fun writePhotos(output: java.io.OutputStream, valid: Map<String, Set<String>>) = withContext(Dispatchers.IO) {
         var first = true
         valid.forEach { (scope, trips) -> trips.forEach { trip ->
@@ -103,8 +118,7 @@ internal class RepositoryReceiptStore(private val database: UsualsDatabase, priv
     suspend fun importPhotos(photos: List<ArchivedReceipt>) {
         val lists = database.listDao().all()
         photos.forEach { photo ->
-            val original = lists.firstOrNull { it.id == photo.scope }
-            val destination = (if (photo.shared || original?.synced == true) lists.firstOrNull { it.archiveSource == photo.scope } else original)
+            val destination = lists.archiveDestination(photo.scope, photo.shared).existing
                 ?: throw IllegalArgumentException("receipt list")
             require(database.historyDao().trips(destination.id).any { it.id == photo.trip })
             // Never overwrite a receipt already held on this phone during an archive merge.

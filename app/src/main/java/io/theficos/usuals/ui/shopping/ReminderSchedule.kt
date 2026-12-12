@@ -56,6 +56,17 @@ class ReminderController(
         cancel()
         if (enabled) enqueue(mutable.value)
     }
+    /** Advance only the occurrence the person saw. A duplicate tap cannot skip a second week. */
+    @Synchronized fun skipNext(expected: ReminderSettings) {
+        val current = mutable.value
+        if (!current.enabled || current.unavailable || current != expected) return
+        val local = zone()
+        val due = if (current.zoneId == local.id) current.nextAt else nextReminder(current, clock(), local)
+        save(current.copy(token = token(), zoneId = local.id, nextAt = nextReminder(current, maxOf(due, clock()), local)))
+        cancel()
+        enqueue(mutable.value)
+    }
+
     @Synchronized fun reconcile() {
         val current = mutable.value
         if (current.unavailable) return

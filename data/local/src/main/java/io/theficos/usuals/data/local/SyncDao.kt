@@ -3,13 +3,29 @@ package io.theficos.usuals.data.local
 import androidx.room.*
 import kotlinx.coroutines.flow.Flow
 
+data class PendingCounts(val queued: Int, val failed: Int, val uncreated: Int) {
+    val total: Int get() = queued + failed + uncreated
+}
+
 @Dao
 interface SyncDao {
+    @Query("""SELECT
+        (SELECT COUNT(*) FROM sync_outbox o JOIN list_scope l ON l.id=o.listId
+            WHERE l.synced=1 AND o.acknowledged=0 AND NOT EXISTS
+                (SELECT 1 FROM conflict_dismissal d WHERE d.listId=o.listId AND d.intentId=o.intentId)) AS queued,
+        (SELECT COUNT(*) FROM sync_failed f JOIN list_scope l ON l.id=f.listId WHERE l.synced=1) AS failed,
+        (SELECT COUNT(*) FROM list_scope WHERE synced=1 AND (created=0 OR (archived=1 AND seq=0))) AS uncreated""")
+    suspend fun pendingCounts(): PendingCounts
+
     /** Everything the server has yet to receive: lists to create, with how much a local list holds, and pending intents. */
-    @Query("SELECT l.id || ':' || (SELECT COUNT(*) FROM sync_outbox o WHERE o.listId = l.id) FROM list_scope l WHERE l.synced = 0 OR l.created = 0 UNION ALL SELECT o.listId || ':' || o.intentId FROM sync_outbox o JOIN list_scope l ON l.id=o.listId WHERE l.synced=1 AND o.acknowledged=0 AND NOT EXISTS (SELECT 1 FROM conflict_dismissal d WHERE d.listId=o.listId AND d.intentId=o.intentId)")
+    @Query("SELECT l.id || ':' || (SELECT COUNT(*) FROM sync_outbox o WHERE o.listId = l.id) FROM list_scope l WHERE l.synced = 0 OR l.created = 0 OR (l.archived = 1 AND l.seq = 0) UNION ALL SELECT o.listId || ':' || o.intentId FROM sync_outbox o JOIN list_scope l ON l.id=o.listId WHERE l.synced=1 AND o.acknowledged=0 AND NOT EXISTS (SELECT 1 FROM conflict_dismissal d WHERE d.listId=o.listId AND d.intentId=o.intentId)")
     fun observeOutgoing(): Flow<List<String>>
     @Query("SELECT DISTINCT o.listId FROM sync_outbox o WHERE o.acknowledged=0 AND NOT EXISTS (SELECT 1 FROM conflict_dismissal d WHERE d.listId=o.listId AND d.intentId=o.intentId)")
     suspend fun pendingLists(): List<String>
+    @Query("""SELECT (SELECT COUNT(*) FROM sync_outbox o WHERE o.listId=:listId AND o.acknowledged=0
+        AND NOT EXISTS (SELECT 1 FROM conflict_dismissal d WHERE d.listId=o.listId AND d.intentId=o.intentId))
+        + (SELECT COUNT(*) FROM sync_failed WHERE listId=:listId)""")
+    suspend fun remoteRemovalCount(listId: String): Int
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun dismiss(conflict: ConflictDismissalEntity)
     @Query("SELECT intentId FROM conflict_dismissal WHERE listId = :listId")
@@ -44,8 +60,6 @@ interface SyncDao {
             SELECT 1 FROM sync_projection WHERE listId = :listId AND optimistic = :optimistic
                 AND part = :part AND text = :text)""")
     suspend fun savePart(listId: String, optimistic: Boolean, part: Int, text: String)
-    @Insert
-    suspend fun insertProjection(parts: List<ProjectionPartEntity>)
     @Query("SELECT * FROM sync_outbox WHERE listId = :listId ORDER BY ordinal")
     suspend fun pending(listId: String): List<OutboxEntity>
     @Query("SELECT * FROM sync_outbox WHERE listId = :listId AND acknowledged = 0 ORDER BY ordinal")

@@ -34,5 +34,6 @@ class FakeHistoryStore : HistoryStore by NoHistoryStore {
         pasted = text to date
         return FinishedTrip(Trip("past", date), 1)
     }
+    override suspend fun importReviewedJson(text: String, scope: String) = importJson(text)
     override suspend fun importJson(text: String) { if (fail) throw IllegalArgumentException() }
 }

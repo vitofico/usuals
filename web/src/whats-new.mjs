@@ -1,5 +1,5 @@
 export const compactModeUpdate = "compact-list-mode";
-export const latestUpdate = "aegean-palette";
+export const latestUpdate = "shopping-and-quantities";
 
 const seenKey = "usuals-whats-new-seen";
 const compactKey = "usuals-compact-mode-discovered";

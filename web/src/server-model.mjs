@@ -1,3 +1,4 @@
+import { isUnit } from "./units.mjs";
 import { requireThat } from "./wire.mjs";
 import { request, RunScope } from "./client.mjs";
 
@@ -46,11 +47,10 @@ export class ServerModel {
   }
   #items(reply) {
     requireThat(Array.isArray(reply.items) && reply.items.length <= 50, "importModelOutput");
-    const units = new Set(["PIECE", "GRAM", "KILOGRAM", "MILLILITRE", "LITRE", "PACK"]);
     return reply.items.map(row => {
       requireThat(typeof row.name === "string" && row.name.trim() && row.name.length <= 120, "importModelOutput");
       const quantity = row.amount == null ? null : typeof row.amount === "number" || /^\d+(?:\.\d+)?$/.test(row.amount) ? Number(row.amount) : NaN;
-      requireThat(quantity === null || Number.isFinite(quantity) && quantity > 0 && units.has(row.unit), "importModelOutput");
+      requireThat(quantity === null || Number.isFinite(quantity) && quantity > 0 && isUnit(row.unit), "importModelOutput");
       return { name: row.name, quantity, unit: row.unit, note: row.note, original: row.name };
     });
   }

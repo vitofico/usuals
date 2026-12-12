@@ -38,8 +38,8 @@ private suspend fun ApplicationCall.browserAsset(path: String, models: BrowserMo
         "txt" -> ContentType.Text.Plain
         else -> null
     }
-    val bytes = if (type == null) null else BrowserAssetCache.read(path)
-    if (bytes == null) { respond(HttpStatusCode.NotFound); return }
+    val asset = if (type == null) null else BrowserAssetCache.read(path)
+    if (asset == null) { respond(HttpStatusCode.NotFound); return }
     val connections = (listOf("'self'") + models.origins).joinToString(" ")
     response.headers.append("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; media-src 'self' blob:; font-src 'self'; connect-src $connections; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'")
     response.headers.append("Referrer-Policy", "no-referrer")
@@ -48,20 +48,33 @@ private suspend fun ApplicationCall.browserAsset(path: String, models: BrowserMo
     response.headers.append("Cross-Origin-Resource-Policy", "same-origin")
     response.headers.append("Cross-Origin-Opener-Policy", "same-origin")
     response.headers.append("Permissions-Policy", "camera=(self), microphone=(), geolocation=(), payment=()")
-    response.headers.append(HttpHeaders.CacheControl, "no-store")
-    respondBytes(bytes, requireNotNull(type))
+    if (asset.tag == null) {
+        response.headers.append(HttpHeaders.CacheControl, "no-store")
+    } else {
+        response.headers.append(HttpHeaders.CacheControl, "private, no-cache")
+        response.headers.append(HttpHeaders.ETag, asset.tag)
+        if (request.headers[HttpHeaders.IfNoneMatch]?.split(',')?.any {
+                it.trim().removePrefix("W/") == asset.tag || it.trim() == "*"
+            } == true) {
+            respond(HttpStatusCode.NotModified)
+            return
+        }
+    }
+    respondBytes(asset.bytes, requireNotNull(type))
 }
 
 
 // Concurrent requests share the finite packaged bytes instead of allocating a font per request.
 private object BrowserAssetCache {
-    private val files = mutableMapOf<String, ByteArray>()
-    @Synchronized fun read(path: String): ByteArray? {
+    class Asset(val bytes: ByteArray, val tag: String?)
+    private val files = mutableMapOf<String, Asset>()
+    @Synchronized fun read(path: String): Asset? {
         files[path]?.let { return it }
         val stream = javaClass.getResourceAsStream("/web/$path") ?: return null
         val bytes = stream.use { it.readNBytes(2 * 1024 * 1024 + 1) }
         if (bytes.size > 2 * 1024 * 1024) return null
-        files[path] = bytes
-        return bytes
+        val tag = if (path == "assets/manrope.ttf" || path == "assets/mark.svg")
+            "\"${io.theficos.usuals.sync.Wire.hash(bytes)}\"" else null
+        return Asset(bytes, tag).also { files[path] = it }
     }
 }

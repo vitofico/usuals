@@ -99,7 +99,23 @@ fun ReminderSheet(controller: ReminderController, onDismiss: () -> Unit) {
                     else if (!notificationAccess()) { deliverable = false; denied = true }
                     else save(true)
                 }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(if (settings.enabled) R.string.reminder_save else R.string.reminder_enable)) }
-                if (settings.enabled) TextButton(onClick = { save(false) }) { Text(stringResource(R.string.reminder_disable)) }
+                if (settings.enabled) {
+                    val planned = settings
+                    val next = java.time.format.DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.MEDIUM,
+                        java.time.format.FormatStyle.SHORT).withLocale(locale).withZone(java.time.ZoneId.of(planned.zoneId))
+                        .format(java.time.Instant.ofEpochMilli(planned.nextAt))
+                    Text(stringResource(R.string.reminder_next_date, next))
+                    TextButton(onClick = {
+                        scope.launch {
+                            try {
+                                withContext(Dispatchers.IO) { controller.skipNext(planned) }
+                                failed = false
+                            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                            catch (_: Exception) { failed = true }
+                        }
+                    }) { Text(stringResource(R.string.reminder_skip_one)) }
+                    TextButton(onClick = { save(false) }) { Text(stringResource(R.string.reminder_disable)) }
+                }
                 if (denied || settings.enabled && !deliverable) {
                     Text(stringResource(R.string.reminder_permission))
                     TextButton(onClick = {

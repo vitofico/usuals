@@ -26,9 +26,10 @@ interface HistoryStore {
     suspend fun previewJson(text: String): io.theficos.usuals.data.local.ShoppingArchivePreview = io.theficos.usuals.data.local.ShoppingArchivePreview(emptyList())
     suspend fun exportJson(includeReceipts: Boolean): String = exportJson()
     suspend fun writeArchive(output: java.io.OutputStream, includeReceipts: Boolean) { output.write(exportJson(includeReceipts).toByteArray(Charsets.UTF_8)) }
-    suspend fun receiptCount(): Int = 0
+    suspend fun exportSummary() = ArchiveSummary(1, 0)
     suspend fun exportJson(): String
     suspend fun importJson(text: String)
+    suspend fun importReviewedJson(text: String, scope: String) = importJson(text)
     fun pastItemCount(text: String): Int = 0
     suspend fun importPast(text: String, date: Long, operationId: String, scope: String): FinishedTrip? = importPast(text, date)
     suspend fun importPast(text: String, date: Long): FinishedTrip?
@@ -53,6 +54,8 @@ object NoHistoryStore : HistoryStore {
     override suspend fun importJson(text: String) = Unit
     override suspend fun importPast(text: String, date: Long) = null
 }
+
+data class ArchiveSummary(val lists: Int, val photos: Int)
 
 class HistoryDeletionUnsupported : IllegalStateException()
 

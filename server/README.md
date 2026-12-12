@@ -119,8 +119,13 @@ list key fails startup. The [local deployment package](../deploy/README.md) and
 [runbook](../docs/sync/runbook.md) describe restore and its remaining live gates.
 Run `server/scripts/drill-local` and `server/scripts/profile-local` only against
 their disposable local containers. `server/scripts/profile-local` also exercises
-anonymous and authenticated near-limit list uploads under the proposed container
-limits. No preparation command deploys, imports to a cluster or pushes an image.
+anonymous and authenticated near-limit list uploads at 512 MiB by default.
+Pass `--relay-memory-mib 768` to match the deployment template. Compare successful
+catch-up p95 and overload rejections separately. Zero successful concurrent
+catch-up reads fail the profile even if post-load recovery succeeds. The test
+reuses a fixed cursor. Successful reads include empty polls, so these counts
+cannot measure how far a client advanced. No preparation command deploys,
+imports to a cluster or pushes an image.
 
 ### Optional browser photo models
 

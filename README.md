@@ -90,6 +90,24 @@ recorded-item and different-item totals, plus your five most frequent recent
 usuals. Counts belong to the selected list and include imported shops. The same
 section is available in browser History. [How stats are counted](docs/shopping-stats.md).
 
+In browser **History**, export the current list’s purchases as CSV for a
+spreadsheet. The file contains UTC dates, names, quantities, units and stores
+when known. It excludes photos. Use the shopping data export for a restorable copy.
+Keep downloaded files private on shared computers.
+
+Choose a store to set its aisle order in this browser. In shopping mode you can
+tap an item’s name or quantity to check it. Finish waits for your taps to settle
+and shows the number of checked items outside the current store. The browser
+records all stores together. If an add loses its reply, retry it in the same tab
+before submitting a new item. A reload clears the pending request.
+
+In Review, a remembered amount is optional. The browser can pause suggestions
+for one item until a date you choose. This adds a reminder beside matching
+recipe ingredients and leaves manual adds and scheduled repeats available.
+Favourites, aisle order, pauses and hidden suggestions stay on the browser after
+sign-out. Use **Preferences > Forget shopping choices on this browser** to
+clear this account’s local choices, including packs and recovery copies.
+
 Remove a saved shop from **History > Shop options > Delete shop** on Android,
 or **Delete shop** inside a shop in browser History. Confirm the date before
 deleting. This removes the whole shop, all its purchases and any local receipt
@@ -280,6 +298,8 @@ requirements.
 See the [security model](docs/security-model.md) for the complete trust boundaries.
 
 ## Get started
+
+Usuals requires Android 8.0 (API 26) or newer. [Moving data between phones?](docs/transfer.md)
 
 Download the signed **[Android APK](https://github.com/vitofico/usuals/releases/latest/download/app-release.apk)** from GitHub Releases, or add
 `https://github.com/vitofico/usuals` to **[Obtainium](https://obtainium.imranr.dev/)**

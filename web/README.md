@@ -182,11 +182,15 @@ is needed any more because the lists live on the server.
 
 ## Tests
 
-From the repository root:
+From the repository root, run browser tests in Docker without a database.
 
 ```sh
-node --test web/test/*.test.mjs
+scripts/dgradle -p server webTest
 ```
+
+Run `scripts/check-ci server` for the PostgreSQL and browser gate before
+submission. [Synthetic browser journeys](../scripts/browser/README.md) cover
+the rendered interface separately.
 
 The tests use Node's built-in runner with fake transports: the change feed and
 its pause on hidden tabs, intents and their payloads, sharing permissions, the

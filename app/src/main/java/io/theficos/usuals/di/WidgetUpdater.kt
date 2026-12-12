@@ -16,7 +16,9 @@ import io.theficos.usuals.R
 import io.theficos.usuals.data.local.ItemRepository
 import io.theficos.usuals.model.Item
 import io.theficos.usuals.ui.list.ListDirectoryStore
-import io.theficos.usuals.ui.list.NoListDirectory
+import io.theficos.usuals.data.local.HistoryDao
+import io.theficos.usuals.ui.shopping.ShoppingToolsStore
+import io.theficos.usuals.ui.shopping.deferredItems
 import io.theficos.usuals.ui.list.formatQuantity
 import io.theficos.usuals.widget.ShoppingListWidget
 import io.theficos.usuals.widget.EXTRA_OPEN_LIST
@@ -28,16 +30,23 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.retryWhen
 
 class WidgetUpdater(private val context: Context, private val items: ItemRepository, private val themes: ThemePreferences,
-    private val directory: ListDirectoryStore = NoListDirectory) {
+    private val directory: ListDirectoryStore, private val history: HistoryDao, private val tools: ShoppingToolsStore) {
+    private suspend fun visibleRows(scope: String): List<Item> {
+        val rows = if (scope.isBlank()) items.items() else items.items(scope)
+        val saved = tools.state.value.deferred[scope] ?: return rows
+        return rows.filterNot(deferredItems(saved, history.trips(scope).map { it.id }))
+    }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var watcher: Job? = null
     private fun ids(): IntArray = AppWidgetManager.getInstance(context).getAppWidgetIds(ComponentName(context, ShoppingListWidget::class.java))
     @Synchronized fun start() {
         if (watcher?.isActive == true || ids().isEmpty()) return
         watcher = scope.launch {
-            combine(items.observeItems(), directory.observe(), themes.palette) { _, lists, palette ->
+            val changes = history.observeShoppingInvalidations(androidx.sqlite.db.SimpleSQLiteQuery("SELECT 1"))
+            combine(changes, directory.observe(), themes.palette, tools.state) { _, lists, palette, _ ->
                 // Read the named scope explicitly so a selection change cannot label another list's rows.
-                val rows = if (lists.selected.isBlank()) items.items() else items.items(lists.selected)
+                val rows = visibleRows(lists.selected)
                 refresh(rows, palette, lists.lists.firstOrNull { it.id == lists.selected }?.name)
             }.retryWhen { failure, _ ->
                 if (failure is CancellationException) throw failure
@@ -52,7 +61,7 @@ class WidgetUpdater(private val context: Context, private val items: ItemReposit
     suspend fun refresh() {
         try {
             val lists = directory.observe().first()
-            val rows = if (lists.selected.isBlank()) items.items() else items.items(lists.selected)
+            val rows = visibleRows(lists.selected)
             refresh(rows, themes.palette.value, lists.lists.firstOrNull { it.id == lists.selected }?.name)
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { refresh(null, themes.palette.value, null) }
@@ -81,7 +90,7 @@ class WidgetUpdater(private val context: Context, private val items: ItemReposit
                     row.quantity?.let { formatQuantity(context, it) }.orEmpty()).trim() }
                 val visible = widgetVisibleCount(available.size, lineBudget)
                 val paint = TextPaint().apply {
-                    textSize = 14 * context.resources.displayMetrics.scaledDensity
+                    textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 14f, context.resources.displayMetrics)
                     typeface = ResourcesCompat.getFont(context, R.font.manrope)
                 }
                 val lineWidth = ((width - 32) * context.resources.displayMetrics.density).coerceAtLeast(1f)

@@ -1,5 +1,5 @@
 // The app's rule-based capture parser (LocalUtteranceParser in :core:parse), driven by the same input-language packs.
-import { words, pairs } from "./import.mjs";
+import { words, pairs, stripElision, isChiliProduct } from "./import.mjs";
 
 const TOKEN_EDGE = ".,;:!?¡¿\"'`()[]{}";
 const NAME_EDGE = ".,;:!?¡¿\"'`()[]{}*·•_/\\|-";
@@ -48,6 +48,7 @@ export function utteranceParser(packs) {
     result.push(text.slice(start)); return result;
   }
 
+  const quantityToken = word => foldToken(word.replace(/^\.(?=\d)/, "0."));
   const decimal = (token) => DECIMAL.test(token) ? Number(token.replace(",", ".")) : null;
   const numberValue = (token) => numbers.get(token) ?? decimal(token);
   const glued = (token) => {
@@ -68,6 +69,7 @@ export function utteranceParser(packs) {
     if (cursor < folded.length) {
       const multiplier = multipliers.get(folded[cursor]);
       if (multiplier != null) return taken((amount ?? 1) * multiplier, "PIECE", cursor + 1);
+      if (isChiliProduct(folded, cursor, connectors)) return amount == null ? null : taken(amount, "PIECE", cursor);
       const unit = units.get(folded[cursor]);
       if (unit) {
         if (amount == null && !connectors.has(folded[cursor + 1])) return null;
@@ -110,17 +112,23 @@ export function utteranceParser(packs) {
     }
     let tokens = text.split(/\s+/).filter((word) => word.trim());
     let skip = 0;
-    while (skip < tokens.length && noise.has(foldToken(tokens[skip]))) skip++;
+    while (skip < tokens.length) {
+      const key = foldToken(tokens[skip]);
+      if (!noise.has(key) || key === "the" && !/the/i.test(tokens[skip].normalize("NFC")) ||
+          key === "te" && foldToken(tokens[skip + 1] ?? "") !== "plait") break;
+      skip++;
+    }
     tokens = tokens.slice(skip);
     if (!tokens.length) return null;
     let quantity = null;
-    const leading = leadingQuantity(tokens.map(foldToken));
+    const leading = leadingQuantity(tokens.map(quantityToken));
     if (leading) {
       quantity = leading.quantity;
       tokens = tokens.slice(leading.consumed);
       if (tokens.length && connectors.has(foldToken(tokens[0]))) tokens = tokens.slice(1);
+      else if (tokens.length) tokens[0] = stripElision(tokens[0]);
     } else {
-      const trailing = trailingQuantity(tokens.map(foldToken));
+      const trailing = trailingQuantity(tokens.map(quantityToken));
       if (trailing && tokens.length > trailing.consumed) {
         quantity = trailing.quantity;
         tokens = tokens.slice(0, -trailing.consumed);
@@ -132,8 +140,12 @@ export function utteranceParser(packs) {
     return { name, quantity: quantity?.amount ?? null, unit: quantity?.unit ?? null, note: note || null };
   }
 
-  return (utterance) => {
+  return (utterance, rejected = []) => {
     if (typeof utterance !== "string" || !utterance.trim()) return [];
-    return segments(utterance).map(segment).filter(Boolean);
+    return segments(utterance).map(raw => {
+      const item = segment(raw);
+      if (!item && /[\p{L}\p{N}]/u.test(raw)) rejected.push(raw.trim());
+      return item;
+    }).filter(Boolean);
   };
 }

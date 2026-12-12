@@ -71,6 +71,11 @@ const quantities = facts => ({
   unit: facts.quantity == null ? null : facts.unit
 });
 const active = projection => Object.values(projection.rows).filter(row => !row.archived && !projection.tombstones[row.id]);
+// Revision and lifecycle markers change during Undo. Shopper-visible facts and
+// the original records must survive even if all replicas agree on a bad result.
+function shoppingFacts({ rows, purchases, trips }) {
+  return [[...rows].sort(byId), [...purchases].sort(byId), [...trips].sort(byId)];
+}
 function proof(label, state, projection) {
   const phoneRows = [...state.rows].sort(byId);
   const serverRows = active(projection).map(({ id, facts }) => ({
@@ -194,7 +199,7 @@ try {
   await consistent("browser-edit-visible-on-phone");
   stage = "phone-adds-and-checks";
   await command("add", { name: "Phone online ingredient" }); await command("check", { id: added.id, checked: true });
-  await consistent("native-add-check-visible-in-browser");
+  const original = shoppingFacts(await consistent("native-add-check-visible-in-browser"));
   await alice.waitForFunction(id => document.getElementById(`check-${id}`)?.getAttribute("aria-checked") === "true", added.id);
   stage = "browser-finish";
   const before = (await serverList()).projection;
@@ -204,23 +209,27 @@ try {
   assert.ok(finished.purchases.length > Object.keys(before.purchases).length);
   await alice.locator("#finish-undo").getByRole("button", { name: dictionary.undo, exact: true }).click();
   await wait(async () => Object.keys((await serverList()).projection.purchases).length === Object.keys(before.purchases).length);
-  await consistent("browser-undo-native-witness");
+  assert.deepEqual(shoppingFacts(await consistent("browser-undo-native-witness")), original, "browser_undo_changed_shopping_facts");
   stage = "native-finish-undo";
   const phoneFinish = await command("finish"); assert.ok(phoneFinish.finishedCount > 0);
   const nativeFinished = await consistent("native-finish-browser-witness");
   assert.ok(nativeFinished.purchases.length > Object.keys(before.purchases).length);
   await command("undo", { ...(phoneFinish.lastTripId ? { tripId: phoneFinish.lastTripId } : {}) });
-  await consistent("native-undo-browser-witness");
+  assert.deepEqual(shoppingFacts(await consistent("native-undo-browser-witness")), original, "native_undo_changed_shopping_facts");
   stage = "offline-phone-add";
   disconnectPhone();
-  await command("add", { name: "Phone offline ingredient" });
+  const offlineAddition = await command("add", { name: "Phone offline ingredient" });
+  const phoneRow = offlineAddition.rows.find(row => row.name === "Phone offline ingredient");
+  assert.ok(phoneRow);
   const offline = await command("sync", { expect: "OFFLINE" }); assert.ok(offline.pending > 0);
   assert.equal(Object.values((await serverList()).projection.rows).some(row => row.facts.name === "Phone offline ingredient"), false);
   await alice.locator("#capture-name").fill("Browser while phone offline"); await alice.locator("#capture-name").press("Enter");
-  await wait(async () => Object.values((await serverList()).projection.rows).some(row => row.facts.name === "Browser while phone offline"));
+  const browserRow = await wait(async () => active((await serverList()).projection).find(row => row.facts.name === "Browser while phone offline"));
   online = true;
-  await consistent("offline-reconnect-convergence");
-  assert.equal(Object.values((await serverList()).projection.rows).filter(row => row.facts.name === "Phone offline ingredient").length, 1);
+  const reconnected = await consistent("offline-reconnect-convergence");
+  for (const [id, name] of [[phoneRow.id, phoneRow.name], [browserRow.id, browserRow.facts.name]]) {
+    assert.deepEqual(reconnected.rows.filter(row => row.name === name).map(row => row.id), [id], "addition_lost_or_duplicated");
+  }
   stage = "alice-revokes-bob-list-access";
   await alice.locator("#list-menu-button").click(); await alice.getByRole("button", { name: dictionary.share, exact: true }).click();
   const bobName = shared.members.find(member => member.id !== shared.owner.id)?.name;

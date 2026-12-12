@@ -193,7 +193,12 @@ internal class RecipeModelAccess(val client: LlmClient, val serverManaged: Boole
 internal fun connectedModelAccess(current: () -> io.theficos.usuals.sync.ServerConnection?, legacy: () -> LlmClient?,
     gateway: (io.theficos.usuals.sync.ServerConnection) -> LlmClient, providerLabel: () -> String? = { null }): RecipeModelAccess? {
     val saved = current()
-    if (saved == null) return legacy()?.let { client -> RecipeModelAccess(client, isCurrent = { current() == null && legacy() === client }) }
+    if (saved == null) return legacy()?.let { client ->
+        val label = providerLabel()?.takeIf(String::isNotBlank)
+        RecipeModelAccess(client, isCurrent = {
+            current() == null && legacy() === client && providerLabel()?.takeIf(String::isNotBlank) == label
+        }, providerLabel = label)
+    }
     if (!saved.aiEnabled) return null
     return RecipeModelAccess(gateway(saved), serverManaged = true, isCurrent = { current() == saved }, serverLabel = saved.origin)
 }

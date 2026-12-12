@@ -52,6 +52,41 @@ class ListViewModelTest {
 
     // The list -----------------------------------------------------------
 
+    @Test fun clear_uses_the_reviewed_rows_and_scope() = runTest(main.dispatcher) {
+        val store = FakeItemStore(listOf(item("a", "milk")))
+        val vm = viewModel(store)
+        val target = vm.state.value.header.clearTarget
+        store.add(listOf(item("b", "bread")))
+        vm.onClearItems(target.copy(scope = "elsewhere"))
+        assertThat(store.removed).isEmpty()
+        vm.onClearItems(target)
+        assertThat(store.removed).containsExactly(ItemId("a"))
+        assertThat(store.current.single().name).isEqualTo("bread")
+    }
+
+    @Test fun a_failed_check_can_be_retried_and_cancellation_is_quiet() = runTest(main.dispatcher) {
+        val rows = FakeItemStore(listOf(item("a", "milk")))
+        var failure: Exception? = java.io.IOException()
+        val store = object : ItemStore by rows {
+            override suspend fun setChecked(id: ItemId, checked: Boolean, version: io.theficos.usuals.model.ItemVersion?) {
+                failure?.let { throw it }
+                rows.setChecked(id, checked, version)
+            }
+        }
+        val vm = ListViewModel(store = store, parser = LocalUtteranceParser(), speech = FakeSpeechSource(),
+            clock = { FIXED_CLOCK }, compute = main.dispatcher)
+        val row = vm.state.value.pending.single()
+        vm.onCheckedRow(row, true)
+        assertThat(vm.state.value.historyError).isTrue()
+        vm.onDismissHistoryError()
+        failure = kotlinx.coroutines.CancellationException("cancelled")
+        vm.onCheckedRow(row, true)
+        assertThat(vm.state.value.historyError).isFalse()
+        failure = null
+        vm.onCheckedRow(row, true)
+        assertThat(rows.current.single().checked).isTrue()
+    }
+
     @Test
     fun clearing_the_list_removes_every_item_checked_or_not() = runTest(main.dispatcher) {
         val store = FakeItemStore(listOf(item("a", "leche"), item("b", "pan", checked = true, position = 2.0)))

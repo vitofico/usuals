@@ -30,4 +30,14 @@
     <string name="history_no_results">Aucun achat passé ne correspond.</string>
     <string name="history_select_trip">Sélectionner ces courses</string>
     <string name="shopping_preferences_unavailable">Impossible de lire les préférences personnelles. Vos listes sont conservées. Les préférences enregistrées restent disponibles pour récupération.</string>
+    <string name="shopping_remaining">Achats restants · %1$d</string>
+    <string name="shopping_tools_menu">Favoris et outils de courses</string>
+    <string name="density_auto">Utiliser la taille automatique</string>
+    <string name="density_dense">Compacte</string>
+    <string name="density_snug">Resserrée</string>
+    <string name="density_standard">Standard</string>
+    <string name="density_roomy">Aérée</string>
+    <string name="shopping_save_failed">Impossible d’enregistrer vos préférences de courses. Vérifiez les paramètres avant de réessayer.</string>
+    <string name="removal_uncertain">Impossible de confirmer la suppression. Vérifiez si les articles figurent encore sur la liste.</string>
+    <string name="shopping_store_summary">%1$s · %2$s</string>
 </resources>

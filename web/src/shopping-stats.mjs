@@ -24,9 +24,13 @@ export function shoppingStats(p, now) {
 
 export function shoppingStatsSection({ el, t, locale }) {
   const body = el("div", { class: "shopping-stats-body" });
-  const element = el("details", { class: "shopping-stats", id: "shopping-stats" }, el("summary", {}, t("stats_title")), body);
+  let latest = null;
+  const element = el("details", { class: "shopping-stats", id: "shopping-stats", ontoggle() {
+    if (element.open && latest) render(latest, Date.now());
+    else body.replaceChildren();
+  } }, el("summary", {}, t("stats_title")), body);
   const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium" });
-  return { element, update(p, now) {
+  function render(p, now) {
     const stats = shoppingStats(p, now);
     body.replaceChildren(...[el("p", { class: "helper" }, t("stats_scope")),
       ...["shops", "purchases", "different"].map((key, index) => el("p", {}, t(`stats_${key}`, { count: [stats.shopCount, stats.purchaseCount, stats.differentItems][index] }))),
@@ -36,5 +40,11 @@ export function shoppingStatsSection({ el, t, locale }) {
       ...stats.usuals.map(item => el("section", { class: "shopping-usual" }, el("h4", {}, item.name),
         el("p", {}, t("stats_frequency", { count: item.shopCount, total: stats.recentShopCount })),
         el("p", { class: "helper" }, t("stats_last_bought", { date: date.format(item.lastBoughtAt) }))))].filter(node => node != null));
+  }
+  return { element, update(p, now) {
+    // Feed replacements change object identity. Searching and paging reuse the same projection.
+    if (p === latest) return;
+    latest = p;
+    if (element.open) render(p, now);
   } };
 }

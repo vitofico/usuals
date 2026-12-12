@@ -20,6 +20,8 @@ class RepositoryItemStore(private val repository: ItemRepository, private val sy
     override fun items(): Flow<List<Item>> = repository.observeItems()
 
     override suspend fun capture(drafts: List<io.theficos.usuals.ui.list.CapturedDraft>): List<Item> = repository.transaction {
+        val scope = repository.currentListId()
+        check(drafts.all { it.expectedScope == null || it.expectedScope == scope })
         val ids = repository.addAll(drafts.map { draft ->
             NewItem(draft.parsed, addedBy = draft.addedBy, gtin = draft.gtin,
                 rawText = draft.rawText, fromSuggestion = draft.fromSuggestion, store = draft.store)

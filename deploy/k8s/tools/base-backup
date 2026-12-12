@@ -3,6 +3,26 @@
 set -eu
 umask 077
 directory="${USUALS_BASE_DIRECTORY:-/backup/base}"
+case "${1:-}" in
+  --staging-report)
+    count=0; kb=0; oldest=0
+    now="$(date -u +%s)"
+    for stage in "$directory"/.base-partial-*; do
+      [ -d "$stage" ] || continue
+      size="$(du -sk "$stage")"
+      count=$((count + 1))
+      kb=$((kb + ${size%%[!0-9]*}))
+      modified="$(stat -c %Y "$stage" 2>/dev/null || stat -f %m "$stage")"
+      age=$((now - modified))
+      if [ "$age" -gt "$oldest" ]; then oldest="$age"; fi
+    done
+    running=no
+    if [ -d "$directory/.running" ]; then running=yes; fi
+    echo "partial_bases=$count allocated_bytes=$((kb * 1024)) oldest_mtime_age_seconds=$oldest running_lock=$running"
+    exit 0;;
+  '') ;;
+  *) echo 'usage: base-backup [--staging-report]' >&2; exit 1;;
+esac
 mkdir -p "$directory"
 # A failed prior process requires inspection before removing this lock.
 mkdir "$directory/.running"

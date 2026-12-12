@@ -49,4 +49,15 @@
     <string name="history_deleted">Spesa eliminata dalla cronologia.</string>
     <string name="history_delete_unsupported">Aggiorna il server Usuals per eliminare le spese salvate.</string>
     <string name="history_shop_options">Opzioni della spesa</string>
+    <string name="history_clear_selection">Cancella selezione</string>
+    <string name="history_select_matches">Seleziona risultati</string>
+    <string name="history_unselect_matches">Deseleziona risultati</string>
+    <string name="history_unselect_trip">Deseleziona questa spesa</string>
+    <string name="history_clear_search">Cancella ricerca</string>
+    <string name="history_trip_contents">Spesa intera · %1$d acquisti, tra cui %2$s</string>
+    <string name="history_one_purchase">Spesa intera · %1$s</string>
+    <string name="undo_not_available">Impossibile annullare la spesa. Controlla la cronologia e la lista prima di aggiungere di nuovo gli articoli.</string>
+    <string name="first_shop_hint">Aggiungi di nuovo gli articoli dalla cronologia. Dopo un giorno, gli acquisti possono apparire tra i tuoi soliti.</string>
+    <string name="first_shop_view">Vedi spesa salvata</string>
+    <string name="finish_retention">Alcuni articoli non rientrano negli ultimi 5000 acquisti e non sono nella cronologia (%1$d). Puoi ancora annullare la spesa.</string>
 </resources>

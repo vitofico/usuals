@@ -205,4 +205,23 @@ class HistoryViewModelTest {
         // Two known items are too few to describe.
         assertThat(overview.processing.enough).isFalse()
     }
+
+    @Test fun `selecting matching purchases keeps other shops and toggles only the matches`() = runTest(main.dispatcher) {
+        val store = FakeHistoryStore()
+        fun purchase(id: String, trip: String, name: String) = io.theficos.usuals.model.Purchase(
+            io.theficos.usuals.model.ItemId(id), trip, id, name, boughtAt = 1)
+        store.data.value = io.theficos.usuals.model.HistorySnapshot(
+            trips = listOf(io.theficos.usuals.model.Trip("A", 1), io.theficos.usuals.model.Trip("B", 2)),
+            purchases = listOf(purchase("1", "A", "Milk"), purchase("2", "B", "Apples"),
+                purchase("3", "B", "Apple juice"), purchase("4", "B", "Lemon")))
+        val vm = vm(store)
+        vm.select("1")
+        vm.search("apple")
+        vm.selectTrip("B")
+        assertThat(vm.state.value.selected).containsExactly("1", "2", "3")
+        vm.selectTrip("B")
+        assertThat(vm.state.value.selected).containsExactly("1")
+        vm.clearSelection()
+        assertThat(vm.state.value.selected).isEmpty()
+    }
 }

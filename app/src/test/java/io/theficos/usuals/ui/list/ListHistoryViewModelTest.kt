@@ -152,4 +152,39 @@ class ListHistoryViewModelTest {
         assertThat(vm.state.value.finishedTrip).isNull()
     }
 
+
+    @Test fun `first successful completion offers History only once even after undo`() = runTest(main.dispatcher) {
+        val store = FakeItemStore(listOf(item("milk", "milk", checked = true)))
+        val history = FakeHistoryStore().apply { fail = true }
+        val prompts = InMemoryPromptMemory()
+        val first = vm(store, history, prompts)
+        first.onFinishShop()
+        assertThat(first.state.value.firstShop).isFalse()
+        history.fail = false
+        first.onDismissHistoryError()
+        first.onFinishShop()
+        assertThat(first.state.value.firstShop).isTrue()
+        first.onUndoFinish()
+        assertThat(first.state.value.firstShop).isFalse()
+        val next = vm(store, history, prompts)
+        next.onFinishShop()
+        assertThat(next.state.value.firstShop).isFalse()
+        assertThat(next.state.value.finishedTrip).isNotNull()
+    }
+
+    @Test fun `undo refusal and preferences errors have distinct notices`() = runTest(main.dispatcher) {
+        val backing = FakeHistoryStore()
+        val refusing = object : HistoryStore by backing {
+            override suspend fun undo(tripId: String): Boolean = false
+        }
+        val vm = ListViewModel(FakeItemStore(), LocalUtteranceParser(), FakeSpeechSource(), historyStore = refusing,
+            background = main.dispatcher, compute = main.dispatcher)
+        vm.onFinishShop()
+        vm.onUndoFinish()
+        assertThat(vm.state.value.listProblem).isEqualTo(ListProblem.UNDO)
+        vm.onDismissHistoryError()
+        assertThat(vm.state.value.historyError).isFalse()
+        vm.updateShoppingTools { error("disk full") }
+        assertThat(vm.state.value.listProblem).isEqualTo(ListProblem.PREFERENCES)
+    }
 }

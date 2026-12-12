@@ -66,7 +66,7 @@ data class Reduction(val projection: Projection, val outcome: Outcome)
 /** Pure reducer for one ordered, authenticated list stream. The caller commits it with its cursor. */
 class Reducer(private val normalizer: Int = 1) {
     fun apply(before: Projection, intent: Intent): Reduction {
-        if (intent.schema != 1 || intent.normalizer != normalizer || incompatibleVersion(intent.payload)) return Reduction(before, Outcome.UPGRADE_REQUIRED)
+        if (intent.schema != 1 || intent.normalizer != normalizer || incompatiblePayload(intent)) return Reduction(before, Outcome.UPGRADE_REQUIRED)
         val previous = before.seen[intent.id]
         if (previous != null) {
             return if (previous == intent) Reduction(before, Outcome.NO_OP)
@@ -99,6 +99,16 @@ class Reducer(private val normalizer: Int = 1) {
         return p.copy(rows = p.rows - gone.toSet(), purchases = purchases, closes = p.closes.filterKeys { it in p.seen },
             cancelledCloses = p.cancelledCloses.filterTo(mutableSetOf()) { it in p.seen },
             conflicts = p.conflicts.filterKeys { it in p.seen }, rejected = p.rejected.filterKeys { it in p.seen })
+    }
+
+    // Alias source names are user data, including words such as "schema".
+    private fun incompatiblePayload(intent: Intent): Boolean {
+        val aliases = when (intent.kind) {
+            "alias" -> "delta"
+            "edit", "merge" -> "aliasDelta"
+            else -> return incompatibleVersion(intent.payload)
+        }
+        return incompatibleVersion(JsonObject(intent.payload - aliases))
     }
 
     private fun incompatibleVersion(value: JsonElement): Boolean = when (value) {
@@ -179,6 +189,12 @@ class Reducer(private val normalizer: Int = 1) {
                 put(Row(proposed, facts, facts.keys.filter { it in REVISION_FIELDS && facts[it] != JsonNull }.associate { revisionField(it) to id }, id))
                 return Outcome.APPLIED
             }
+            for (field in listOf("note", "gtin", "store")) {
+                val current = existing.facts[field].stringOrNull()?.trim()
+                val incoming = p[field].stringOrNull()?.trim()
+                if (!current.isNullOrEmpty() && !incoming.isNullOrEmpty() && current != incoming)
+                    return conflict(p, existing.facts, "variant")
+            }
             val changes = existing.facts.toMutableMap()
             val incoming = p["quantity"]?.stringOrNull()?.toDouble()
             val amount = changes["quantity"]?.stringOrNull()?.toDouble()
@@ -212,6 +228,7 @@ class Reducer(private val normalizer: Int = 1) {
             validateQuantity(facts)
             validateFacts(facts)
             require(facts.text("name").isNotBlank())
+            if ("key" in changes) require(!facts["key"].stringOrNull().isNullOrBlank())
             val aliasDelta = (p["aliasDelta"] as? JsonObject).orEmpty().mapValues { it.value.jsonPrimitive.content }
             if (aliasDelta.isNotEmpty()) {
                 if (p["expectedAliasRevision"].stringOrNull() != state.aliasRevision) return conflict(changes, row.facts, "alias_stale")
@@ -306,10 +323,12 @@ class Reducer(private val normalizer: Int = 1) {
             if (finish in state.cancelledCloses) return Outcome.NO_OP
             val close = state.closes[finish] ?: return Outcome.NO_OP
             require(close.tripId == p.text("tripId"))
-            val remove = close.itemIds.filter { state.purchases[it]?.get("tripId").stringOrNull() == close.tripId }.toSet()
+            // A checked row can predate all 5,000 retained purchases even at the moment it closes.
+            val closed = close.itemIds.toSet()
+            val remove = closed.filter { state.purchases[it]?.get("tripId").stringOrNull() == close.tripId }.toSet()
             state = state.copy(purchases = state.purchases - remove, trips = state.trips - close.tripId, cancelledCloses = state.cancelledCloses + finish)
             for (row in state.rows.values.toList()) {
-                if (row.id in remove && row.lifecycle == finish) put(row.copy(archived = false, lifecycle = id))
+                if (row.id in closed && row.archived && row.lifecycle == finish) put(row.copy(archived = false, lifecycle = id))
                 else if (row.enabledBy == finish && row.automaticUnchanged && alive(row)) {
                     put(row.copy(lifecycle = id))
                     state = state.copy(tombstones = state.tombstones + (row.id to id))

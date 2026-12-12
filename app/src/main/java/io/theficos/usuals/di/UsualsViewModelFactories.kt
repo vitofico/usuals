@@ -1,5 +1,8 @@
 package io.theficos.usuals.di
 
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -46,6 +49,8 @@ object UsualsViewModelFactories {
                 shoppingTools = ServiceLocator.shoppingTools,
                 reminders = ServiceLocator.reminders,
                 basket = ServiceLocator.basketSource,
+                reviewAccountChanges = ServiceLocator.listSync.account.map { account -> account?.let { it.origin to it.userId } }
+                    .distinctUntilChanged().drop(1).map { Unit },
             )
         }
     }

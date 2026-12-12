@@ -5,6 +5,12 @@
     <string name="whats_new_latest">Aktuell</string>
     <string name="whats_new_earlier">Früher</string>
     <string name="whats_new_badge">Neu</string>
+    <string name="whats_new_shortcut_title">Artikel vom Startbildschirm aus hinzufügen</string>
+    <string name="whats_new_shortcut_body">Halte das Usuals-Symbol gedrückt und wähle „Hinzufügen“, um direkt zu tippen.</string>
+    <string name="whats_new_resume_title">Mach da weiter, wo du aufgehört hast</string>
+    <string name="whats_new_resume_body">Setze die Durchsicht deiner üblichen Einkäufe fort. Wenn du oft dieselbe Menge kaufst, kannst du sie mit einem Tipp hinzufügen.</string>
+    <string name="whats_new_amount_title">Die passende Menge kaufen</string>
+    <string name="whats_new_amount_body">Wenn ein Rezept mehr erfordert, als auf der Liste steht, siehst du vor dem Ändern der Gesamtmenge, wie viel noch fehlt.</string>
     <string name="whats_new_aegean_title">Die Farbpalette Ägäis</string>
     <string name="whats_new_aegean_body">Wähle unter Darstellung die Palette Ägäis für blaue Bedienelemente und Akzente in Terrakotta auf warmem Papier oder tiefem Nachtblau.</string>
     <string name="whats_new_artwork_title">Zwei Hintergrundmotive</string>

@@ -13,4 +13,6 @@
     <string name="reminder_channel">Rappels de courses</string>
     <string name="reminder_notification_title">Consultez vos listes</string>
     <string name="reminder_notification_body">Vérifiez vos besoins avant vos prochaines courses.</string>
+    <string name="reminder_skip_one">Ignorer le prochain rappel</string>
+    <string name="reminder_next_date">Prochain rappel · %1$s</string>
 </resources>

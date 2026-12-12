@@ -12,9 +12,11 @@ data class NamedList(val id: String, val name: String, val shared: Boolean, val 
     val color: io.theficos.usuals.model.ListColor? = null, val colorRevision: String? = null)
 /** [unused] means the selected list is the blank starting list nothing was added to: archiving it would only start another. */
 data class ListDirectory(val selected: String = "", val lists: List<NamedList> = emptyList(), val pending: Int = 0, val conflicts: List<ListConflict> = emptyList(), val status: SyncStatus? = null,
-    val unused: Boolean = false)
-data class ListConflict(val id: String, val itemId: String?, val current: Map<String, String?>, val incoming: Map<String, String?>, val kind: String)
+    val unused: Boolean = false, val unconfirmedRemovals: Int = 0)
+data class ListConflict(val id: String, val itemId: String?, val current: Map<String, String?>, val incoming: Map<String, String?>, val kind: String, val variant: Boolean = false)
 interface ListDirectoryStore {
+    fun dismissRemovalNotice() = Unit
+    suspend fun addVariant(scope: String, id: String, name: String) = Unit
     suspend fun dismissConflict(id: String) = Unit
     fun observe(): Flow<ListDirectory>
     suspend fun select(id: String)

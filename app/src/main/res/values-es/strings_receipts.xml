@@ -23,4 +23,5 @@
     <string name="wallet_choose">Elegir app Wallet</string>
     <string name="wallet_unavailable">No se pudo abrir esta app. Elige de nuevo tu app Wallet en Favoritos, Preferencias de compra.</string>
     <string name="receipt_model_failed">El modelo no pudo leer el recibo. La foto sigue aquí. Introduce los productos a mano o inténtalo de nuevo.</string>
+    <string name="receipt_line_limit">Deja los artículos en las primeras 500 líneas. Acorta el texto para guardar.</string>
 </resources>

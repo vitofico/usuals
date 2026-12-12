@@ -68,8 +68,9 @@ class HistoryRepository(
             }))
         } }
         require(result.outcome in setOf(Outcome.APPLIED, Outcome.CONFLICT, Outcome.NO_OP))
-        val count = result.projection.purchases.values.count { it.string("tripId") == trip.id }
-        if (count == 0) null else FinishedTrip(trip.domain(), count)
+        val close = result.projection.closes.values.firstOrNull { it.tripId == trip.id } ?: return@withTransaction null
+        val agedOut = close.itemIds.count { result.projection.purchases[it]?.string("tripId") != trip.id }
+        FinishedTrip(trip.domain(), close.itemIds.size, agedOut)
     }
 
     suspend fun undo(tripId: String): Boolean = database.withTransaction {
@@ -136,11 +137,12 @@ class HistoryRepository(
         if (archive.formatVersion == 2) require(archive.items.all { it.listId in scopes } && archive.trips.all { it.listId in scopes } &&
             archive.purchases.all { it.listId in scopes } && archive.preferences.all { it.listId in scopes } && archive.aliases.all { it.listId in scopes })
         var agedOut = 0
+        val destinations = database.listDao().all()
         val previews = manifests.map { manifest ->
             require(manifest.id.isNotBlank() && manifest.name.length <= 100 && (manifest.color == null || ListColor.fromId(manifest.color) != null))
-            val existing = database.listDao().find(manifest.id)
-            val copy = manifest.shared || existing?.synced == true
-            val destination = if (copy) database.listDao().all().firstOrNull { it.archiveSource == manifest.id }?.id else existing?.id
+            val destinationPlan = destinations.archiveDestination(manifest.id, manifest.shared)
+            val copy = destinationPlan.copyRequired
+            val destination = destinationPlan.existing?.id
             fun <T> scoped(values: List<T>, id: (T) -> String) = if (archive.formatVersion == 1) values else values.filter { id(it) == manifest.id }
             val part = archive.copy(formatVersion = 1, lists = emptyList(),
                 items = scoped(archive.items) { it.listId }, trips = scoped(archive.trips) { it.listId },
@@ -148,7 +150,7 @@ class HistoryRepository(
                 aliases = scoped(archive.aliases) { it.listId }).rebind(destination ?: manifest.id)
             validate(part)
             validateAliases(destination?.let { dao.aliases(it).associate { alias -> alias.fromKey to alias.toKey } }.orEmpty() + part.aliases.associate { it.fromKey to it.toKey })
-            val purchases = destination?.let { dao.purchases(it).associateBy { it.id } }.orEmpty()
+            val purchases = destination?.let { dao.purchases(it).map { row -> row.portableIdentity() }.associateBy { it.id } }.orEmpty()
             val trips = destination?.let { dao.trips(it).associateBy { it.id } }.orEmpty()
             require(part.purchases.all { purchases[it.id]?.let { saved -> saved == it } ?: true })
             require(part.trips.all { trips[it.id]?.let { saved -> saved == it } ?: true })
@@ -184,14 +186,12 @@ class HistoryRepository(
                 val emptyDestination = dao.allItems(listId()).isEmpty() &&
                     dao.trips(listId()).isEmpty() && dao.purchases(listId()).isEmpty() &&
                     dao.preferences(listId()).isEmpty() && dao.aliases(listId()).isEmpty()
+                val destinations = database.listDao().all()
                 val copies = decoded.lists.map { manifest ->
                     require(manifest.id.isNotBlank() && manifest.name.length <= 100 && (manifest.color == null || ListColor.fromId(manifest.color) != null))
-                    val existing = database.listDao().find(manifest.id)
-                    // A server list's id belongs to its account, so its archive returns as a copy.
-                    val copied = if (manifest.shared || existing?.synced == true) {
-                        database.listDao().all().firstOrNull { it.archiveSource == manifest.id } ?:
-                            ListEntity(UUID.randomUUID().toString(), manifest.name, archiveSource = manifest.id, color = manifest.color, archived = manifest.archived)
-                    } else existing ?: ListEntity(manifest.id, manifest.name, archiveSource = manifest.id, color = manifest.color, archived = manifest.archived)
+                    val plan = destinations.archiveDestination(manifest.id, manifest.shared)
+                    val copied = plan.existing ?: ListEntity(if (plan.copyRequired) UUID.randomUUID().toString() else manifest.id,
+                        manifest.name, archiveSource = manifest.id, color = manifest.color, archived = manifest.archived)
                     val part = decoded.copy(formatVersion = 1, lists = emptyList(),
                         items = decoded.items.filter { it.listId == manifest.id }, trips = decoded.trips.filter { it.listId == manifest.id },
                         purchases = decoded.purchases.filter { it.listId == manifest.id }, preferences = decoded.preferences.filter { it.listId == manifest.id },
@@ -218,7 +218,7 @@ class HistoryRepository(
         validate(archive)
         val scope = archive.items.firstOrNull()?.listId ?: archive.trips.firstOrNull()?.listId ?:
             archive.preferences.firstOrNull()?.listId ?: archive.aliases.firstOrNull()?.listId ?: listId()
-        val existingPurchases = dao.purchases(scope).associateBy { it.id }
+        val existingPurchases = dao.purchases(scope).map { it.portableIdentity() }.associateBy { it.id }
         val existingTrips = dao.trips(scope).associateBy { it.id }
         require(archive.purchases.all { existingPurchases[it.id]?.let { existing -> existing == it } ?: true })
         require(archive.trips.all { existingTrips[it.id]?.let { existing -> existing == it } ?: true })
@@ -263,6 +263,7 @@ class HistoryRepository(
     private fun validate(archive: ShoppingArchive) {
         require(archive.formatVersion == 1)
         fun validId(id: String) = id.isNotBlank() && id.length <= 500
+        fun validKey(value: String) = value.isNotBlank() && value.length <= 1000
         fun quantity(amount: Double?, unit: String?) = (amount == null && unit == null) ||
             (amount != null && amount.isFinite() && amount >= 0 && enumOrNull<MeasureUnit>(unit) != null)
         fun barcode(gtin: String?) = gtin == null || Gtin.parse(gtin) != null
@@ -277,10 +278,10 @@ class HistoryRepository(
         require(archive.items.all { validId(it.id) && it.name.isNotBlank() && it.name.length <= 1000 &&
             quantity(it.quantityAmount, it.quantityUnit) && barcode(it.gtin) &&
             it.position.isFinite() && (it.deletedAt != null || it.id !in purchases) })
-        require(archive.purchases.all { validId(it.id) && validId(it.key) && it.name.isNotBlank() &&
+        require(archive.purchases.all { validId(it.id) && validKey(it.key) && it.name.isNotBlank() &&
             it.tripId in trips && quantity(it.amount, it.unit) && barcode(it.gtin) && it.normalizerVersion > 0 })
-        require(archive.preferences.all { validId(it.key) && (it.repeatEveryDays == null || it.repeatEveryDays > 0) })
-        require(archive.aliases.all { validId(it.fromKey) && validId(it.toKey) })
+        require(archive.preferences.all { validKey(it.key) && (it.repeatEveryDays == null || it.repeatEveryDays > 0) })
+        require(archive.aliases.all { validKey(it.fromKey) && validKey(it.toKey) })
         validateAliases(archive.aliases.associate { it.fromKey to it.toKey })
     }
 
@@ -316,5 +317,9 @@ private data class ArchiveList(val id: String, val name: String, val shared: Boo
 
 private fun ShoppingArchive.rebind(scope: String) = copy(formatVersion = 1, lists = emptyList(), selectedListId = null,
     items = items.map { it.copy(listId = scope) }, trips = trips.map { it.copy(listId = scope) },
-    purchases = purchases.map { it.copy(listId = scope) }, preferences = preferences.map { it.copy(listId = scope) },
+    purchases = purchases.map { it.portableIdentity().copy(listId = scope) }, preferences = preferences.map { it.copy(listId = scope) },
     aliases = aliases.map { it.copy(listId = scope) })
+
+// Older browser edits could leave a blank key. Preserve the display name and isolate unnameable items by purchase ID.
+private fun PurchaseEntity.portableIdentity() = if (key.isNotBlank()) this else
+    copy(key = Normalizer.normalize(name).ifBlank { "legacy-purchase:$id" })

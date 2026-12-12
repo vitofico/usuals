@@ -35,7 +35,9 @@ only the current namespace's packs and validate their bounds and identities befo
 existing favourites and layouts. No Room migration or dependency is required. Browser storage remains explicitly local. Its pack collection exports and imports
 `{"formatVersion":1,"occasionPacks":[...]}` using the same item schema as Android.
 Android data import also accepts this pack-only file, and the browser accepts
-`personalShopping.packs` from Android data archives. Import merges identical ids
+`personalShopping.packs` from Android data archives of versions 3 and 4.
+Both clients require version 1 for standalone packs. A missing version cannot
+distinguish the format, so use a fresh export for unversioned files. Import merges identical ids
 idempotently and rejects conflicting ids before changing data. Browser imports
 are limited to 10 MiB; Android full archives retain their existing size limit.
 Each pack has at most 200 rows; each namespace has at most 100 packs and 2,000

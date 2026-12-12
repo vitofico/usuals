@@ -33,4 +33,5 @@
     <string name="edit_name_invalid">Gib einen Artikelnamen ein.</string>
     <string name="edit_quantity_invalid">Verwende eine Zahl ab 0 oder lasse das Feld leer.</string>
     <string name="edit_repeat_invalid">Verwende eine ganze Anzahl Tage größer als 0 oder lasse das Feld leer.</string>
+    <string name="category_from_edits">Wie bei ähnlichen Änderungen auf dieser Liste %1$s verwenden</string>
 </resources>

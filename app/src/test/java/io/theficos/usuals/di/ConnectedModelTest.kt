@@ -20,10 +20,21 @@ class ConnectedModelTest {
         assertThat(connectedModelAccess({ saved(false) }, { error("legacy settings must not be read") }, { error("no consent") })).isNull()
     }
     @Test fun connectedServerUsesOnlyItsGateway() {
-        assertThat(connectedModelAccess({ saved(true) }, { error("no direct-provider fallback") }, { model })?.client).isSameInstanceAs(model)
+        val selected = connectedModelAccess({ saved(true) }, { error("no direct-provider fallback") }, { model },
+            providerLabel = { error("direct provider not used by server") })!!
+        assertThat(selected.client).isSameInstanceAs(model)
+        assertThat(selected.providerLabel).isNull()
+        assertThat(selected.serverLabel).isEqualTo("https://server.example")
     }
     @Test fun disconnectedLegacyConfigurationStillWorksWithoutBuildingAGateway() {
-        assertThat(connectedModelAccess({ null }, { model }, { error("no server") })?.client).isSameInstanceAs(model)
+        var label = "Kitchen"
+        val selected = connectedModelAccess({ null }, { model }, { error("no server") }, providerLabel = { label })!!
+        assertThat(selected.client).isSameInstanceAs(model)
+        assertThat(selected.providerLabel).isEqualTo("Kitchen")
+        assertThat(selected.isCurrent()).isTrue()
+        label = "Elsewhere"
+        assertThat(selected.isCurrent()).isFalse()
+        assertThat(connectedModelAccess({ null }, { model }, { error("no server") }, providerLabel = { " " })?.providerLabel).isNull()
     }
     @Test fun selectedRouteIsInvalidatedWhenConnectionChanges() {
         var connection: ServerConnection? = null

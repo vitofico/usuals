@@ -32,10 +32,15 @@ class ReceiptFiles(private val root: File) {
         AtomicFile(target).delete()
         check(!target.exists() && !backup(target).exists())
     }
-    fun ids(scope: String, trips: Set<String>): Set<String> {
+    fun hasReceipts() = root.list()?.isNotEmpty() == true
+    fun hasFolder(scope: String) = folder(scope).isDirectory
+    fun ids(scope: String, trips: Set<String>): Set<String> = inventory(scope, trips, prune = false)
+    /** Only while holding the Room transaction from which trips was read. */
+    fun pruneAndList(scope: String, trips: Set<String>): Set<String> = inventory(scope, trips, prune = true)
+    private fun inventory(scope: String, trips: Set<String>, prune: Boolean): Set<String> {
         val entries = folder(scope).listFiles() ?: return emptySet()
         val valid = trips.associateBy { key(it) + ".jpg" }
-        entries.filter { it.name.removeSuffix(".bak") !in valid }.forEach { it.delete() }
+        if (prune) entries.filter { it.name.removeSuffix(".bak") !in valid }.forEach { it.delete() }
         return entries.mapNotNull { valid[it.name.removeSuffix(".bak")]?.takeIf { _ -> it.isFile } }.toSet()
     }
     fun prune(valid: Map<String, Set<String>>) {

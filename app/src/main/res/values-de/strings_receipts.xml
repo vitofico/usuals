@@ -23,4 +23,5 @@
     <string name="wallet_choose">Wallet-App wählen</string>
     <string name="wallet_unavailable">Diese App konnte nicht geöffnet werden. Wähle deine Wallet-App erneut unter Favoriten, Einkaufseinstellungen.</string>
     <string name="receipt_model_failed">Dein Modell konnte den Kassenbon nicht lesen. Das Foto ist noch da. Gib die Artikel selbst ein oder versuche es erneut.</string>
+    <string name="receipt_line_limit">Die Artikel müssen in den ersten 500 Zeilen stehen. Kürze den Text zum Speichern.</string>
 </resources>

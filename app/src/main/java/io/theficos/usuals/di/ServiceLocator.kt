@@ -221,8 +221,10 @@ object ServiceLocator {
         database.listDao().find(scope)?.synced != true || connectionClient.supportsOccasionPacks()
 
     val smartStore: SmartStore by resettable {
-        RepositorySmartStore(itemRepository, historyRepository, categoryClassifier, historyRanker, repeatPlanner, quantityHints, repeatOffers, similarItems, io.theficos.usuals.smart.ReviewRanker(),
-            repeatDetails = recipeChoices::repeat, saveRepeatDetails = recipeChoices::repeat, packSupported = ::packSupported)
+        RepositorySmartStore(itemRepository, historyRepository, categoryClassifier, historyRanker, repeatPlanner, quantityHints, repeatOffers, similarItems, io.theficos.usuals.smart.ReviewRanker(quantityHints),
+            repeatDetails = recipeChoices::repeat, saveRepeatDetails = recipeChoices::repeat, packSupported = ::packSupported,
+            corrections = io.theficos.usuals.smart.CategoryCorrections(),
+            correctionScope = { list -> "${notificationAccount(listSync.account.value)}|$list" })
     }
 
     val productRateLimiter: OffRateLimiter by resettable { OffRateLimiter(OffRateLimiter.PRODUCT_READS_PER_MINUTE, OffRateLimiter.ONE_MINUTE_MILLIS) }
@@ -252,7 +254,7 @@ object ServiceLocator {
     val themePreferences: ThemePreferences by resettable { ThemePreferences(context) }
     val wallet by resettable { AndroidWallet(context) }
     val tutorialPreferences: TutorialPreferences by resettable { TutorialPreferences(context) }
-    private val widgetUpdaterField = resettable { WidgetUpdater(context, itemRepository, themePreferences, listDirectory) }
+    private val widgetUpdaterField = resettable { WidgetUpdater(context, itemRepository, themePreferences, listDirectory, database.historyDao(), shoppingTools) }
     val widgetUpdater: WidgetUpdater by widgetUpdaterField
 
     val ingredientParser: IngredientLineParser by resettable { IngredientLineParser() }
@@ -262,9 +264,9 @@ object ServiceLocator {
         IngredientReviewPlanner(ingredientParser, InputLanguages.available.flatMap { it.pantryStaples })
     }
     val recipeStore: RecipeStore by resettable {
-        RepositoryRecipeStore(recipeFetcher, recipePlanner, itemRepository, historyRepository, { modelAccess()?.client }, modelBudget,
+        RepositoryRecipeStore(recipeFetcher, recipePlanner, itemRepository, historyRepository, ::modelAccess, modelBudget,
             markdown = markdownIngredients, files = recipeImportFiles,
-            pantryLoad = recipeChoices::pantry, pantrySave = recipeChoices::pantry, packSupported = ::packSupported, access = ::modelAccess)
+            pantryLoad = recipeChoices::pantry, pantrySave = recipeChoices::pantry, packSupported = ::packSupported)
     }
     val markdownIngredients by resettable { io.theficos.usuals.recipe.MarkdownIngredients() }
     internal val receiptImportFiles by resettable { AndroidRecipeImportFiles(context, maxImageEdge = 4096) }

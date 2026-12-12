@@ -64,6 +64,9 @@ test("the stats disclosure is collapsed, keeps its open state on redraw and clea
   const section = shoppingStatsSection({ el, t, locale: "en" });
   section.update(projection(), 100 * DAY);
   assert.equal(section.element.open, undefined);
+  assert.doesNotMatch(section.element.textContent, /Saved shops/);
+  section.element.open = true;
+  section.element.ontoggle();
   assert.match(section.element.textContent, /Saved shops: 0/);
   assert.match(section.element.textContent, /Finish or import a shop/);
   assert.doesNotMatch(section.element.textContent, /null|undefined/);
@@ -74,9 +77,17 @@ test("the stats disclosure is collapsed, keeps its open state on redraw and clea
   assert.match(section.element.textContent, /Items recorded: 2/);
   assert.match(section.element.textContent, /In 2 of 2 shops/);
   assert.doesNotMatch(section.element.textContent, /null|undefined/);
+  const first = section.element.children[1].children;
   section.update(p, 100 * DAY);
+  assert.equal(section.element.children[1].children, first);
   assert.equal(section.element.open, true);
   assert.deepEqual(p, before);
+  section.element.open = false;
+  section.element.ontoggle();
+  assert.doesNotMatch(section.element.textContent, /Milk/);
+  section.element.open = true;
+  section.element.ontoggle();
+  assert.match(section.element.textContent, /Milk/);
   section.update(projection(), 100 * DAY);
   assert.doesNotMatch(section.element.textContent, /Milk/);
   assert.match(section.element.textContent, /Saved shops: 0/);

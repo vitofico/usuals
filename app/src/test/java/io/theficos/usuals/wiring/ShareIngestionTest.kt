@@ -71,4 +71,18 @@ class ShareIngestionTest {
             assertWithMessage(case.label).that(pendingShare(case.intent, case.saved)).isEqualTo(case.expected)
         }
     }
+
+    @Test fun granted_text_files_use_only_the_file_route_when_no_text_was_supplied() {
+        val uri = Uri.parse("content://example/list.md")
+        val intent = Intent(Intent.ACTION_SEND).setType("text/markdown").putExtra(Intent.EXTRA_STREAM, uri)
+        assertWithMessage("absent grant").that(io.theficos.usuals.sharedFileOf(intent)).isNull()
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        assertWithMessage("stream").that(io.theficos.usuals.sharedFileOf(intent)).isEqualTo(uri.toString())
+        intent.removeExtra(Intent.EXTRA_STREAM)
+        intent.clipData = android.content.ClipData.newRawUri("note", uri)
+        assertWithMessage("clip").that(io.theficos.usuals.sharedFileOf(intent)).isEqualTo(uri.toString())
+        intent.putExtra(Intent.EXTRA_TEXT, "milk")
+        assertWithMessage("explicit text").that(io.theficos.usuals.sharedFileOf(intent)).isNull()
+        assertWithMessage("shortcut skips tour").that(io.theficos.usuals.allowsTutorial(Intent(io.theficos.usuals.ACTION_TYPE))).isFalse()
+    }
 }

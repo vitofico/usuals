@@ -15,14 +15,10 @@ data class ParsedItem(
     val note: String? = null,
 )
 
-/**
- * Turns an utterance into items.
- *
- * Two implementations are foreseen and they sit at different costs: the local
- * rule-based one that handles the common shapes for free, and an LLM-backed one
- * for a dictated paragraph or a pasted recipe. The capture path tries the cheap
- * one first and only escalates when it comes back with nothing useful.
- */
+/** Only rejected segments survive a successful multi-item save. */
+data class CaptureParse(val items: List<ParsedItem>, val remainder: String = "")
+
 interface UtteranceParser {
+    fun parseCapture(utterance: String): CaptureParse = CaptureParse(parse(utterance))
     fun parse(utterance: String): List<ParsedItem>
 }

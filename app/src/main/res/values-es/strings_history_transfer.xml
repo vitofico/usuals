@@ -16,7 +16,7 @@
     <string name="archive_error_version">Esta copia usa una versión no compatible. Actualiza Usuals o elige una copia compatible anterior.</string>
     <string name="archive_error_read">No se pudo leer el archivo. Comprueba el acceso a la carpeta o descarga una copia local e inténtalo de nuevo.</string>
     <string name="archive_error_write">No se pudo escribir la copia. Comprueba el espacio libre y el acceso al destino. Sustituye cualquier archivo incompleto.</string>
-    <string name="archive_error_recovery">Una restauración interrumpida pertenece a otra cuenta. Vuelve a conectarla para terminar antes de iniciar otra restauración.</string>
+    <string name="archive_error_recovery">Vuelve a la cuenta y a la lista originales para reintentar la restauración. Si no están disponibles, descarta la recuperación pendiente y revisa la copia de nuevo.</string>
     <string name="archive_error_passphrase">La frase de contraseña es incorrecta. Revísala e inténtalo de nuevo.</string>
     <string name="history_scoped_title">Historial · %1$s</string>
     <string name="history_delete_scope">Lista: %1$s\nFecha de compra: %2$s</string>

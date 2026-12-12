@@ -190,8 +190,28 @@ class ListSyncTest {
         server.lists.getValue(home).members.remove("me")
         add(home, "Milk")
         assertThat(sync.push()).isEqualTo(SyncStatus.SYNCED)
+        assertThat(sync.unconfirmedRemovals.value).isEqualTo(1)
         assertThat(db.listDao().find(home)).isNull()
         assertThat(db.listDao().find(other)).isNotNull()
+    }
+
+    @Test fun delayedMissingMembershipCannotDeleteAResharedListOrItsNewChanges() = runTest {
+        val shared = server.seed("Shared", owner = "ana", members = listOf("me"))
+        signIn(); sync.sync()
+        add(shared, "Milk")
+        server.evict(shared, "me")
+        server.onMissingMembership = {
+            server.reshare(shared, "me")
+            assertThat(sync.pull()).isEqualTo(SyncStatus.SYNCED)
+            add(shared, "Bread")
+        }
+        assertThat(sync.push()).isEqualTo(SyncStatus.SYNCED)
+        assertThat(names(shared)).containsExactly("Bread")
+        assertThat(pending(shared)).isEqualTo(1)
+        assertThat(sync.unconfirmedRemovals.value).isEqualTo(1)
+        assertThat(sync.sync()).isEqualTo(SyncStatus.SYNCED)
+        assertThat(server.names(shared)).containsExactly("Bread")
+        assertThat(pending(shared)).isEqualTo(0)
     }
 
     @Test fun anIdTakenOnTheServerContinuesAsACopyUnderANewId() = runTest {
@@ -398,6 +418,30 @@ class ListSyncTest {
         assertThat(pending(home)).isEqualTo(0)
     }
 
+    @Test fun refusedPurchasesHoldTheirRepeatsAndLaterEdits() = runTest {
+        val home = lists.create("Home")
+        val history = HistoryRepository(db, items, replica = replica)
+        history.savePreference(io.theficos.usuals.model.ItemPreference("milk", repeatEveryDays = 1))
+        signIn(); sync.sync()
+        history.importPast(listOf(ParsedItem("Milk")), 1L)
+        val parent = replica.pendingIntents(home, 10).single()
+        server.refuse = parent.id
+        assertThat(sync.push()).isEqualTo(SyncStatus.CAPACITY)
+        items.addRepeats(listOf("milk" to "Milk"), 172_800_000L)
+        items.setChecked(items.items().single().id, true)
+        val held = db.syncDao().unacknowledged(home).map { it.intentId }
+        assertThat(held).hasSize(2)
+        add(home, "Bread")
+        assertThat(sync.sync()).isEqualTo(SyncStatus.CAPACITY)
+        assertThat(server.names(home)).containsExactly("Bread")
+        server.refuse = null
+        replica.retryFailure(home, parent.id)
+        assertThat(replica.pendingIntents(home, 10).map { it.id }).containsExactlyElementsIn(listOf(parent.id) + held).inOrder()
+        assertThat(sync.sync()).isEqualTo(SyncStatus.SYNCED)
+        assertThat(server.names(home)).containsExactly("Bread", "Milk")
+        assertThat(items.items().single { it.name == "Milk" }.checked).isTrue()
+    }
+
     @Test fun editsDependingOnARejectedCaptureWaitWhileUnrelatedSiblingsUpload() = runTest {
         val home = lists.create("Home")
         signIn(); sync.sync(); add(home, "Bread")
@@ -535,6 +579,76 @@ class ListSyncTest {
         assertThat(db.listDao().find(camping)!!.archived).isTrue()
     }
 
+    @Test fun interruptedFirstArchiveSurvivesAFeedReadAndCanBeCancelled() = runTest {
+        lists.create("Home")
+        val camping = lists.create("Camping")
+        val restored = lists.create("Restored")
+        sync.archive(camping, true)
+        sync.archive(restored, true)
+        signIn()
+        server.onCreate = { if (it == camping) { sync.pull(); server.offline = true } }
+        assertThat(sync.push()).isEqualTo(SyncStatus.OFFLINE)
+        server.offline = false
+        val reopened = LocalReplica(db)
+        assertThat(reopened.outgoing().map { it.id }).contains(camping)
+        assertThat(lists.find(camping)?.archived).isTrue()
+        val retry = ListSync(lists, reopened, server, connections, state, "Home")
+        retry.archive(restored, false)
+        assertThat(retry.sync()).isEqualTo(SyncStatus.SYNCED)
+        assertThat(server.lists.getValue(camping).archivedBy).containsExactly("me")
+        assertThat(server.lists.getValue(restored).archivedBy).isEmpty()
+        assertThat(reopened.outgoing()).isEmpty()
+    }
+
+    @Test fun interruptedFirstArchiveDoesNotHideTheServerCopyFromRestoreOrDelete() = runTest {
+        lists.create("Home")
+        signIn(); sync.sync()
+        for (remove in listOf(false, true)) {
+            val camping = lists.create("Camping")
+            sync.archive(camping, true)
+            server.onCreate = { server.offline = true }
+            assertThat(sync.push()).isEqualTo(SyncStatus.OFFLINE)
+            server.offline = false
+            assertThat(lists.find(camping)?.created).isTrue()
+            assertThat(replica.unsent()).isEqualTo(1)
+            if (remove) {
+                sync.remove(camping)
+                assertThat(server.lists).doesNotContainKey(camping)
+            } else {
+                sync.archive(camping, false)
+                assertThat(lists.find(camping)?.archived).isFalse()
+                assertThat(server.lists.getValue(camping).archivedBy).isEmpty()
+            }
+            assertThat(replica.unsent()).isEqualTo(0)
+        }
+    }
+
+    @Test fun voluntaryDepartureNeedsNoWarningEvenWhenTheFeedWins() = runTest {
+        val theirs = server.seed("Shared", owner = "ana", members = listOf("me"))
+        signIn(); sync.sync()
+        add(theirs, "Bread")
+        server.onLeave = { sync.pull() }
+        sync.remove(theirs)
+        assertThat(lists.find(theirs)).isNull()
+        assertThat(sync.unconfirmedRemovals.value).isEqualTo(0)
+    }
+
+    @Test fun removedListNoticeCountsOnlyOutstandingWorkAndClearsAfterDismissal() = runTest {
+        val home = lists.create("Home")
+        val other = lists.create("Other")
+        signIn(); sync.sync()
+        add(home, "Milk")
+        server.evict(home, "me")
+        sync.pull()
+        assertThat(sync.unconfirmedRemovals.value).isEqualTo(1)
+        sync.dismissRemovalNotice()
+        sync.pull()
+        assertThat(sync.unconfirmedRemovals.value).isEqualTo(0)
+        server.evict(other, "me")
+        sync.pull()
+        assertThat(sync.unconfirmedRemovals.value).isEqualTo(0)
+    }
+
     @Test fun addingSomeoneUploadsANewListFirstAndStoresTheNewMembers() = runTest {
         val home = lists.create("Home")
         signIn()
@@ -572,6 +686,8 @@ private class FakeServer : ListsService {
     var unauthenticated = false
     var refuse: String? = null
     var refuseStatus = 413
+    var onMissingMembership: (suspend () -> Unit)? = null
+    var onLeave: (suspend () -> Unit)? = null
     var onIntents: (suspend () -> Unit)? = null
     var invalid: String? = null
     /** Runs after the server stored a new list and before it answers, as a concurrent pull would. */
@@ -593,6 +709,10 @@ private class FakeServer : ListsService {
     /** A restore from backup: the epoch changes, so every cursor handed out before is stale. */
     fun restore(without: String) { lists.remove(without); epoch++ }
     fun evict(list: String, user: String) { lists.getValue(list).members.remove(user); removed += user to RemovedList(list, ++seq) }
+    fun reshare(list: String, user: String) {
+        val stored = lists.getValue(list)
+        stored.members[user] = "editor"; stored.seq = ++seq
+    }
     /** Someone archives the list from another device: the owner for everyone, an editor for themself. */
     fun archive(list: String, by: String) { lists.getValue(list).archivedBy += by; lists.getValue(list).seq = ++seq }
     fun cursorAfter(list: String) = "$epoch.${lists.getValue(list).seq}"
@@ -628,7 +748,10 @@ private class FakeServer : ListsService {
     }
     override suspend fun intents(list: String, intents: List<Intent>): IntentBatchResult {
         calls += "POST $list ${intents.size}"; check()
-        val stored = member(list)
+        val stored = try { member(list) } catch (missing: RelayProblem) {
+            onMissingMembership?.invoke()
+            throw missing
+        }
         if (intents.any { it.id == refuse }) throw RelayProblem(if (refuseStatus == 413) "too_large" else "invalid_request", refuseStatus)
         val reducer = Reducer(NORMALIZER_VERSION)
         val before = stored.projection
@@ -668,5 +791,6 @@ private class FakeServer : ListsService {
         if (user == stored.owner) throw RelayProblem("forbidden", 403)
         stored.members.remove(user); stored.seq = ++seq
         removed += user to RemovedList(list, ++seq)
+        onLeave?.invoke()
     }
 }

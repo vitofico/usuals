@@ -96,6 +96,8 @@ fun UsualsApp(
     shareViewModelFactory: (String) -> ViewModelProvider.Factory = UsualsViewModelFactories::share,
     sharedText: String? = null,
     openListRequest: Int = 0,
+    sharedFile: String? = null,
+    requestTyping: Boolean = false,
     onSharedTextConsumed: () -> Unit = {},
     palette: AppPalette = AppPalette.AUBERGINE,
     onPaletteChange: (AppPalette) -> Unit = {},
@@ -146,12 +148,19 @@ fun UsualsApp(
                 onOpenScan = { navController.navigate(Routes.SCAN) },
                 onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                 onOpenHistory = { navController.navigate(Routes.HISTORY) },
+                onOpenSavedShop = { trip ->
+                    navController.navigate(Routes.HISTORY)
+                    navController.currentBackStackEntry?.savedStateHandle?.set("initialTrip", trip)
+                },
                 onOpenReceipt = { trip -> receiptScope = listViewModel.state.value.directory.selected; receiptTrip = trip; navController.navigate(Routes.HISTORY) },
                 onOpenWallet = { openWallet(false) },
                 onChooseWallet = { openWallet(true) },
                 onOpenSharing = { sharing = listViewModel.state.value.directory.selected },
                 onOpenAccount = { navController.navigate(Routes.ACCOUNT) },
                 sharedText = sharedText?.takeIf { accountLink == null },
+                sharedFile = sharedFile,
+                requestTyping = requestTyping,
+                onEnableScanLookup = { settings.setScanLookupEnabled(true) },
                 onSharedTextConsumed = onSharedTextConsumed,
                 openListDensityMenu = openListDensityMenu,
                 onListDensityMenuOpened = { openListDensityMenu = false },
@@ -196,7 +205,7 @@ fun UsualsApp(
             val vm: io.theficos.usuals.ui.account.AccountViewModel = viewModel(factory = factory)
             io.theficos.usuals.ui.account.AccountScreen(vm, { navController.popBackStack() }, onExport = { navController.navigate(Routes.HISTORY) }, link = accountLink, onLinkConsumed = onSharedTextConsumed)
         }
-        composable(Routes.HISTORY) {
+        composable(Routes.HISTORY) { entry ->
             val factory = remember(historyViewModelFactory) { historyViewModelFactory() }
             val vm: HistoryViewModel = viewModel(factory = factory)
             val historyState by vm.state.collectAsState()
@@ -206,7 +215,7 @@ fun UsualsApp(
                     receiptTrip = null
                 }
             }
-            HistoryScreen(vm = vm, onBack = { navController.popBackStack() })
+            HistoryScreen(vm = vm, initialTrip = entry.savedStateHandle.get<String>("initialTrip"), onBack = { navController.popBackStack() })
         }
 
         composable(Routes.SCAN) {
@@ -239,11 +248,11 @@ fun UsualsApp(
                     offer, listState.scanNames.size, listState.busy,
                     { name, quantity -> listViewModel.onConfirmScanName(offer.gtin, name, quantity) },
                     { listViewModel.onSkipScanName(offer.gtin) }, listViewModel::onSkipScanNames,
-                    onEnableLookup = if (lookupState.loaded) ({
+                    onEnableLookup = if (lookupState.loaded) ({ draft ->
                         settings.setScanLookup(true)
-                        listViewModel.onRetryScanName(offer.gtin)
+                        listViewModel.onRetryScanName(offer.gtin, draft)
                     }) else null,
-                    onRetry = { listViewModel.onRetryScanName(offer.gtin) },
+                    onRetry = { draft -> listViewModel.onRetryScanName(offer.gtin, draft) },
                 )
             }
         }

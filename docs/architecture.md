@@ -30,13 +30,14 @@ locale folders. AGP generates the system locale list from the resource files.
 
 ## Storage
 
-Room schema 8 keeps named lists, their scoped shopping facts and, for lists that
+Room keeps named lists, their scoped shopping facts and, for lists that
 belong to the signed-in account, the server's last projection and an outbox of
 pending intents. A projection is stored in parts that each fit Android's 2 MB
 cursor window. Each schema since the finalized schema 4 has a versioned
 migration that preserves shopping facts. Destructive fallback remains limited to
 unreleased schemas 1, 2 and 3. Every later schema change needs its own migration,
-exported schema and migration tests.
+exported schema and migration tests. See [the upgrade sequence](sync/local-foundation.md#room-schemas)
+for the current path, including the persistent queue of rejected edits.
 
 The pure JVM `:sync` reducer uses accepted intent revisions rather than phone
 clocks. `LocalReplica` commits its projection and durable source intent with
@@ -91,9 +92,11 @@ production graph. The local walk-forward replay command is documented in
 
 ## Quantities and confirmed names
 
-A quantity hint requires two equal amounts among the last five purchases. The
-hint is derived and grey until tapped. Its transaction rechecks that the row
-still has no amount, so an explicit quantity always wins. No suggestion or
+A quantity hint needs agreement on at least two of the last five distinct
+shopping trips for that item. Each trip gets at most one vote. Mixed amounts
+give no vote, equivalent physical units count together, and ties give no hint.
+The list rechecks that a row still has no amount. Replay offers a separate
+amount button and rechecks the hint before adding. No suggestion or
 autocomplete silently copies a previous quantity.
 
 After two logged suggested purchases and a third accepted row, Usuals offers
@@ -161,8 +164,18 @@ between them. Misses in between are tolerated for about half a second. The
 preview takes taps to focus and pinches to zoom.
 
 Optional store tags are saved with rows and filter the list while shopping.
-Finish still closes every checked row, regardless of the current filter. The
-home-screen RemoteViews widget shows up to six unchecked rows plus a count.
+With milk checked at the market and soap checked at the pharmacy, filtering
+to the market gives these results when neither row has since changed.
+
+| Action | Purchases recorded |
+| --- | --- |
+| [Android shopping footer](../app/src/androidTest/java/io/theficos/usuals/ShoppingFinishDeviceTest.kt) | Milk only. The footer submits the visible checked rows and their versions. Soap stays checked. |
+| [Browser Finish shopping](../web/src/intents.mjs) | Both items. The browser counts hidden items before submitting checked rows across the list. See the [intent tests](../web/test/intents.test.mjs). |
+
+Both clients guard concurrent edits. Changing the scope of either Finish action
+requires updating its explanation and tests.
+
+The home-screen RemoteViews widget shows up to six unchecked rows plus a count.
 A Room flow updates installed widgets while the process is alive, and Android
 widget updates refresh from local storage. There is no polling or network job.
 Tapping the widget opens the living list even if Settings was last visible.

@@ -39,4 +39,25 @@ class RecipeImprovementsTest {
         assertThat(extractor.extractAll(recipe(2) + recipe(2))).hasSize(1)
         assertThat(extractor.extractAll(recipe(2) + recipe(3))).hasSize(2)
     }
+
+    @Test fun keeps_distinct_yields_and_methods_with_the_same_ingredients() {
+        fun recipe(count: Int, method: String = "Mix") = """<script type="application/ld+json">{"@type":"Recipe","name":"Soup","recipeIngredient":["1 tomato"],"recipeYield":"$count","recipeInstructions":"$method"}</script>"""
+        val extractor = RecipeJsonLd()
+        assertThat(extractor.extractAll(recipe(2) + recipe(4) + recipe(2) + recipe(2, "Boil"))).hasSize(3)
+        assertThat(extractor.extractAll((1..14).joinToString("") { recipe(it) })).hasSize(12)
+        assertThat(RecipeScaling.servings("2,5 porzioni")).isEqualTo(2.5)
+        assertThat(RecipeScaling.servings("1,000")).isNull()
+    }
+
+    @Test fun compares_compatible_amounts_in_the_unit_on_the_list() {
+        val row = IngredientReview("rice", "rice", ParsedItem("rice", Quantity(0.75, MeasureUnit.KILOGRAM)),
+            IngredientReason.ON_LIST, listed = Quantity(500.0, MeasureUnit.GRAM))
+        assertThat(row.shortfall).isEqualTo(Quantity(250.0, MeasureUnit.GRAM))
+        assertThat(row.copy(listed = Quantity(1.0, MeasureUnit.LITRE)).shortfall).isNull()
+        fun gap(wanted: Double) = row.copy(item = ParsedItem("rice", Quantity(wanted, MeasureUnit.KILOGRAM)),
+            listed = Quantity(0.3, MeasureUnit.KILOGRAM)).shortfall
+        assertThat(gap(0.1 + 0.2)).isNull()
+        assertThat(gap(0.3001)?.unit).isEqualTo(MeasureUnit.GRAM)
+        assertThat(gap(0.3001)!!.amount).isWithin(0.0001).of(0.1)
+    }
 }

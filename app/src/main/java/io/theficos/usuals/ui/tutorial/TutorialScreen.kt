@@ -10,7 +10,7 @@ import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.QrCodeScanner
-import androidx.compose.material.icons.outlined.Replay
+import androidx.compose.material.icons.automirrored.outlined.PlaylistAddCheck
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -38,7 +38,7 @@ fun TutorialScreen(onFinish: (openAccount: Boolean) -> Unit) {
             TutorialPage(R.string.tutorial_capture_title, R.string.tutorial_capture_body, R.string.tutorial_capture_hint, Icons.AutoMirrored.Filled.PlaylistAdd),
             TutorialPage(R.string.tutorial_scan_title, R.string.tutorial_scan_body, R.string.tutorial_scan_hint, Icons.Default.QrCodeScanner),
             TutorialPage(R.string.tutorial_shop_title, R.string.tutorial_shop_body, R.string.tutorial_shop_hint, Icons.Default.CheckCircle),
-            TutorialPage(R.string.review_title, R.string.tutorial_review_body, R.string.tutorial_review_hint, Icons.Outlined.Replay),
+            TutorialPage(R.string.review_title, R.string.tutorial_review_body, R.string.tutorial_review_hint, Icons.AutoMirrored.Outlined.PlaylistAddCheck),
             TutorialPage(R.string.tutorial_share_title, R.string.tutorial_share_body, R.string.tutorial_share_hint, Icons.Default.Groups),
         )
     }
@@ -53,7 +53,7 @@ fun TutorialScreen(onFinish: (openAccount: Boolean) -> Unit) {
             Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Image(painterResource(R.drawable.ic_brand_mark), null, Modifier.size(32.dp))
                 Text(stringResource(R.string.app_name), modifier = Modifier.padding(start = 10.dp).weight(1f), style = MaterialTheme.typography.titleMedium)
-                TextButton(onClick = { onFinish(false) }) { Text(stringResource(R.string.tutorial_skip)) }
+                if (page > 0) TextButton(onClick = { onFinish(false) }) { Text(stringResource(R.string.tutorial_skip)) }
             }
             LinearProgressIndicator(progress = { (page + 1f) / pages.size }, modifier = Modifier.fillMaxWidth())
             key(page) {
@@ -67,13 +67,20 @@ fun TutorialScreen(onFinish: (openAccount: Boolean) -> Unit) {
                     }
                     Text(if (page == 0) stringResource(current.title, stringResource(R.string.app_name)) else stringResource(current.title),
                         style = MaterialTheme.typography.headlineLarge, modifier = Modifier.semantics { heading(); liveRegion = LiveRegionMode.Polite })
-                    Text(stringResource(current.body), style = MaterialTheme.typography.bodyLarge)
+                    Text(when (current.body) {
+                        R.string.tutorial_capture_body -> stringResource(current.body, stringResource(R.string.capture_type))
+                        R.string.tutorial_share_body -> stringResource(current.body, stringResource(R.string.list_more), stringResource(R.string.list_share))
+                        else -> stringResource(current.body)
+                    }, style = MaterialTheme.typography.bodyLarge)
                     Text(stringResource(current.hint), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (last) OutlinedButton(onClick = { onFinish(true) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.tutorial_setup_sharing)) }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (page == 0) {
+                    Button(onClick = { onFinish(false) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.tutorial_finish)) }
+                    TextButton(onClick = { page = 1 }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.tutorial_next)) }
+                } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (page > 0) TextButton(onClick = { page = (page - 1).coerceAtLeast(0) }) { Text(stringResource(R.string.tutorial_back)) }
                     Spacer(Modifier.weight(1f))
                     Button(onClick = { if (last) onFinish(false) else page = (page + 1).coerceAtMost(pages.lastIndex) }) { Text(stringResource(if (last) R.string.tutorial_finish else R.string.tutorial_next)) }

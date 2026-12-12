@@ -11,7 +11,11 @@ fun main(args: Array<String>) {
     val history = historyFromArchive(root)
     val ranker = HistoryRanker()
     val report = ReplayHarness(SuggestionEngine(RepeatPlanner(), IntervalModel(), ranker), ranker).evaluate(history)
-    println("trips=${report.trips} slots=${report.candidate.slots} candidate=${report.candidate.hits} lastTrip=${report.lastTrip.hits} staples=${report.staples.hits} beatsBoth=${report.beatsBoth}")
+    println("trips=${report.trips} finalAliases=${report.finalAliases} finalPreferences=${report.finalPreferences}")
+    for ((name, score) in listOf("candidate" to report.candidate, "lastTrip" to report.lastTrip, "staples" to report.staples, "review" to report.review)) {
+        println("$name firstThree=${score.firstThree}/${report.trips * 3} firstSix=${score.hits}/${score.slots} shown=${score.shown}/${score.slots}")
+    }
+    println("beatsBoth=${report.beatsBoth} beatsCurrent=${report.beatsCurrent} companion=${report.companion} pairImproves=${report.companion.improves}")
 }
 
 /** Photos and personal settings are outside the ranking input; lists never mix. */
@@ -31,6 +35,11 @@ internal fun historyFromArchive(root: JsonObject): HistorySnapshot {
                 gtin = row["gtin"]?.jsonPrimitive?.contentOrNull?.let(Gtin::parse),
                 boughtAt = row.getValue("boughtAt").jsonPrimitive.long,
                 normalizerVersion = row["normalizerVersion"]?.jsonPrimitive?.int ?: 1)
+        },
+        preferences = rows("preferences").map { row ->
+            ItemPreference(row.text("key"), muted = row["muted"]?.jsonPrimitive?.booleanOrNull == true,
+                snoozedUntil = row["snoozedUntil"]?.jsonPrimitive?.longOrNull,
+                repeatEveryDays = row["repeatEveryDays"]?.jsonPrimitive?.intOrNull)
         },
         aliases = rows("aliases").map { row -> ItemAlias(row.text("fromKey"), row.text("toKey")) },
     )

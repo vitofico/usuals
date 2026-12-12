@@ -46,4 +46,15 @@
     <string name="history_deleted">Shop deleted from history.</string>
     <string name="history_delete_unsupported">Update your Usuals server to delete saved shops.</string>
     <string name="history_shop_options">Shop options</string>
+    <string name="history_clear_selection">Clear selection</string>
+    <string name="history_select_matches">Select matches</string>
+    <string name="history_unselect_matches">Deselect matches</string>
+    <string name="history_unselect_trip">Deselect this shop</string>
+    <string name="history_clear_search">Clear search</string>
+    <string name="history_trip_contents">Whole shop · %1$d purchases including %2$s</string>
+    <string name="history_one_purchase">Whole shop · %1$s</string>
+    <string name="undo_not_available">Couldn’t undo this shop. Check History and your list before adding items again.</string>
+    <string name="first_shop_hint">Buy these items again from History. After a day, past purchases can appear in your usuals.</string>
+    <string name="first_shop_view">View saved shop</string>
+    <string name="finish_retention">Some items fall outside the latest 5,000 purchases and are missing from history (%1$d). You can still undo this shop.</string>
 </resources>

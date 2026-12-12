@@ -39,7 +39,7 @@ class QuietListScreenTest {
         compose.onNodeWithText("Milk").assertIsDisplayed()
         compose.onNodeWithText("Start shopping").assertDoesNotExist()
         compose.onNodeWithContentDescription("Share").assertDoesNotExist()
-        for ((label, expected) in listOf("Import recipe or list" to "import", "History" to "history", "Favourites" to "favourites",
+        for ((label, expected) in listOf("Import recipe or list" to "import", "History" to "history", "Favourites and shopping tools" to "favourites",
             "Start shopping" to "shopping", "Share" to "share", "Settings" to "settings")) {
             compose.onNodeWithContentDescription("More options").performClick()
             compose.onNodeWithText(label).performScrollTo().performClick()
@@ -237,5 +237,73 @@ class QuietListScreenTest {
         compose.onNodeWithContentDescription("Add items").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         compose.onNodeWithTag(CaptureBandTag).assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         compose.onNodeWithContentDescription("Scan a barcode").assertIsDisplayed().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+    }
+
+    @Config(sdk = [33], qualifiers = "en-w760dp-h360dp-land")
+    @Test fun short_landscape_keeps_groceries_and_checkout_reachable_at_large_text() {
+        val completed = mutableStateOf(false)
+        var opened = ""
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, 1.8f)) {
+                UsualsTheme {
+                    ListContent(ListUiState(header = ListHeader("Home north", 2), pending = listOf(row),
+                        checked = if (completed.value) emptyList() else listOf(ListRow(ItemId("tea"), "Tea", checked = true)),
+                        selectedStore = "Market", stores = listOf("Market"), personal = ShoppingPreferences(mode = true),
+                        firstShop = completed.value, finishedTrip = if (completed.value) io.theficos.usuals.model.FinishedTrip(
+                            io.theficos.usuals.model.Trip("first", 1), 1) else null),
+                        ListActions(shoppingMode = true, onFinishShop = { completed.value = true }, onOpenSavedShop = { opened = it }))
+                }
+            }
+        }
+        compose.onNodeWithText("Milk").assertIsDisplayed()
+        compose.onNodeWithText("Finish shop (1)").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Milk").assertIsDisplayed()
+        compose.onNodeWithText("Undo").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("View saved shop").performScrollTo().assertIsDisplayed().performClick()
+        assertThat(opened).isEqualTo("first")
+        compose.onNodeWithTag(CaptureBandTag).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("Store: Market").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Leave shopping mode").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun shopping_counts_only_pending_rows_and_declares_aisle_headings() {
+        val expanded = mutableStateOf(false)
+        compose.setContent { UsualsTheme {
+            ListContent(ListUiState(header = ListHeader("Home", 2), pending = listOf(row),
+                checked = listOf(ListRow(ItemId("tea"), "Tea", checked = true)), checkedExpanded = expanded.value,
+                personal = ShoppingPreferences(mode = true)), ListActions(shoppingMode = true, onToggleCheckedSection = { expanded.value = !expanded.value }))
+        } }
+        compose.onNodeWithText("Left to buy · 1").assertIsDisplayed()
+        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).assertExists()
+        compose.onNodeWithTag(CheckedDividerTag)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Collapsed")).performClick()
+        compose.onNodeWithTag(CheckedDividerTag)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Expanded"))
+        compose.onNodeWithText("Tea").assertExists()
+    }
+
+    @Config(sdk = [33], qualifiers = "en-w320dp-h760dp")
+    @Test fun narrow_rows_place_long_amount_below_name_and_keep_product_action_separate() {
+        var checked = false
+        var opened = false
+        val grocery = row.copy(quantity = io.theficos.usuals.model.Quantity(1250.5, io.theficos.usuals.model.MeasureUnit.MILLILITRE),
+            grade = io.theficos.usuals.enrich.NutriScore.A, fromSuggestion = true, repeatEveryDays = 7)
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, 2f)) {
+                UsualsTheme {
+                    ListContent(ListUiState(pending = listOf(grocery)), ListActions(
+                        onProductInfo = { opened = true }, onCheckedRow = { _, value -> checked = value }))
+                }
+            }
+        }
+        val name = compose.onNodeWithText("Milk", useUnmergedTree = true)
+        val amount = compose.onNodeWithText("1250.5 ml", useUnmergedTree = true)
+        assertThat(amount.getUnclippedBoundsInRoot().top.value).isAtLeast(name.getUnclippedBoundsInRoot().bottom.value)
+        compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.Role, androidx.compose.ui.semantics.Role.Button)
+            and hasAnyAncestor(isToggleable()), useUnmergedTree = true).performClick()
+        assertThat(opened).isTrue()
+        assertThat(checked).isFalse()
     }
 }

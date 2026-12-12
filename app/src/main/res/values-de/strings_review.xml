@@ -20,4 +20,7 @@
         <item quantity="one">%1$d Artikel hinzugefügt</item>
         <item quantity="other">%1$d Artikel hinzugefügt</item>
     </plurals>
+    <string name="review_resume">Fortsetzen</string>
+    <string name="review_restart">Neu beginnen</string>
+    <string name="review_add_quantity">%1$s hinzufügen</string>
 </resources>

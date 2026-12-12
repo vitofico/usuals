@@ -227,6 +227,7 @@ class ConnectionTest {
         var supported = false; var missing = true
         val transport = object : RelayTransport {
             override suspend fun request(origin: String, method: String, path: String, body: ByteArray?, token: String?, maxResponse: Int): WireResponse {
+                if (path == "/v1/capabilities/2") return WireResponse(404, "{}".toByteArray())
                 assertThat(path).isEqualTo("/v1/capabilities")
                 if (missing) return WireResponse(404, "{}".toByteArray())
                 return WireResponse(200, Wire.json.encodeToString(InstanceCapabilities.serializer(), InstanceCapabilities(pending.info.server.serverId, supported)).toByteArray())
@@ -243,6 +244,29 @@ class ConnectionTest {
         }).supportsHistoryDeletion()).isTrue()
         store.state = ClientState()
         assertThat(client.supportsHistoryDeletion()).isFalse()
+    }
+
+    @Test fun featureCatalogChecksIdentityAndIgnoresUnknownNames() = runBlocking {
+        val store = Store()
+        val pending = pending()
+        val server = pending.info.server.serverId
+        store.state = ClientState(connection = ServerConnection(pending.origin, pending.info, "alice", "token", 20000))
+        var reply = """{"serverId":"$server","features":["future"]}"""
+        val client = ConnectionClient(store, object : RelayTransport {
+            override suspend fun request(origin: String, method: String, path: String, body: ByteArray?, token: String?, maxResponse: Int): WireResponse {
+                assertThat(path).isEqualTo("/v1/capabilities/2")
+                return WireResponse(200, reply.toByteArray())
+            }
+        })
+        assertThat(client.supportsHistoryDeletion()).isFalse()
+        reply = """{"serverId":"other","features":["historyDeletion"]}"""
+        assertThat(runCatching { client.supportsHistoryDeletion() }.isFailure).isTrue()
+        reply = """{"serverId":"$server","features":true}"""
+        assertThat(runCatching { client.supportsHistoryDeletion() }.isFailure).isTrue()
+        reply = """{"serverId":"$server","features":["future","historyDeletion"]}"""
+        assertThat(client.supportsHistoryDeletion()).isTrue()
+        assertThat(Wire.json.encodeToString(InstanceCapabilities.serializer(), InstanceCapabilities(server, true)))
+            .isEqualTo("""{"serverId":"$server","historyDeletion":true}""")
     }
 
     @Test fun occasionPackCapabilityDefaultsOffRefreshesTheSameServerAndWorksOfflineOnceKnown() = runBlocking {

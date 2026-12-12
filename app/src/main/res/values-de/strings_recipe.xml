@@ -5,7 +5,7 @@
     <string name="recipe_url">Rezept-URL</string>
     <string name="recipe_read">Rezept lesen</string>
     <string name="recipe_intro">Füge einen Rezeptlink ein oder teile ihn. %1$s liest die Seite auf deinem Telefon. Du kannst die Zutaten vor dem Hinzufügen prüfen.</string>
-    <string name="recipe_no_structured">Diese Seite enthält keine strukturierten Zutaten. Du kannst dein optionales Modell versuchen oder diese Ansicht schließen und die Zutaten eingeben.</string>
+    <string name="recipe_no_structured">Keine strukturierten Zutaten gefunden. Behalte nur die Zeilen, die du prüfen möchtest.</string>
     <string name="recipe_model_privacy">Der Modellaufruf sendet diesen Text an den gewählten direkten Anbieter oder bei Server-KI über deinen verbundenen Server an den angezeigten Anbieter. Er verbraucht einen Versuch.</string>
     <string name="recipe_use_model">Mit meinem Modell lesen</string>
     <string name="recipe_servings">Rezeptmenge: %1$s</string>

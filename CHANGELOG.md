@@ -1,5 +1,17 @@
 # Changelog
 
+## Adding items and finishing a shared shop
+
+- Android has a shortcut for typing an item, a text sharing preview and a
+  review you can resume. Quantity suggestions count separate trips.
+- Compare a recipe with the amounts already on the list. Review conflicting
+  product details before saving a variant under another name.
+- The browser can remember category order per store. Shopping mode shows late
+  additions and keeps Undo with the list you finished.
+- Reconnecting devices keep newer edits when a delayed reply arrives. Update
+  self-hosted servers first to get the new variant checks on shared lists.
+  The database schema is unchanged.
+
 ## Aegean
 
 - Choose Aegean in Appearance on Android and the web. Blue controls and
