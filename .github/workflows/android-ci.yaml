@@ -150,7 +150,7 @@ jobs:
         run: |
           tasks=()
           if [[ '${{ matrix.role }}' == candidate ]]; then tasks+=(verifyReleaseTools); fi
-          scripts/retry-gradle-download scripts/dgradle "${tasks[@]}" :app:clean :app:assembleRelease --no-build-cache --no-daemon --no-watch-fs --no-parallel --max-workers=2
+          scripts/retry-gradle-download scripts/dgradle "${tasks[@]}" :app:clean :app:assembleRelease --no-build-cache --no-daemon --no-watch-fs --parallel --max-workers=4
           tag=$(jq -er .tag "$RUNNER_TEMP/plan.json")
           python3 scripts/android-release.py --tag "$tag"
           test "$(git rev-parse HEAD)" = "$(jq -er .commit "$RUNNER_TEMP/plan.json")"

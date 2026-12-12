@@ -11,8 +11,12 @@ android() {
     debug) tasks=(:data:local:kspDebugKotlin verifyReleaseTools :app:assembleDebug :app:assembleDebugAndroidTest test -x testReleaseUnitTest lint) ;;
     release) tasks=(:app:assembleRelease) ;;
   esac
+  local workers=(--no-parallel --max-workers=2)
+  if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+    workers=(--parallel --max-workers=4)
+  fi
   scripts/retry-gradle-download scripts/dgradle "${tasks[@]}" \
-    --continue --no-daemon --no-watch-fs --no-parallel --max-workers=2
+    --continue --no-daemon --no-watch-fs "${workers[@]}"
   if [[ "$mode" == debug ]]; then return; fi
   local apk=app/build/outputs/apk/release/app-release-unsigned.apk
   python3 scripts/check-native-alignment.py "$apk"
