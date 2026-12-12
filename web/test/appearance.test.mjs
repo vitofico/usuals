@@ -45,15 +45,14 @@ test("preferences round trip independently and tolerate unavailable storage", ()
   assert.equal(backgroundStyleId(null), "artwork");
 });
 
-test("saved Plum remains selected and can be restored without changing the background", () => {
-  assert.deepEqual(palettes, ["aubergine", "plum", "grove", "tide"]);
+test("saved Plum renders until a new palette is chosen and stays out of the picker", () => {
+  assert.deepEqual(palettes, ["aubergine", "grove", "tide", "aegean"]);
   const saved = new Map([["usuals-palette", "plum"], ["usuals-background-style", "plain"]]);
   const storage = { getItem: (key) => saved.get(key), setItem: (key, value) => saved.set(key, value) };
   assert.equal(readPalette(storage), "plum");
-  assert.equal(writePalette("tide", storage), "tide");
-  assert.equal(writePalette("plum", storage), "plum");
-  assert.equal(readPalette(storage), "plum");
   assert.equal(saved.get("usuals-palette"), "plum");
+  assert.equal(writePalette("aegean", storage), "aegean");
+  assert.equal(readPalette(storage), "aegean");
   assert.equal(readBackgroundStyle(storage), "plain");
 });
 
@@ -64,7 +63,7 @@ test("the blocking script applies the same saved appearance as the main module",
   assert.ok(html.includes(script) && html.indexOf(script) < html.indexOf('rel="stylesheet"'));
   const storages = [
     { getItem() { throw Error("unavailable"); } },
-    ...[null, ...palettes, "future"].flatMap((palette) =>
+    ...[null, ...palettes, "plum", "future"].flatMap((palette) =>
       [null, ...backgroundStyles, "future"].map((background) => ({
         getItem: (key) => key === "usuals-palette" ? palette : background,
       }))),
@@ -98,7 +97,7 @@ function contrast(a, b) {
   const x = luminance(a), y = luminance(b);
   return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
 }
-for (const palette of palettes) for (const night of [false, true]) {
+for (const palette of [...palettes, "plum"]) for (const night of [false, true]) {
   test(`${palette}/${night ? "dark" : "light"} preserves text and control contrast`, () => {
     const paletteValues = (blocks) => blocks.filter(([id]) => id === palette).map(([, values]) => values);
     const values = Object.assign({}, light[0][1], ...(night ? [dark[0][1]] : []),

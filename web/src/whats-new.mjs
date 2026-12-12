@@ -1,5 +1,5 @@
 export const compactModeUpdate = "compact-list-mode";
-export const latestUpdate = "plum-palette";
+export const latestUpdate = "aegean-palette";
 
 const seenKey = "usuals-whats-new-seen";
 const compactKey = "usuals-compact-mode-discovered";

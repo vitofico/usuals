@@ -39,7 +39,7 @@ more context. The Android app works on its own without an account, a server or a
 model. The familiar colour collage stays with your list while names, quantities
 and checkboxes remain easy to read.
 
-Choose **Aubergine**, **Plum**, **Grove** or **Tide** in **Settings > Appearance** on Android or
+Choose **Aubergine**, **Grove**, **Tide** or **Aegean** in **Settings > Appearance** on Android or
 **Preferences > Appearance** in the browser. Each follows your device's light or
 dark appearance; Android's choice also carries through to the widget.
 Choose **Paper collage**, **Cut-letter print** or **Plain** independently of

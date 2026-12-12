@@ -4,9 +4,11 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
 
 enum class AppPalette(val id: String) {
-    AUBERGINE("aubergine"), PLUM("plum"), GROVE("grove"), TIDE("tide");
+    AUBERGINE("aubergine"), PLUM("plum"), GROVE("grove"), TIDE("tide"), AEGEAN("aegean");
 
     companion object {
+        val selectable = listOf(AUBERGINE, GROVE, TIDE, AEGEAN)
+
         fun fromId(id: String?): AppPalette =
             if (id == null) AUBERGINE else entries.firstOrNull { it.id == id } ?: PLUM
     }
@@ -17,6 +19,7 @@ internal fun paletteScheme(palette: AppPalette, dark: Boolean): ColorScheme = wh
     AppPalette.PLUM -> if (dark) DarkScheme else LightScheme
     AppPalette.GROVE -> if (dark) GroveDark else GroveLight
     AppPalette.TIDE -> if (dark) TideDark else TideLight
+    AppPalette.AEGEAN -> if (dark) AegeanDark else AegeanLight
 }
 
 private fun palette(
@@ -81,3 +84,16 @@ private val TideDark = palette(
     secondary = 0xFF2C443E, onSecondary = 0xFFC3E1D2, tertiary = 0xFF473D2D,
     onTertiary = 0xFFEFDEC0, outline = 0xFF90A7B4, line = 0xFF40515D, pressed = 0xFF2A3944,
 )
+
+private val AegeanLight = palette(
+    dark = false, primary = 0xFF25578A, ground = 0xFFFAF7EF, paper = 0xFFFFFCF6,
+    ink = 0xFF1E2B36, muted = 0xFF4B5D6A, tint = 0xFFDCEAF5, onTint = 0xFF14334F,
+    secondary = 0xFFF9E0D9, onSecondary = 0xFFA43F33, tertiary = 0xFFDCE7ED,
+    onTertiary = 0xFF4B5D6A, outline = 0xFF6B7F90, line = 0xFFD9E4EC, pressed = 0xFFE4EDF1,
+).copy(secondary = Color(0xFFA43F33), inversePrimary = Color(0xFF9AC7E8))
+private val AegeanDark = palette(
+    dark = true, primary = 0xFF9AC7E8, ground = 0xFF132D42, paper = 0xFF1C3A53,
+    ink = 0xFFFAF1E0, muted = 0xFFB7C9D6, tint = 0xFF21496B, onTint = 0xFFD9EEFF,
+    secondary = 0xFF63362A, onSecondary = 0xFFF2A38E, tertiary = 0xFF2C485A,
+    onTertiary = 0xFFB7C9D6, outline = 0xFF91A9BB, line = 0xFF304B60, pressed = 0xFF203F57,
+).copy(secondary = Color(0xFFF2A38E), inversePrimary = Color(0xFF25578A))
