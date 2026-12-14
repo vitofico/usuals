@@ -1441,7 +1441,7 @@ private fun DraftField(
                         color = MaterialTheme.colorScheme.onSurface,
                     ),
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    enabled = !typing.saving,
+                    // Keep the IME connected while the view model guards edits during a save.
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(
                         capitalization = KeyboardCapitalization.Sentences,
