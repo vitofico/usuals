@@ -71,6 +71,26 @@ class PhoneAccessibilityDeviceTest {
         compose.onNodeWithContentDescription(text(R.string.capture_field_label)).assertTextContains("milk")
     }
 
+    @Test fun addingItemsKeepsTheDraftFocusedThroughoutSaving() {
+        var typing by mutableStateOf(CaptureState.Typing())
+        compose.setContent { UsualsTheme {
+            ListContent(ListUiState(capture = typing), ListActions(
+                onDraftChange = { typing = typing.copy(draft = it) },
+                onDraftSubmit = { typing = typing.copy(saving = true) },
+            ))
+        } }
+        val field = compose.onNodeWithContentDescription(text(R.string.capture_field_label))
+        for (item in listOf("milk", "bread")) {
+            field.assertIsFocused().performTextInput(item)
+            if (item == "milk") field.performImeAction()
+            else compose.onNodeWithText(text(R.string.capture_add)).performClick()
+            compose.runOnIdle { assertTrue(typing.saving) }
+            field.assertIsEnabled().assertIsFocused()
+            compose.runOnIdle { typing = CaptureState.Typing() }
+            field.assertIsFocused()
+        }
+    }
+
     @Test fun dirtyEditorProtectsExitsAndRequiresSaveBeforePinning() {
         var dismissed = false
         compose.setContent { UsualsTheme {
