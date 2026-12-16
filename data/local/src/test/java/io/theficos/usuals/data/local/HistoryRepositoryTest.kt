@@ -1,6 +1,7 @@
 package io.theficos.usuals.data.local
 
 import androidx.room.Room
+import androidx.room.withTransaction
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import io.theficos.usuals.model.*
@@ -105,14 +106,17 @@ class HistoryRepositoryTest {
         try {
             val restored = HistoryRepository(destination, ItemRepository(destination))
             restored.importJson(archive)
-            assertThat(restored.snapshot(first).trips.map { it.id }).containsExactly("oldest", "retained")
-            assertThat(restored.snapshot(first).purchases).hasSize(5000)
+            val snapshot = restored.snapshot(first)
+            assertThat(snapshot.trips.map { it.id }).containsExactly("oldest", "retained")
+            assertThat(snapshot.purchases).hasSize(5000)
             assertThat(destination.itemDao().active(listId = other).single().name).isEqualTo("Bread")
         } finally { destination.close() }
     }
 
     @Test fun `one hundred and one lists and archived state round trip`() = runTest {
-        repeat(101) { index -> database.listDao().insert(ListEntity("list-$index", "List $index", archived = index == 0)) }
+        database.withTransaction {
+            repeat(101) { index -> database.listDao().insert(ListEntity("list-$index", "List $index", archived = index == 0)) }
+        }
         val archive = history.exportJson()
         val destination = database()
         try {
@@ -125,7 +129,13 @@ class HistoryRepositoryTest {
     @Test fun `an eleven MiB shopping payload uses the same export and import limit`() = runTest {
         val first = database.listDao().selected()
         val second = ListRepository(database) { "large-second" }.create("Second")
-        for (scope in listOf(first, second)) repeat(700) { index -> database.itemDao().insert(ItemEntity("$scope-$index", "x".repeat(8000), "Item $index", "item $index", createdAt = 1, updatedAt = 1, listId = scope)) }
+        val raw = "x".repeat(8000)
+        database.withTransaction {
+            for (scope in listOf(first, second)) repeat(700) { index ->
+                database.itemDao().insert(ItemEntity("$scope-$index", raw, "Item $index", "item $index",
+                    createdAt = 1, updatedAt = 1, listId = scope))
+            }
+        }
         val archive = history.exportJson()
         assertThat(archive.toByteArray().size).isGreaterThan(11 * 1024 * 1024)
         val destination = database()

@@ -1,4 +1,4 @@
-name: Reuse Android compilation outputs
+name: Reuse Gradle compilation outputs
 description: Share Gradle's content-keyed build outputs and Kotlin DSL between ephemeral runners
 runs:
   using: composite

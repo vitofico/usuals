@@ -17,9 +17,9 @@ Dependabot still proposes patch, minor and digest updates.
 
 On hosted runners, `android-unit` (including both debug APKs) and `android-lint`
 run concurrently. Together they cover `android-debug`. Lint reports are in
-`android-lint-results`. The three Android check jobs reuse Gradle build outputs
-and Kotlin DSL caches. Each job has a separate snapshot. Gradle checks task
-inputs after restore. Unit tests and Room schema generation run on fresh
+`android-lint-results`. The Android and server checks reuse Gradle compilation
+outputs and Kotlin DSL caches. Each job has a separate snapshot. Gradle
+checks task inputs after restore. Unit tests and Room schema generation run on fresh
 checkouts even with a warm cache. The independent unsigned release builds
 still use clean runners and disable the build cache.
 

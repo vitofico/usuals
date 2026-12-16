@@ -165,10 +165,12 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: ./.github/actions/gradle-cache
       - shell: bash
         run: |
           set -o pipefail
           scripts/check-ci server 2>&1 | tee server-checks.log
+          sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/gradle-caches"
 
       - name: Retain relay test results
         if: ${{ !cancelled() }}
