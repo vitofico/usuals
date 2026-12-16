@@ -69,11 +69,8 @@ val stageRobolectricSdk by tasks.registering(Sync::class) {
 subprojects {
     tasks.withType<Test>().configureEach {
         timeout.set(Duration.ofMinutes(10))
-        // Avoid optimizing cold framework code in short-lived workers. The long
-        // reducer loops benefit from full JIT and single-threaded collection.
-        if (project.path == ":sync") {
-            jvmArgs("-XX:+UseSerialGC")
-        } else {
+        // These short Robolectric suites spend much of their time warming framework code.
+        if (project.path == ":data:local" || project.path == ":auth") {
             jvmArgs("-XX:TieredStopAtLevel=1")
         }
         // Preserve the last test name when a worker exceeds its budget before XML is written.
