@@ -35,6 +35,7 @@ import io.theficos.usuals.di.UsualsViewModelFactories
 import io.theficos.usuals.di.ServiceLocator
 import io.theficos.usuals.parse.LocalUtteranceParser
 import io.theficos.usuals.testing.FakeAndroidKeyStore
+import io.theficos.usuals.ui.history.HistoryViewModel
 import io.theficos.usuals.ui.list.FakeItemStore
 import io.theficos.usuals.ui.list.FakeSpeechSource
 import io.theficos.usuals.ui.list.ListViewModel
@@ -228,6 +229,11 @@ class AppWiringTest {
     fun saving_a_past_shop_closes_the_sheet_and_clears_its_items() {
         launchApp()
         goTo(Routes.HISTORY)
+        // importPast captures the selected list at click time. Room loads it asynchronously.
+        val history = compose.runOnIdle {
+            ViewModelProvider(requireNotNull(nav.currentBackStackEntry))[HistoryViewModel::class.java]
+        }
+        compose.waitUntil(timeoutMillis = 5_000) { history.state.value.scope.isNotEmpty() }
         compose.onNodeWithContentDescription("History options").performClick()
         compose.onNodeWithText("Add a past shop").performSemanticsAction(SemanticsActions.OnClick) { it() }
         compose.onNodeWithText("Shop date (YYYY-MM-DD)").performTextReplacement("2020-01-01")

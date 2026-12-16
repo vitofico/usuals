@@ -32,6 +32,8 @@ jobs:
         run: |
           set -o pipefail
           scripts/check-ci android-unit 2>&1 | tee android-checks.log
+          # Gradle runs as root and writes owner-only cache entries.
+          sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/gradle-caches"
       - name: Retain unit test results
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -63,6 +65,8 @@ jobs:
         run: |
           set -o pipefail
           scripts/check-ci android-lint 2>&1 | tee android-lint-checks.log
+          # Gradle runs as root and writes owner-only cache entries.
+          sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/gradle-caches"
       - name: Retain lint results
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -83,6 +87,8 @@ jobs:
         run: |
           set -o pipefail
           scripts/check-ci android-release 2>&1 | tee android-release-checks.log
+          # Gradle runs as root and writes owner-only cache entries.
+          sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/gradle-caches"
       - name: Retain release build and alignment results
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
