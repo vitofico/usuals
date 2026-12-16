@@ -60,9 +60,41 @@ class ReleaseContractTest(unittest.TestCase):
                     name = subprocess.check_output([str(helper)], env={**os.environ, "PATH": str(scripts)}, text=True)
                     self.assertEqual(name.strip(), "usuals-build:" + hashlib.sha256(contents).hexdigest()[:12])
 
+    def test_split_android_jobs_keep_the_full_debug_gate(self):
+        with tempfile.TemporaryDirectory() as directory:
+            scripts = Path(directory) / "scripts"
+            scripts.mkdir()
+            shutil.copy(ROOT / "scripts/check-ci", scripts)
+            retry = scripts / "retry-gradle-download"
+            retry.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+            retry.chmod(0o755)
+
+            def tasks(mode):
+                args = subprocess.check_output(
+                    [scripts / "check-ci", mode], text=True,
+                    env={**os.environ, "GITHUB_ACTIONS": "true"},
+                ).splitlines()
+                self.assertEqual(args[0], "scripts/dgradle")
+                self.assertIn("--continue", args)
+                return args[1:args.index("--continue")]
+
+            unit = tasks("android-unit")
+            lint = tasks("android-lint")
+            self.assertEqual(set(unit + lint), set(tasks("android-debug")))
+            self.assertIn("test", unit)
+            self.assertEqual(unit[unit.index("-x") + 1], "testReleaseUnitTest")
+            self.assertEqual(lint, [":data:local:kspDebugKotlin", "lint"])
+
+        ci = (ROOT / ".github/workflows/android-ci.yaml").read_text()
+        self.assertIn("scripts/check-ci android-unit ", ci)
+        self.assertIn("android-lint", ci.split("\n  release:\n")[1].split("needs: [")[1].split("]")[0])
+        unsigned = ci.split("\n  unsigned:\n")[1].split("\n  release:\n")[0]
+        self.assertNotIn("actions/gradle-cache", unsigned)
+        self.assertIn("--no-build-cache", unsigned)
+
     def test_failure_logs_keep_exit_code_and_are_selected_for_upload(self):
         ci = (ROOT / ".github/workflows/android-ci.yaml").read_text()
-        for job in ("android", "server", "android-release"):
+        for job in ("android", "server", "android-release", "android-lint"):
             with self.subTest(job=job), tempfile.TemporaryDirectory() as directory:
                 job_text = re.split(r"\n  [\w-]+:\n", ci.split(f"\n  {job}:\n", 1)[1], maxsplit=1)[0]
                 command = next(line.strip() for line in job_text.splitlines()
@@ -80,9 +112,9 @@ class ReleaseContractTest(unittest.TestCase):
                 upload = job_text.split("- name: Retain", 1)[1]
                 self.assertIn("!cancelled()", upload)
                 self.assertIn(name, upload)
-                if job != "android-release":
+                if job in ("android", "server"):
                     self.assertIn("TEST-*.xml", upload)
-                if job == "android":
+                if job == "android-lint":
                     self.assertIn("lint-results", upload)
 
     def test_profile_requires_one_measurement_per_history_size(self):

@@ -62,6 +62,11 @@ if [ -t 0 ] && [ -t 1 ]; then
   RUN_FLAGS+=(-t)
 fi
 
+# Hosted Android jobs restore a subset of Gradle caches outside the checkout.
+if [[ -n "${USUALS_GRADLE_CACHES:-}" ]]; then
+  RUN_FLAGS+=(-v "$USUALS_GRADLE_CACHES:/root/.gradle/caches")
+fi
+
 # The disposable relay database shares a private network with its test runner.
 if [ -n "${USUALS_TEST_DOCKER_NETWORK:-}" ]; then
   [[ "$USUALS_TEST_DOCKER_NETWORK" =~ ^usuals-relay-test-[0-9]+$ ]] || {

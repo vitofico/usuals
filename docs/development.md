@@ -15,6 +15,14 @@ This ambiguous case gets one retry. A reported 404, compilation error, lint
 failure or failed test stops immediately. JDK and Node major upgrades require a coordinated toolchain change;
 Dependabot still proposes patch, minor and digest updates.
 
+On hosted runners, `android-unit` (including both debug APKs) and `android-lint`
+run concurrently. Together they cover `android-debug`. Lint reports are in
+`android-lint-results`. The three Android check jobs reuse Gradle build outputs
+and Kotlin DSL caches. Each job has a separate snapshot. Gradle checks task
+inputs after restore. Unit tests and Room schema generation run on fresh
+checkouts even with a warm cache. The independent unsigned release builds
+still use clean runners and disable the build cache.
+
 For iteration, individual Gradle tasks remain available:
 
 ```sh

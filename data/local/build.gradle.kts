@@ -43,3 +43,10 @@ dependencies {
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.room.testing)
 }
+
+// Room also exports schemas outside the build directory. Recreate them on CI cache hits.
+if (System.getenv("USUALS_CI") == "true") {
+    tasks.matching { it.name == "kspDebugKotlin" || it.name == "kspReleaseKotlin" }.configureEach {
+        outputs.doNotCacheIf("Export Room schemas") { true }
+    }
+}
