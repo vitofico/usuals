@@ -36,6 +36,8 @@ allprojects {
         lockFile.set(rootProject.file("locks/" + path.replace(':', '_').ifEmpty { "relay" } + ".lockfile"))
     }
     tasks.withType<Test>().configureEach {
+        // Results belong to the current disposable PostgreSQL instance.
+        outputs.doNotCacheIf("Fresh test database") { true }
         maxParallelForks = 1
         systemProperty("usuals.scaleProfile", providers.gradleProperty("scaleProfile").orElse("false").get())
     }

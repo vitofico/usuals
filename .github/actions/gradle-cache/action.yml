@@ -1,10 +1,13 @@
-name: Reuse Android compilation outputs
+name: Reuse Gradle compilation outputs
 description: Share Gradle's content-keyed build outputs and Kotlin DSL between ephemeral runners
 runs:
   using: composite
   steps:
-    - shell: bash
+    - id: cache
+      shell: bash
       run: |
+        # "android-" also matches "android-release-" and "android-lint-".
+        echo "prefix=android-v1-${{ github.job == 'android' && 'unit' || github.job }}-" >> "$GITHUB_OUTPUT"
         mkdir -p "$RUNNER_TEMP/gradle-caches"
         echo "USUALS_GRADLE_CACHES=$RUNNER_TEMP/gradle-caches" >> "$GITHUB_ENV"
     # Keep wrapper, init scripts, credentials and signing identities out of the archive.
@@ -16,5 +19,5 @@ runs:
           ${{ runner.temp }}/gradle-caches/build-cache-1
           ${{ runner.temp }}/gradle-caches/*/kotlin-dsl
           ${{ runner.temp }}/gradle-caches/*/generated-gradle-jars
-        key: android-v1-${{ github.job }}-${{ hashFiles('Dockerfile', 'gradle/**', '**/*.gradle.kts', '**/src/main/**', '!app/src/main/**') }}
-        restore-keys: android-v1-${{ github.job }}-
+        key: ${{ steps.cache.outputs.prefix }}${{ hashFiles('Dockerfile', 'gradle/**', '**/*.gradle.kts', '**/src/main/**', '!app/src/main/**') }}
+        restore-keys: ${{ steps.cache.outputs.prefix }}

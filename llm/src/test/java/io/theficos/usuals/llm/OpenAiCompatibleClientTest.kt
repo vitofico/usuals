@@ -44,15 +44,19 @@ class OpenAiCompatibleClientTest {
 
     private val server = MockWebServer()
 
-    private val cert = okhttp3.tls.HeldCertificate.Builder().addSubjectAlternativeName("localhost").build()
-    private val trust = okhttp3.tls.HandshakeCertificates.Builder().addTrustedCertificate(cert.certificate).build()
+    // Only the synthetic identity is shared. Each test opens its own server and connection pool.
+    private companion object {
+        val cert = okhttp3.tls.HeldCertificate.Builder().addSubjectAlternativeName("localhost").build()
+        val trust = okhttp3.tls.HandshakeCertificates.Builder().addTrustedCertificate(cert.certificate).build()
+        val identity = okhttp3.tls.HandshakeCertificates.Builder().heldCertificate(cert).build()
+    }
+
     private val transport = OkHttpClient.Builder()
         .sslSocketFactory(trust.sslSocketFactory(), trust.trustManager)
         .callTimeout(10, TimeUnit.SECONDS).retryOnConnectionFailure(false).build()
 
     @Before
     fun start() {
-        val identity = okhttp3.tls.HandshakeCertificates.Builder().heldCertificate(cert).build()
         server.useHttps(identity.sslSocketFactory(), false)
         server.start()
     }

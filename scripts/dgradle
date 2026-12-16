@@ -62,7 +62,7 @@ if [ -t 0 ] && [ -t 1 ]; then
   RUN_FLAGS+=(-t)
 fi
 
-# Hosted Android jobs restore a subset of Gradle caches outside the checkout.
+# Hosted check jobs restore a subset of Gradle caches outside the checkout.
 if [[ -n "${USUALS_GRADLE_CACHES:-}" ]]; then
   RUN_FLAGS+=(-v "$USUALS_GRADLE_CACHES:/root/.gradle/caches")
 fi

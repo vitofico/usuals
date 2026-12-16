@@ -69,8 +69,14 @@ val stageRobolectricSdk by tasks.registering(Sync::class) {
 subprojects {
     tasks.withType<Test>().configureEach {
         timeout.set(Duration.ofMinutes(10))
+        // These short Robolectric suites spend much of their time warming framework code.
+        if (project.path == ":data:local" || project.path == ":auth") {
+            jvmArgs("-XX:TieredStopAtLevel=1")
+        }
         // Preserve the last test name when a worker exceeds its budget before XML is written.
         if (System.getenv("USUALS_CI") == "true") {
+            // Share the existing Gradle worker budget across independent app test classes.
+            if (project.path == ":app") maxParallelForks = 2
             outputs.doNotCacheIf("Execute every CI test against this checkout") { true }
             testLogging.events("started", "failed", "skipped")
         }

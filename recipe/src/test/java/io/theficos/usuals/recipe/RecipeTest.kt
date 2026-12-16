@@ -93,13 +93,15 @@ class RecipeTest {
         MockWebServer().use { server ->
             server.start()
             server.enqueue(MockResponse().setHeader("Content-Type", "text/html")
-                .setBody(html.repeat(100)).throttleBody(1, 1, TimeUnit.SECONDS))
+                // Keep the full download slow but let the server observe cancellation promptly.
+                .setBody(html.repeat(100)).throttleBody(1, 10, TimeUnit.MILLISECONDS))
             val headers = CompletableDeferred<Call>()
             val client = OkHttpClient.Builder().eventListener(object : EventListener() {
                 override fun responseHeadersEnd(call: Call, response: Response) { headers.complete(call) }
             }).build()
             val job = async { RecipeFetcher(extractor, client).fetch(server.url("/slow-body").toString()) }
             val call = headers.await()
+            assertThat(job.isCompleted).isFalse()
             job.cancelAndJoin()
             assertThat(call.isCanceled()).isTrue()
         }

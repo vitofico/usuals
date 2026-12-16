@@ -3,6 +3,7 @@ package io.theficos.usuals.di
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.room.Room
+import androidx.room.withTransaction
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import io.theficos.usuals.data.local.*
@@ -48,10 +49,11 @@ class RepositoryReceiptStoreTest {
         Fixture().use { source -> Fixture().use { destination ->
             source.list("receipts")
             val photo = image()
-            repeat(501) { index ->
-                source.db.historyDao().insertTrip(TripEntity("trip-$index", index.toLong(), "receipts"))
-                source.files.save("receipts", "trip-$index", photo)
+            val trips = List(501) { index -> TripEntity("trip-$index", index.toLong(), "receipts") }
+            source.db.withTransaction {
+                trips.forEach { source.db.historyDao().insertTrip(it) }
             }
+            trips.forEach { source.files.save("receipts", it.id, photo) }
             val archive = source.archive.exportJson()
             destination.list("empty")
             val preview = destination.archive.previewJson(archive)
