@@ -75,6 +75,8 @@ subprojects {
         }
         // Preserve the last test name when a worker exceeds its budget before XML is written.
         if (System.getenv("USUALS_CI") == "true") {
+            // Share the existing Gradle worker budget across independent app test classes.
+            if (project.path == ":app") maxParallelForks = 2
             outputs.doNotCacheIf("Execute every CI test against this checkout") { true }
             testLogging.events("started", "failed", "skipped")
         }
