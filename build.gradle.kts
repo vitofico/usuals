@@ -70,7 +70,10 @@ subprojects {
     tasks.withType<Test>().configureEach {
         timeout.set(Duration.ofMinutes(10))
         // Preserve the last test name when a worker exceeds its budget before XML is written.
-        if (System.getenv("USUALS_CI") == "true") testLogging.events("started", "failed", "skipped")
+        if (System.getenv("USUALS_CI") == "true") {
+            outputs.doNotCacheIf("Execute every CI test against this checkout") { true }
+            testLogging.events("started", "failed", "skipped")
+        }
     }
 
     // Pure JVM tests do not need Android runtime jars.

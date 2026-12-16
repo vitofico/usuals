@@ -35,11 +35,14 @@ import io.theficos.usuals.di.UsualsViewModelFactories
 import io.theficos.usuals.di.ServiceLocator
 import io.theficos.usuals.parse.LocalUtteranceParser
 import io.theficos.usuals.testing.FakeAndroidKeyStore
+import io.theficos.usuals.ui.history.HistoryViewModel
 import io.theficos.usuals.ui.list.FakeItemStore
 import io.theficos.usuals.ui.list.FakeSpeechSource
 import io.theficos.usuals.ui.list.ListViewModel
 import io.theficos.usuals.ui.settings.SettingsViewModel
 import io.theficos.usuals.ui.theme.UsualsTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.ExternalResource
@@ -226,8 +229,16 @@ class AppWiringTest {
 
     @Test
     fun saving_a_past_shop_closes_the_sheet_and_clears_its_items() {
+        // Open Room before launching the graph. importPast captures the list at click time.
+        val selected = runBlocking(Dispatchers.IO) { ServiceLocator.listRepository.selected() }
         launchApp()
         goTo(Routes.HISTORY)
+        val history = compose.runOnIdle {
+            ViewModelProvider(requireNotNull(nav.currentBackStackEntry))[HistoryViewModel::class.java]
+        }
+        compose.waitUntil(timeoutMillis = 5_000) {
+            compose.runOnIdle { history.state.value.scope == selected }
+        }
         compose.onNodeWithContentDescription("History options").performClick()
         compose.onNodeWithText("Add a past shop").performSemanticsAction(SemanticsActions.OnClick) { it() }
         compose.onNodeWithText("Shop date (YYYY-MM-DD)").performTextReplacement("2020-01-01")
