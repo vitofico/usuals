@@ -67,4 +67,5 @@
     <string name="recipe_recipient_server">Beim Lesen wird das vorbereitete Foto an %1$s gesendet und von dort an %2$s weitergeleitet. Die Fotoauswahl sendet nichts.</string>
     <string name="recipe_recipient_unknown">den eingerichteten Anbieter (Name nicht verfügbar)</string>
     <string name="recipe_model_attempts">Das Lesen benötigt bis zu zwei Modellaufrufe: eine Bildprüfung und das Lesen des Fotos. Eine kürzlich erfolgreiche Prüfung kann wiederverwendet werden.</string>
+    <string name="recipe_change_failed">Änderung fehlgeschlagen. Prüfe die Mengen und versuche es erneut.</string>
 </resources>

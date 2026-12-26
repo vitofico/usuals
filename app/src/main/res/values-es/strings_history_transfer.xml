@@ -21,7 +21,7 @@
     <string name="history_scoped_title">Historial · %1$s</string>
     <string name="history_delete_scope">Lista: %1$s\nFecha de compra: %2$s</string>
     <string name="history_retained_since">La memoria de compras empieza el %1$s. Las compras antiguas pueden estar incompletas; se conservan hasta 5.000 artículos comprados.</string>
-    <string name="history_partial_trip">Los artículos de esta compra han caducado del historial. Su fecha y el recibo guardado se conservan.</string>
+    <string name="history_partial_trip">Es posible que el historial ya no incluya algunos o todos los artículos de esta compra.</string>
     <string name="history_retention_import">Solo se conservan los 5.000 artículos comprados más recientes. Una compra antigua importada puede perder artículos inmediatamente.</string>
     <string name="receipt_remove_confirm">¿Eliminar la foto del recibo del %1$s? Los artículos comprados seguirán en el historial.</string>
     <string name="receipt_model_attempts">La lectura usa una solicitud al modelo y, si hace falta, una comprobación. Deben quedar hasta dos intentos antes de empezar.</string>

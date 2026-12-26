@@ -80,3 +80,17 @@ test("a refreshed Edit trigger is used only on the list where the dialog opened"
     assert.equal(fallback.calls.length, Number(scope !== "home"));
   }
 });
+
+test("Escape cannot bypass a busy dialog that refused dismissal", () => {
+  let busy = true, closed = false;
+  const cancel = new DialogCancellation();
+  cancel.set(() => !busy);
+  const close = () => { closed = true; };
+  cancel.invoke(close);
+  cancel.invoke(close);
+  assert.equal(closed, false);
+  busy = false;
+  cancel.invoke(close);
+  cancel.invoke(close);
+  assert.equal(closed, true);
+});

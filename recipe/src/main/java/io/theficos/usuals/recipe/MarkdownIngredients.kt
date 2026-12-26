@@ -35,7 +35,7 @@ class MarkdownIngredients {
                 }
                 return@forEach
             }
-            if (!accept || line.isBlank() || line.startsWith('>') || RULE.matches(line)) return@forEach
+            if ((!accept && (recipe || !CHECKBOX.containsMatchIn(entry(line).orEmpty()))) || line.isBlank() || line.startsWith('>') || RULE.matches(line)) return@forEach
             val entry = entry(line) ?: line
             val content = clean(CHECKBOX.replaceFirst(entry, "")).let { if (emojiQuantities) counted(it) else it }
             if (content.isNotBlank() && !URL.matches(content)) {
@@ -50,7 +50,7 @@ class MarkdownIngredients {
     private fun visibleLines(text: String): List<String> {
         val result = mutableListOf<String>()
         var fence: String? = null
-        var frontMatter = text.lineSequence().firstOrNull()?.trim() == "---"
+        var frontMatter = text.lineSequence().firstOrNull()?.trim() == "---" && text.lineSequence().drop(1).any { it.trim() == "---" }
         text.lineSequence().forEachIndexed { index, raw ->
             val line = raw.trim()
             if (frontMatter) {

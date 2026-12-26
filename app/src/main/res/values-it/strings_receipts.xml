@@ -24,4 +24,5 @@
     <string name="wallet_unavailable">Impossibile aprire questa app. Scegli di nuovo la tua app Wallet in Preferiti, Preferenze spesa.</string>
     <string name="receipt_model_failed">Il modello non ha letto lo scontrino. La foto è ancora qui. Inserisci i prodotti a mano o riprova.</string>
     <string name="receipt_line_limit">Mantieni gli articoli nelle prime 500 righe. Accorcia il testo per salvare.</string>
+    <string name="receipt_text_limit">Riduci lo scontrino a 30.000 caratteri o meno.</string>
 </resources>

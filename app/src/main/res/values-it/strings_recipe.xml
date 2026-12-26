@@ -70,4 +70,5 @@
     <string name="recipe_recipient_server">La lettura invia la foto preparata a %1$s, che la inoltra a %2$s. Scegliere una foto non invia nulla.</string>
     <string name="recipe_recipient_unknown">il fornitore configurato (nome non disponibile)</string>
     <string name="recipe_model_attempts">La lettura usa fino a due chiamate al modello: una verifica delle immagini e la lettura della foto. Una verifica recente riuscita può essere riutilizzata.</string>
+    <string name="recipe_change_failed">Modifica non riuscita. Controlla le quantità e riprova.</string>
 </resources>

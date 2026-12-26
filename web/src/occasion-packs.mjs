@@ -1,5 +1,6 @@
 import { isUnit } from "./units.mjs";
 import { categories } from "./categories.mjs";
+import { normalize } from "./identity.mjs";
 import { decimal } from "./intents.mjs";
 function canonicalGtin(value) {
   if (typeof value !== "string" || !/^(?:\d{8}|\d{12}|\d{13})$/.test(value)) return null;
@@ -15,7 +16,7 @@ export function validatePacks(packs) {
     ids.add(pack.id); const rows = new Set();
     for (const item of pack.items) {
       if (typeof item?.id !== "string" || !item.id.trim() || item.id.length > 100 || rows.has(item.id) ||
-          typeof item.name !== "string" || !/[\p{L}\p{N}]/u.test(item.name) || item.name.length > 500 ||
+          typeof item.name !== "string" || !normalize(item.name) || item.name.length > 500 ||
           ((item.amount == null) !== (item.unit == null)) || item.amount != null && (typeof item.amount !== "number" || !Number.isFinite(item.amount) || item.amount < 0 || !isUnit(item.unit)) ||
           item.note != null && (typeof item.note !== "string" || item.note.length > 1000) ||
           item.store != null && (typeof item.store !== "string" || item.store.length > 80) ||

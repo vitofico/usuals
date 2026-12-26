@@ -21,7 +21,7 @@
     <string name="history_scoped_title">Historique · %1$s</string>
     <string name="history_delete_scope">Liste : %1$s\nDate des courses : %2$s</string>
     <string name="history_retained_since">La mémoire des achats commence le %1$s. Les anciennes courses peuvent être incomplètes ; jusqu’à 5 000 achats sont conservés.</string>
-    <string name="history_partial_trip">Les achats de ces courses ne sont plus conservés. Leur date et le reçu enregistré restent disponibles.</string>
+    <string name="history_partial_trip">Certains articles de ces courses, voire tous, peuvent avoir disparu de l’historique.</string>
     <string name="history_retention_import">Seuls les 5 000 derniers achats sont conservés. Importer d’anciennes courses peut supprimer immédiatement certaines lignes.</string>
     <string name="receipt_remove_confirm">Supprimer la photo du reçu du %1$s ? Les achats resteront dans l’historique.</string>
     <string name="receipt_model_attempts">Une lecture utilise une requête au modèle, plus une vérification si nécessaire. Jusqu’à deux tentatives doivent être disponibles au départ.</string>

@@ -176,13 +176,10 @@ class RepositorySmartStore(
     }
 
     private suspend fun addRepeats(now: Long) {
-        val before = items.items().map { it.id }.toSet()
         val scope = items.currentListId()
-        val aliases = history.snapshot().aliases.associate { it.fromKey to it.toKey }
-        items.addRepeats(repeats.due(now, history.snapshot(), items.items()).map { it.key to it.name }, now)
-        for (row in items.items().filter { it.id !in before && it.fromSuggestion }) {
-            val details = repeatDetails(scope, ItemIdentity.key(row, aliases)) ?: continue
-            items.edit(row.id, row.name, details.quantity, emptyList(), details.store, row.version, details.note)
+        val due = repeats.due(now, history.snapshot(), items.items())
+        items.addRepeats(due.map { it.key to it.name }, now) { key ->
+            repeatDetails(scope, key)?.let { ItemRepository.RepeatDefaults(it.quantity, it.store, it.note) }
         }
     }
 

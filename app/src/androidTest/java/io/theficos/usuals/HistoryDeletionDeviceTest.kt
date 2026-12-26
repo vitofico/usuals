@@ -62,7 +62,9 @@ class HistoryDeletionDeviceTest {
                 compose.activity.setContent { UsualsTheme { HistoryScreen(vm) {} } }
             }
             compose.waitUntil(15_000) { vm.state.value.stats.purchaseCount == 2 }
-            compose.onNodeWithContentDescription("Milk").performClick()
+            val milk = hasText("Milk") and isToggleable()
+            compose.onNodeWithTag("history_list").performScrollToNode(milk)
+            compose.onNode(milk).performClick().assertIsOn()
             compose.onNodeWithContentDescription(context.getString(R.string.history_shop_options)).performClick()
             compose.onNodeWithText(context.getString(R.string.history_delete)).performClick()
             compose.onNodeWithText(context.getString(R.string.history_delete_help)).assertIsDisplayed()

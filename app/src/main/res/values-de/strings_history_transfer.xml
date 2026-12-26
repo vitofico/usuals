@@ -21,7 +21,7 @@
     <string name="history_scoped_title">Verlauf · %1$s</string>
     <string name="history_delete_scope">Liste: %1$s\nEinkaufsdatum: %2$s</string>
     <string name="history_retained_since">Die Kaufhistorie beginnt derzeit am %1$s. Ältere Einkäufe können unvollständig sein; bis zu 5.000 Käufe bleiben gespeichert.</string>
-    <string name="history_partial_trip">Die Kaufzeilen dieses Einkaufs sind nicht mehr gespeichert. Datum und gespeicherter Beleg bleiben erhalten.</string>
+    <string name="history_partial_trip">Einige oder alle Artikel dieses Einkaufs sind möglicherweise nicht mehr im Verlauf enthalten.</string>
     <string name="history_retention_import">Nur die letzten 5.000 Käufe bleiben erhalten. Beim Import eines älteren Einkaufs können Zeilen sofort entfallen.</string>
     <string name="receipt_remove_confirm">Belegfoto vom %1$s entfernen? Die Käufe bleiben im Verlauf.</string>
     <string name="receipt_model_attempts">Das Lesen benötigt eine Modellanfrage und bei Bedarf eine Funktionsprüfung. Vor dem Start müssen bis zu zwei Versuche verfügbar sein.</string>

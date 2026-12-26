@@ -68,3 +68,11 @@ test("production requester accepts the gateway deadline for settings and extract
     model.disconnect();
   } finally { globalThis.fetch = original; }
 });
+
+test("accept small quantities represented by Kotlin Double.toString", async () => {
+  const model = new ServerModel({ csrf: "test", requester: async path =>
+    path.endsWith("settings") ? { selected: "p", revision: "r1" } :
+      { items: [{ name: "yeast", amount: "5.0E-4", unit: "KILOGRAM" }] } });
+  await model.settings();
+  assert.equal((await model.text("yeast"))[0].quantity, 0.0005);
+});

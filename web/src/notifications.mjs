@@ -16,7 +16,13 @@ export class NotificationChoices {
     } catch { return defaults(); }
   }
   configure(update) {
-    const value = { ...this.read(), ...update, since: this.clock() };
+    const previous = this.read();
+    const value = { ...previous, ...update, since: this.clock() };
+    for (const key of ["itemsAdded", "shopsFinished"]) {
+      const field = key + "Since";
+      value[field] = previous.enabled && value.enabled && previous[key] && value[key]
+        ? previous[field] ?? previous.since : value.since;
+    }
     if (!valid(value)) throw new TypeError("invalid notification choices");
     try {
       if (!this.storage) throw new Error();
@@ -44,7 +50,7 @@ export class BrowserActivity {
       if (!before || this.#resetting || !live || !visible || !settings.enabled || list.id === selected || list.archived || list.members.length < 2) continue;
       for (const event of events) {
         if (typeof event.id !== "string" || before.ids.has(event.id) || !Number.isSafeInteger(event.at)
-          || event.at <= settings.since || event.at < now - DAY || event.at > now + 5 * 60 * 1000
+          || event.at <= ((event.kind === "items_added" ? settings.itemsAddedSince : settings.shopsFinishedSince) ?? settings.since) || event.at < now - DAY || event.at > now + 5 * 60 * 1000
           || !Number.isSafeInteger(event.count) || event.count <= 0) continue;
         if (event.kind === "items_added" && settings.itemsAdded) result.items += event.count;
         if (event.kind === "shop_finished" && settings.shopsFinished) result.shops++;

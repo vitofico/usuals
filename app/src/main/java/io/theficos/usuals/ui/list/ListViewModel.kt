@@ -595,13 +595,15 @@ class ListViewModel(
         screen.update { it.copy(recipe = pending) }
         recipeJob = viewModelScope.launch {
             try {
-                val changed = change(review)
+                val changed = change(review.copy(changeFailed = false))
                 val selected = changed.rows.mapIndexedNotNull { index, row -> index.takeIf {
                     row.reason != IngredientReason.ON_LIST && row.sourceIndexes.ifEmpty { setOf(index) }.any { it in originals }
                 } }.toSet()
                 screen.update { if (it.recipe === pending) it.copy(recipe = current.copy(result = changed, selected = selected)) else it }
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { screen.update { if (it.recipe === pending) it.copy(recipe = current) else it } }
+            catch (_: Exception) {
+                screen.update { if (it.recipe === pending) it.copy(recipe = current.copy(result = review.copy(changeFailed = true))) else it }
+            }
         }
     }
     fun onRecipeToggle(index: Int) {

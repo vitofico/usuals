@@ -49,7 +49,7 @@ export class ServerModel {
     requireThat(Array.isArray(reply.items) && reply.items.length <= 50, "importModelOutput");
     return reply.items.map(row => {
       requireThat(typeof row.name === "string" && row.name.trim() && row.name.length <= 120, "importModelOutput");
-      const quantity = row.amount == null ? null : typeof row.amount === "number" || /^\d+(?:\.\d+)?$/.test(row.amount) ? Number(row.amount) : NaN;
+      const quantity = row.amount == null ? null : typeof row.amount === "number" || typeof row.amount === "string" && /^\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(row.amount) ? Number(row.amount) : NaN;
       requireThat(quantity === null || Number.isFinite(quantity) && quantity > 0 && isUnit(row.unit), "importModelOutput");
       return { name: row.name, quantity, unit: row.unit, note: row.note, original: row.name };
     });

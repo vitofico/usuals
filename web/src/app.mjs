@@ -8,10 +8,10 @@ import { occasionPacksDialog } from "./occasion-packs-dialog.mjs";
 import { requireThat, hash } from "./wire.mjs";
 import { RunScope, request } from "./client.mjs";
 import { ListStore, ListFeed, ListsApi, access, archivedAction, arrange, problem } from "./lists.mjs";
-import { rows as listRows, isChecked, intent, canonical, check, edit, remove, rename, finish, undo, decimal } from "./intents.mjs";
+import { rows as listRows, isChecked, intent, canonical, check, edit, rename, finish, undo, decimal } from "./intents.mjs";
 import { normalize } from "./identity.mjs";
 import { listColors, listColor, colorChange } from "./list-colors.mjs";
-import { DAY, itemKey, historyTrips, reviewCandidates, addAgain, unchangedRow, guardedRemoval, ShoppingChoices, localShoppingRecords } from "./shopping.mjs";
+import { DAY, itemKey, preferenceKey, preferenceKeys, historyTrips, reviewCandidates, addAgain, unchangedRow, guardedRemoval, ShoppingChoices, localShoppingRecords } from "./shopping.mjs";
 import { deleteShopDialog } from "./history-delete.mjs";
 import { shoppingStatsSection } from "./shopping-stats.mjs";
 import { palettes, readPalette, writePalette, backgroundStyles, readBackgroundStyle, writeBackgroundStyle, readCompactMode, writeCompactMode } from "./appearance.mjs";
@@ -109,7 +109,7 @@ const invitations = new InvitationsApi({ transport: api, csrf: () => account?.cs
 const t = (key, values = {}) => {
   let value = dictionary[key] ?? dictionary.invalid ?? key;
   for (const [name, replacement] of Object.entries(values))
-    value = value.replaceAll(`{${name}}`, String(replacement));
+    value = value.replaceAll(`{${name}}`, () => String(replacement));
   return value;
 };
 function el(tag, attributes = {}, ...children) {
@@ -312,10 +312,12 @@ function messageDialog(head, description, confirm, values = {}, cancel = closeDi
     button(t("cancel"), cancel),
     el("button", { type: "submit", class: "primary" }, t("confirm")))), null, null, cancel);
 }
-async function localeLoad(language) {
+async function localeLoad(language, active = () => true) {
   const response = await fetch(`/locales/${language}.json`, { credentials: "same-origin", cache: "no-store", redirect: "error" });
   requireThat(response.ok);
-  dictionary = await response.json();
+  const next = await response.json();
+  if (!active()) return;
+  dictionary = next;
   locale = language;
   document.documentElement.lang = language;
   document.title = "Usuals";
@@ -428,18 +430,22 @@ function notificationsDialog() {
     ...choices, error, el("div", { class: "button-row" }, button(t("close"), closeDialog))));
 }
 async function languageDialog() {
+  let request = 0;
   const own = generation;
   try {
     const catalogs = availableLocales.map(code => [code, localeNames[code] ?? new Intl.DisplayNames([code], { type: "language" }).of(code)]);
     if (own !== generation) return;
     openDialog(el("div", {}, el("h2", {}, t("language")),
-      el("div", { class: "locale-options" }, catalogs.map(([code, name]) => button(name, async () => {
+      el("div", { class: "locale-options" }, catalogs.map(([code, name]) => button(name, async event => {
+        const node = event.currentTarget, token = ++request;
+        const active = () => node.isConnected && own === generation && request === token;
         try {
-          await localeLoad(code);
+          await localeLoad(code, active);
+          if (!active()) return;
           try { localStorage.setItem("usuals-language", code); } catch {}
           closeDialog();
           await render();
-        } catch (e) { failure(e); }
+        } catch (e) { if (active()) failure(e); }
       }, code === locale ? "primary" : "secondary"))),
       el("div", { class: "button-row" }, button(t("close"), closeDialog))));
   } catch (error) {
@@ -671,7 +677,7 @@ function listSyncLabel() {
 function renderLists() {
   const focusId = document.activeElement?.id;
   const priorChecks = [...document.querySelectorAll("button.check")].map(node => node.id);
-  if (!store.cursor) {
+  if (!store.cursor || (store.hasMore && selected && !store.lists.has(selected))) {
     $("content").replaceChildren(title("listTitle", "listSubtitle"), listSyncLabel(), loadingAppearance());
     return;
   }
@@ -727,8 +733,8 @@ function renderLists() {
       notice("captureWaiting");
       const own = generation;
       languagePacks().then(() => {
-        if (own === generation && selected === id && capture.isConnected && captureInput.value.trim() === text) capture.requestSubmit();
-      }).catch(() => { if (own === generation && capture.isConnected) notice("captureUnavailable", true); });
+        if (own === generation && selected === id && captureInput.isConnected && captureInput.value.trim() === text) captureInput.form?.requestSubmit();
+      }).catch(() => { if (own === generation && selected === id && captureInput.isConnected) notice("captureUnavailable", true); });
       return;
     }
     // Like the app: "2 bananas" is Bananas ×2 and "milk and eggs" is two rows, all sent as one change.
@@ -777,7 +783,11 @@ function renderLists() {
       el("ul", { class: "items", "aria-labelledby": heading }, rows.map((r) => itemNode(id, r))),
     ];
   };
-  const preferences = (row) => list.projection.preferences?.[itemKey(row.facts, list.projection.aliases)];
+  const preferenceIndex = preferenceKeys(list.projection);
+  const preferences = row => {
+    const key = itemKey(row.facts, list.projection.aliases);
+    return list.projection.preferences?.[preferenceIndex.get(key) ?? key];
+  };
   const neededSections = !needed.length ? [] : classify
     ? groupByCategory(needed, (row) => classify(row.facts.name, preferences(row)?.category), order)
       .flatMap(([category, rows]) => section(t(`category${category}`), rows, category))
@@ -965,7 +975,7 @@ function historyDialog(listId, query = "", target = null) {
           el("div", { class: "item-info" }, el("span", { class: "item-name" }, item.name),
             item.quantity == null ? null : el("span", { class: "item-meta" }, quantityText(item))),
           button(t("quietAdd"), () => act(() => reuseItems(listId, [item], status)), "text-button", { id: `trip-add-${trip.id}-${index}`, "aria-label": t("addNamed", { name: item.name }) })))),
-          el("div", { class: "button-row" }, button(t("historyAddThese"), () => act(() => reuseItems(listId, trip.items, status)), "secondary", { id: `trip-all-${trip.id}` }),
+          el("div", { class: "button-row" }, button(t("historyAddThese"), () => act(() => reuseItems(listId, trip.items, status)), "secondary", { id: `trip-all-${trip.id}`, disabled: !trip.items.length || null }),
             button(t("historyDelete"), () => deleteShopDialog({ el, button, t, openDialog, closeDialog,
               date: shopDescription(current().projection, trip, date), exists: () => !!current()?.projection.trips?.[trip.id],
               back: () => { if (current()) historyDialog(listId, search.value); else closeDialog(); },
@@ -1254,6 +1264,9 @@ function shareTextDialog(listId) {
       button(t("selectText"), () => { field.focus(); field.select(); }))));
 }
 function transferDialog(listId, row) {
+  const original = store.lists.get(listId).projection;
+  const sourceKey = preferenceKey(original, itemKey(row.facts, original.aliases));
+  const sourcePreference = original.preferences?.[sourceKey];
   const others = [...store.lists.values()].filter((list) => list.id !== listId && !list.archived);
   const destination = el("select", { id: "transfer-list", class: "field" },
     others.map((list) => el("option", { value: list.id }, listName(list))));
@@ -1269,8 +1282,25 @@ function transferDialog(listId, row) {
       const reply = await change(target.id, "reuse", payload);
       if (problem(reply)) return;
       if (reply.results[0]?.outcome !== "applied") { notice("transferAlready", true); return; }
+      const copy = reply.list.projection.rows[payload.proposedId];
+      const destinationIntact = () => {
+        const latest = store.lists.get(target.id);
+        return copy && latest && !latest.archived && unchangedRow(latest.projection, copy) &&
+          itemKey(copy.facts, latest.projection.aliases) === payload.key;
+      };
+      if (!destinationIntact()) { notice("transferKept", true); return; }
+      const targetKey = preferenceKey(target.projection, payload.key);
+      const targetPreference = target.projection.preferences?.[targetKey];
+      if (sourcePreference?.category && !targetPreference?.category) {
+        const saved = await change(target.id, "preference", { key: targetKey,
+          expected: targetPreference?.revision ?? null, changes: { category: sourcePreference.category } });
+        if (problem(saved)) return;
+      }
       if (moving) {
         const source = store.lists.get(listId);
+        if (!destinationIntact() || source?.projection.preferences?.[sourceKey]?.revision !== sourcePreference?.revision) {
+          notice("transferKept", true); return;
+        }
         const current = source && unchangedRow(source.projection, row);
         if (!current) { notice("transferKept", true); return; }
         const removal = await change(listId, "delete", guardedRemoval(current, Date.now()));
@@ -1334,7 +1364,7 @@ function itemNode(listId, row) {
 function editDialog(listId, row) {
   const fields = {};
   const field = (key, type = "text", max = 1000) => {
-    const node = el("input", { id: `edit-${key}`, class: "field", type, maxlength: max, value: row.facts[key] ?? "",
+    const node = el(key === "note" ? "textarea" : "input", { id: `edit-${key}`, class: "field", type: key === "note" ? null : type, maxlength: max, value: row.facts[key] ?? "",
       ...(type === "number" ? { min: 0, step: "any" } : {}) });
     fields[key] = node;
     return [el("label", { class: "label", for: `edit-${key}` }, t(key)), node];
@@ -1343,7 +1373,9 @@ function editDialog(listId, row) {
     units.map((k) =>
       el("option", { value: k, ...(row.facts.unit === k ? { selected: true } : {}) }, t(k))));
   const projection = store.lists.get(listId)?.projection;
-  const prefKey = itemKey(row.facts, projection?.aliases), preference = projection?.preferences?.[prefKey];
+  const originalKey = itemKey(row.facts, projection?.aliases);
+  const savedRevisions = new Map();
+  const prefKey = preferenceKey(projection, originalKey), preference = projection?.preferences?.[prefKey];
   const repeat = el("input", { id: "edit-repeat", class: "field", type: "number", min: 1, step: 1, value: preference?.repeatEveryDays ?? "" });
   const savedCategory = categories.includes(preference?.category) ? preference.category : "";
   const category = el("select", { id: "edit-category", class: "field" },
@@ -1367,10 +1399,12 @@ function editDialog(listId, row) {
       requireThat(days === null || Number.isInteger(days) && days > 0 && days <= 2147483647, "invalidRepeat");
       const changes = {};
       for (const k of ["name", "note", "store"]) {
+        if (k === "note" && fields[k].value === (row.facts.note ?? "").replace(/\r\n?/g, "\n")) continue;
         const value = fields[k].value.trim() || null;
         if (value !== (row.facts[k] ?? null)) changes[k] = value;
       }
-      if (changes.name) changes.key = normalize(name);
+      const barcode = row.facts.gtin && "gtin:" + row.facts.gtin;
+      if (changes.name) changes.key = canonical(name === row.facts.gtin ? barcode : normalize(name), projection.aliases);
       const quantity = amount === "" ? null : decimal(Number(amount)), selectedUnit = amount === "" ? null : unit.value;
       if (quantity !== (row.facts.quantity ?? null) || selectedUnit !== (row.facts.unit ?? null)) {
         changes.quantity = quantity;
@@ -1380,23 +1414,38 @@ function editDialog(listId, row) {
       error.textContent = "";
       let itemSaved = false;
       form.setAttribute("aria-busy", "true");
-      form.querySelectorAll("input, select, button").forEach(node => { node.disabled = true; });
+      form.querySelectorAll("input, textarea, select, button").forEach(node => { node.disabled = true; });
       act(async () => {
         try {
           if (Object.keys(changes).length) {
-            const reply = await change(listId, "edit", edit(row, changes, Date.now()));
+            const payload = edit(row, changes, Date.now());
+            if (barcode && changes.name && name !== row.facts.gtin && projection.aliases[barcode] !== changes.key) {
+              payload.aliasDelta = { [barcode]: changes.key };
+              payload.expectedAliasRevision = projection.aliasRevision ?? null;
+            }
+            const reply = await change(listId, "edit", payload);
             if (problem(reply)) { error.textContent = t(problem(reply)); return; }
             row = reply.list.projection.rows[row.id];
             itemSaved = true;
           }
           const shared = {};
-          if (days !== (preference?.repeatEveryDays ?? null)) shared.repeatEveryDays = days;
+          const current = store.lists.get(listId)?.projection;
+          const identity = itemKey(row.facts, current?.aliases);
+          const renamed = identity !== originalKey;
+          const key = renamed ? preferenceKey(projection, identity) : prefKey;
+          const moveRepeat = renamed && preference?.repeatEveryDays != null;
+          if (moveRepeat ? days !== null : days !== (preference?.repeatEveryDays ?? null)) shared.repeatEveryDays = days;
           if (category.value !== savedCategory) shared.category = category.value || null;
           if (Object.keys(shared).length) {
-            const current = store.lists.get(listId)?.projection;
-            const key = itemKey(row.facts, current?.aliases);
-            const reply = await change(listId, "preference", { key, expected: projection.preferences?.[key]?.revision ?? null, changes: shared });
+            const expected = savedRevisions.get(key) ?? projection.preferences?.[key]?.revision ?? null;
+            const reply = await change(listId, "preference", { key, expected, changes: shared });
             if (problem(reply)) { error.textContent = t(itemSaved ? "editPartial" : problem(reply)); return; }
+            savedRevisions.set(key, reply.list.projection.preferences?.[key]?.revision);
+          }
+          if (moveRepeat && key !== prefKey) {
+            const cleared = await change(listId, "preference", { key: prefKey, expected: preference.revision ?? null,
+              changes: { repeatEveryDays: null } });
+            if (problem(cleared)) { error.textContent = t("editPartial"); return; }
           }
           if (form.isConnected) {
             closeDialog();
@@ -1406,7 +1455,7 @@ function editDialog(listId, row) {
           error.textContent = t(itemSaved ? "editPartial" : dictionary[issue?.code] ? issue.code : "serverUnavailable");
         } finally {
           form.removeAttribute("aria-busy");
-          form.querySelectorAll("input, select, button").forEach(node => { node.disabled = false; });
+          form.querySelectorAll("input, textarea, select, button").forEach(node => { node.disabled = false; });
         }
       });
     } catch (e) {
@@ -1432,7 +1481,7 @@ function editDialog(listId, row) {
     }))),
     button(t("transferTitle"), savedAction(() => transferDialog(listId, row))),
     button(t("remove"), () => messageDialog("quietRemoveItemTitle", "quietRemoveItemHelp",
-      () => change(listId, "delete", remove(row, Date.now())), { name: row.facts.name }, () => openDialog(form)), "danger")),
+      () => change(listId, "delete", guardedRemoval(row, Date.now())), { name: row.facts.name }, () => openDialog(form)), "danger")),
   error,
   el("div", { class: "button-row" },
     button(t("cancel"), closeDialog),
@@ -1474,7 +1523,7 @@ function finishFeedback(listId) {
       const result = await change(listId, "undo", undo(saved.intent));
       if (problem(result)) return;
       const state = result.list.projection;
-      if (!state.cancelledCloses?.includes(saved.intent.id) || state.trips?.[saved.intent.payload.tripId]) {
+      if (result.results[0]?.outcome !== "applied" || !state.cancelledCloses?.includes(saved.intent.id) || state.trips?.[saved.intent.payload.tripId]) {
         notice("undoUnavailable", true);
       }
       if (lastFinish === saved) lastFinish = null;

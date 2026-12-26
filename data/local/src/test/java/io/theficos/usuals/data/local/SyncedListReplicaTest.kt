@@ -32,6 +32,27 @@ class SyncedListReplicaTest {
     private fun page(cursor: String, lists: List<SharedList> = emptyList(), removed: List<RemovedList> = emptyList(), reset: Boolean = false, more: Boolean = false) =
         ListChanges(cursor, reset, more, lists, removed)
 
+    @Test fun rejectedFinishRowsAreAllAvailableBeforeTheSharedDismissal() = runTest {
+        val db = memory()
+        try {
+            synced(db)
+            val replica = LocalReplica(db)
+            replica.submitTo(LOCAL_LIST_ID, "finish", buildJsonObject {
+                put("tripId", "trip")
+                putJsonArray("rows") {
+                    for (id in listOf("milk", "bread")) addJsonObject {
+                        put("id", id)
+                        putJsonObject("facts") { put("name", id) }
+                    }
+                }
+            })
+            val conflict = replica.observeStatus(LOCAL_LIST_ID).first().conflicts.single()
+            assertThat(conflict.rows.map { it.incoming["name"] }).containsExactly("milk", "bread").inOrder()
+            replica.dismissConflict(conflict.id)
+            assertThat(replica.observeStatus(LOCAL_LIST_ID).first().conflicts).isEmpty()
+        } finally { db.close() }
+    }
+
     @Test fun sameIdDifferentSourceRemainsReviewableAndCannotBlockOtherUploads() = runTest {
         val db = memory(); synced(db)
         var ordinal = 0

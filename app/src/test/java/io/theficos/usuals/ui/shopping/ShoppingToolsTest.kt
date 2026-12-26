@@ -7,6 +7,14 @@ import io.theficos.usuals.smart.Category
 import io.theficos.usuals.model.*
 
 class ShoppingToolsTest {
+    @Test fun emptyNamespacesAreNotKeptWhenAccountsChange() {
+        var disk: String? = null
+        val store = ShoppingToolsStore(read = { disk }, write = { disk = it })
+        repeat(75) { store.bindPacks("account-$it") }
+        assertThat(store.state.value.unavailable).isFalse()
+        assertThat(store.state.value.otherPacks).isEmpty()
+    }
+
     @Test fun `density uses tighter defaults and preserves legacy compact mode until a choice is saved`() {
         var disk = """{"version":2,"mode":true}"""
         assertThat(ShoppingToolsStore().state.value.effectiveListDensity).isEqualTo(ListDensity.SNUG)

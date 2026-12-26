@@ -87,3 +87,7 @@ test("standalone packs and Android full archives preserve the shared unit vocabu
     }
   }
 });
+
+test("pack entries need a usable normalized identity", () => {
+  assert.throws(() => validatePacks([{ id: "p", name: "Party", items: [{ id: "i", name: "½" }] }]));
+});

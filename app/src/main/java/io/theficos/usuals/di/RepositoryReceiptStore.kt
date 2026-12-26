@@ -65,7 +65,7 @@ internal class RepositoryReceiptStore(private val database: UsualsDatabase, priv
         require(rows.size <= 500)
         // Editable input data, using unit tokens understood by the existing ingredient parser.
         return rows.joinToString("\n") { row -> row.quantity?.let { quantity ->
-            val unit = when (quantity.unit) { MeasureUnit.PIECE -> ""; MeasureUnit.GRAM -> "g"; MeasureUnit.KILOGRAM -> "kg"
+            val unit = when (quantity.unit) { MeasureUnit.PIECE -> "pieces"; MeasureUnit.GRAM -> "g"; MeasureUnit.KILOGRAM -> "kg"
                 MeasureUnit.MILLILITRE -> "ml"; MeasureUnit.LITRE -> "l"; MeasureUnit.PACK -> "pack" }
             listOf(java.math.BigDecimal.valueOf(quantity.amount).stripTrailingZeros().toPlainString(), unit, row.name).filter { it.isNotBlank() }.joinToString(" ")
         } ?: row.name }

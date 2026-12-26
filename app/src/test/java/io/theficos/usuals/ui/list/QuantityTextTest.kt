@@ -18,6 +18,7 @@ class QuantityTextTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val cases = listOf(
             Quantity.pieces(2) to "×2",
+            Quantity(0.0004, MeasureUnit.KILOGRAM) to "0.0004 kg",
             Quantity(0.5, MeasureUnit.KILOGRAM) to "0.5 kg",
             Quantity(1.5, MeasureUnit.LITRE) to "1.5 l",
             Quantity(2.0, MeasureUnit.LITRE) to "2 l",

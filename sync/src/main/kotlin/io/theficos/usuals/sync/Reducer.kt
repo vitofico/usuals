@@ -210,7 +210,8 @@ class Reducer(private val normalizer: Int = 1) {
             for (field in listOf("note", "gtin", "store")) if (changes[field].stringOrNull() == null && p[field].stringOrNull() != null) changes[field] = p.getValue(field)
             val changed = changes.filter { (k, v) -> v != existing.facts[k] && k in REVISION_FIELDS }.keys.map(::revisionField)
             if (changed.isNotEmpty()) p["updatedAt"]?.let { changes["updatedAt"] = it }
-            put(existing.copy(facts = JsonObject(changes), revisions = existing.revisions + changed.associateWith { id }))
+            put(existing.copy(facts = JsonObject(changes), revisions = existing.revisions + changed.associateWith { id },
+                automaticUnchanged = existing.automaticUnchanged && changed.isEmpty()))
             state = state.copy(redirects = state.redirects + (proposed to existing.id))
             return Outcome.MERGED
         }
@@ -291,7 +292,7 @@ class Reducer(private val normalizer: Int = 1) {
             if (HistoryDeletion.contains(state, trip)) return Outcome.NO_OP
             require(trip !in state.trips && state.closes.values.none { it.tripId == trip })
             val accepted = mutableListOf<String>()
-            var stale = false
+            val stale = mutableListOf<Pair<JsonObject, JsonObject>>()
             for (candidate in p.getValue("rows").jsonArray.map { it.jsonObject }) {
                 val requested = candidate.text("id")
                 val target = if (requested in state.tombstones) requested else resolve(requested)
@@ -301,8 +302,7 @@ class Reducer(private val normalizer: Int = 1) {
                 if (!alive(row) || !row!!.facts.bool("checked") || row.lifecycle != candidate["expectedLifecycle"].stringOrNull() ||
                     !guard(row, candidate.obj("expectedFields")) || row.revisions.keys.any { it !in candidate.obj("expectedFields") } ||
                     facts.any { (field, value) -> row.facts[field] != value }) {
-                    stale = true
-                    conflict(candidate, row?.facts ?: JsonObject(emptyMap()))
+                    stale += candidate to (row?.facts ?: JsonObject(emptyMap()))
                     continue
                 }
                 require(facts.keys.containsAll(setOf("key", "name", "checkedAt")))
@@ -314,7 +314,13 @@ class Reducer(private val normalizer: Int = 1) {
                 put(row.copy(archived = true, lifecycle = id, facts = JsonObject(row.facts + ("deletedAt" to p.getValue("closedAt")))))
                 accepted += target
             }
-            if (accepted.isEmpty()) return if (stale) Outcome.CONFLICT else Outcome.NO_OP
+            // Keep one conflict per intent for bounded replay, including every rejected row.
+            if (stale.size == 1) conflict(stale.single().first, stale.single().second)
+            else if (stale.isNotEmpty()) conflict(
+                jsonObject("rows" to JsonArray(stale.map { it.first })),
+                jsonObject("rows" to JsonArray(stale.map { it.second })),
+            )
+            if (accepted.isEmpty()) return if (stale.isNotEmpty()) Outcome.CONFLICT else Outcome.NO_OP
             state = state.copy(trips = state.trips + (trip to jsonObject("closedAt" to p.getValue("closedAt"))), closes = state.closes + (id to Close(trip, accepted)))
             return Outcome.APPLIED
         }
@@ -368,15 +374,13 @@ class Reducer(private val normalizer: Int = 1) {
                 if (winner != proposed) state = state.copy(redirects = state.redirects + (proposed to winner))
                 return Outcome.NO_OP
             }
-            val rule = state.rules[key] ?: return Outcome.REJECTED
+            val rule = state.repeatRuleFor(key) ?: return Outcome.REJECTED
             require(rule.text("revision") == ruleRevision)
             val purchase = state.purchases[enabling]
             require(purchase != null || enabling == ruleRevision)
-            val latest = state.purchases.values.filter { canonical(it.text("key")) == key }
-                .sortedWith(compareByDescending<JsonObject> { it.long("boughtAt") }.thenBy { it.text("id") }).firstOrNull()
+            val latest = state.latestRepeatPurchase(key)
             require(latest?.text("id") == purchase?.text("id"))
             if (purchase != null) {
-                require(canonical(purchase.text("key")) == key)
                 val now = p.long("asOf")
                 val boughtAt = purchase.long("boughtAt")
                 val days = rule.long("everyDays")
@@ -392,19 +396,26 @@ class Reducer(private val normalizer: Int = 1) {
                 require(firstEffectiveFinishAfter(state, cycle.deletion) == cycle.finish)
             }
             val enabledBy = cycle?.finish ?: state.closes.entries.firstOrNull { enabling in it.value.itemIds && it.key !in state.cancelledCloses }?.key
-            put(Row(proposed, jsonObject("key" to JsonPrimitive(key), "name" to JsonPrimitive(p["name"].stringOrNull() ?: purchase?.get("name").stringOrNull() ?: key), "quantity" to JsonNull, "unit" to JsonNull, "checked" to JsonPrimitive(false), "fromSuggestion" to JsonPrimitive(true)) .let { JsonObject(it + p.filterKeys { field -> field in setOf("position", "createdAt", "updatedAt") }) }, mapOf("name" to id, "quantity" to id, "check" to id), id, enabledBy = enabledBy, automaticUnchanged = true, repeatOccurrence = occurrence, repeatRule = ruleRevision, repeatPurchase = enabling, repeatBase = base, repeatPrevious = cycle?.previous))
+            val facts = buildJsonObject {
+                put("key", key)
+                put("name", p["name"].stringOrNull() ?: purchase?.get("name").stringOrNull() ?: key)
+                put("quantity", p["quantity"] ?: JsonNull)
+                put("unit", p["unit"] ?: JsonNull)
+                put("checked", false)
+                put("fromSuggestion", true)
+                for (field in listOf("position", "createdAt", "updatedAt", "store", "note")) p[field]?.let { put(field, it) }
+            }
+            validateFacts(facts)
+            validateQuantity(facts)
+            val revisions = mutableMapOf("name" to id, "quantity" to id, "check" to id)
+            for (field in listOf("store", "note")) if (field in facts) revisions[field] = id
+            put(Row(proposed, facts, revisions, id, enabledBy = enabledBy, automaticUnchanged = true,
+                repeatOccurrence = occurrence, repeatRule = ruleRevision, repeatPurchase = enabling,
+                repeatBase = base, repeatPrevious = cycle?.previous))
             state = state.copy(occurrences = state.occurrences + (occurrence to proposed), repeatHeads = state.repeatHeads + (base to occurrence))
             return Outcome.APPLIED
         }
-        private fun canonical(key: String, aliases: Map<String, String> = state.aliases): String {
-            var value = key
-            val visited = mutableSetOf<String>()
-            while (aliases.containsKey(value)) {
-                require(visited.add(value))
-                value = aliases.getValue(value)
-            }
-            return value
-        }
+        private fun canonical(key: String, aliases: Map<String, String> = state.aliases) = resolveKey(key, aliases)
         private fun alias(): Outcome {
             val delta = p.obj("delta").mapValues { it.value.jsonPrimitive.content }
             if (p["expected"].stringOrNull() != state.aliasRevision) {
@@ -540,3 +551,25 @@ internal fun JsonObject.long(key: String): Long = getValue(key).jsonPrimitive.lo
 internal fun JsonObject.bool(key: String): Boolean = (get(key) as? JsonPrimitive)?.booleanOrNull ?: false
 internal fun JsonObject.obj(key: String): JsonObject = getValue(key).jsonObject
 internal fun jsonObject(vararg values: Pair<String, JsonElement>) = JsonObject(mapOf(*values))
+
+private fun resolveKey(key: String, aliases: Map<String, String>): String {
+    var value = key
+    val visited = mutableSetOf<String>()
+    while (aliases.containsKey(value)) {
+        require(visited.add(value))
+        value = aliases.getValue(value)
+    }
+    return value
+}
+/** Match the planner's canonical-first ordering, including an explicit cleared rule. */
+fun Projection.repeatRuleFor(key: String): JsonObject? {
+    if (key in preferences || key in rules) return rules[key]
+    val alias = (preferences.keys + rules.keys).filter { resolveKey(it, aliases) == key }.minOrNull()
+    return alias?.let { rules[it] }
+}
+
+fun Projection.latestRepeatPurchase(key: String): JsonObject? =
+    purchases.values.filter { purchase ->
+        val barcode = purchase["gtin"].stringOrNull()?.let { "gtin:$it" }
+        resolveKey(barcode?.takeIf { it in aliases } ?: purchase.text("key"), aliases) == key
+    }.minWithOrNull(compareByDescending<JsonObject> { it.long("boughtAt") }.thenBy { it.text("id") })

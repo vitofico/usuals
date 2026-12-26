@@ -56,7 +56,7 @@ fun OccasionPacksSheet(preferences: ShoppingPreferences, current: List<ListRow>,
         Column(Modifier.fillMaxWidth().imePadding()) {
             Column(Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(stringResource(if (review) R.string.pack_review else R.string.pack_title), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
+                Text(stringResource(if (draft != null && review) R.string.pack_review else R.string.pack_title), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
                 Text(stringResource(R.string.pack_local), style = MaterialTheme.typography.bodyMedium)
                 val value = draft
                 if (preferences.unavailable) Text(stringResource(R.string.shopping_preferences_unavailable))

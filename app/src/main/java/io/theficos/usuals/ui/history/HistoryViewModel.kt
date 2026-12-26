@@ -13,7 +13,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.retryWhen
+import kotlinx.coroutines.delay
 import io.theficos.usuals.data.local.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -45,7 +46,7 @@ data class PendingPastImport(val text: String, val date: String, val agedOut: In
 class HistoryViewModel(
     private val store: HistoryStore,
     private val clock: () -> Long = System::currentTimeMillis,
-    private val zone: ZoneId = ZoneId.systemDefault(),
+    private val zone: ZoneId? = null,
     private val basket: BasketSource? = null,
     private val receipts: ReceiptStore = NoReceiptStore,
     private val workDispatcher: CoroutineDispatcher = Dispatchers.Default,
@@ -69,15 +70,19 @@ class HistoryViewModel(
         val name: String, val existing: Set<String>, val names: List<Pair<io.theficos.usuals.model.Purchase, String>>) {
         val retainedSince = history.purchases.minOfOrNull { it.boughtAt }
         val partial = if (history.purchases.size >= io.theficos.usuals.sync.Reducer.PURCHASE_HISTORY)
-            history.trips.map { it.id }.toSet() - history.purchases.map { it.tripId }.toSet() else emptySet()
+            history.trips.map { it.id }.toSet() - history.purchases.map { it.tripId }.toSet() +
+                history.purchases.filter { it.boughtAt == retainedSince }.map { it.tripId }
+        else emptySet()
     }
     private val histories = (if (store is ScopedHistoryStore) store.observeShopping().map { Triple(it.listId, it.history, store.listName(it.listId)) }
         else store.observe().map { Triple("", it, store.selectedName()) }).distinctUntilChanged().mapLatest { (scope, history, name) ->
             Sourced(scope, history, baskets(history), shoppingStats(clock(), history), name,
                 history.purchases.mapTo(mutableSetOf()) { it.id.value }, history.purchases.map { it to folded(it.name) })
-        }.catch { failure ->
+        }.retryWhen { failure, attempt ->
             if (failure is CancellationException) throw failure
             fileFailed(failure)
+            delay(1_000L shl attempt.coerceAtMost(5).toInt())
+            true
         }.flowOn(workDispatcher)
     private val inventories = combine(histories, receipts.revision) { source, _ -> source }.mapLatest { source ->
         source to try { receipts.ids(source.scope) } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { emptySet() }
@@ -105,7 +110,7 @@ class HistoryViewModel(
     fun openReceipt(trip: String? = null) {
         val current = state.value
         if (trip != null && current.history.trips.none { it.id == trip }) return
-        val date = current.history.trips.firstOrNull { it.id == trip }?.let { Instant.ofEpochMilli(it.closedAt).atZone(zone).toLocalDate().toString() } ?: today()
+        val date = current.history.trips.firstOrNull { it.id == trip }?.let { Instant.ofEpochMilli(it.closedAt).atZone(zone ?: ZoneId.systemDefault()).toLocalDate().toString() } ?: today()
         receipt.open(current.scope, trip, date)
     }
 
@@ -151,7 +156,7 @@ class HistoryViewModel(
         }
     }
 
-    fun today(): String = Instant.ofEpochMilli(clock()).atZone(zone).toLocalDate().toString()
+    fun today(): String = Instant.ofEpochMilli(clock()).atZone(zone ?: ZoneId.systemDefault()).toLocalDate().toString()
     fun deleteTrip(tripId: String, scope: String) {
         val current = state.value
         if (deleting || current.scope != scope || current.history.trips.none { it.id == tripId }) return
@@ -242,7 +247,7 @@ class HistoryViewModel(
             val lost = (state.value.history.purchases.size + itemCount - io.theficos.usuals.sync.Reducer.PURCHASE_HISTORY).coerceAtLeast(0)
             if (!confirmed && lost > 0) { pendingPast.value = PendingPastImport(text, date, lost); return@launch }
             notice.value = try {
-                val result = store.importPast(text, parsedDate.atStartOfDay(zone).toInstant().toEpochMilli(), operation.third, scope)
+                val result = store.importPast(text, parsedDate.atStartOfDay(zone ?: ZoneId.systemDefault()).toInstant().toEpochMilli(), operation.third, scope)
                 if (result == null) HistoryNotice.EMPTY_LIST else { pastOperation = null; HistoryNotice.IMPORTED }
             } catch (cancelled: CancellationException) {
                 throw cancelled

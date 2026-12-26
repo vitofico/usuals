@@ -184,6 +184,7 @@ fun RecipeImportSheet(state: RecipeUiState, onUrl: (String) -> Unit, onRead: () 
             }
             when (val result = state.result) {
                 is RecipeLoad.Review -> {
+                    if (result.changeFailed) Text(stringResource(R.string.recipe_change_failed), color = MaterialTheme.colorScheme.error)
                     if (result.totalFailed) Text(stringResource(R.string.capture_changed), color = MaterialTheme.colorScheme.error)
                     result.title?.let { Text(it, style = MaterialTheme.typography.headlineSmall) }
                     result.servings?.let { Text(stringResource(R.string.recipe_servings, it)) }

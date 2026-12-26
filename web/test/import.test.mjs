@@ -179,3 +179,10 @@ test("Android and browser shares agree on pieces, packs and decimal litres", () 
     assert.deepEqual([item.name, item.unit, item.quantity], [name, unit, quantity]);
   }
 });
+
+test("standalone rules and a shopping list named Notes preserve open rows", () => {
+  assert.deepEqual(markdownDocument("---\n\n- milk\n- flour", packs).entries, ["milk", "flour"]);
+  assert.deepEqual(markdownDocument("# Notes\n- [ ] milk\n- [x] flour", packs).entries, ["milk"]);
+  assert.equal(ingredient("milk (organic) powder", packs).name, "milk (organic) powder");
+  assert.equal(ingredient("milk (organic) chocolate", packs).name, "milk (organic) chocolate");
+});

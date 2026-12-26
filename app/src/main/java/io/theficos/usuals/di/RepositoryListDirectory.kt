@@ -18,7 +18,10 @@ class RepositoryListDirectory(private val repository: ListRepository, private va
             sync?.unconfirmedRemovals ?: flowOf(0)) { lists, status, account, synced, unconfirmed ->
             val current = lists.firstOrNull { it.id == selected }
             ListDirectory(selected, lists.map { list -> NamedList(list.id, list.name, people(list) > 1, list.archiveSource != null, list.role == "editor", list.archived, list.archivedByOwner, io.theficos.usuals.model.ListColor.fromId(list.color), list.colorRevision) }, status.pending,
-                status.conflicts.map { ListConflict(it.id, it.itemId, it.current, it.incoming, it.kind, it.variant) },
+                status.conflicts.map { conflict ->
+                    ListConflict(conflict.id, conflict.itemId, conflict.current, conflict.incoming, conflict.kind, conflict.variant,
+                        conflict.rows.map { ListConflict(it.id, it.itemId, it.current, it.incoming, it.kind) })
+                },
                 if (current?.synced != true) null else if (account == null) SyncStatus.SIGN_IN else synced, current?.let { replica.unused(it) } == true, unconfirmed)
         }
     }.flowOn(kotlinx.coroutines.Dispatchers.Default)

@@ -31,6 +31,15 @@ class LocalReplica(private val database: UsualsDatabase, private val reducer: Re
         val rejected = state?.rejected.orEmpty().mapValues { (id, code) -> Conflict(commands[id]?.payload ?: JsonObject(emptyMap()), JsonObject(emptyMap()), code) }
         ReplicaStatus(outbox.count { !it.acknowledged && it.intentId !in dismissed }, (state?.conflicts.orEmpty() + rejected).filterKeys { it in owned && it !in dismissed }.map { (id, conflict) ->
             val original = commands[id]
+            val submitted = conflict.incoming["rows"] as? JsonArray
+            val previous = conflict.current["rows"] as? JsonArray
+            if (original?.kind == "finish" && submitted != null && previous != null) {
+                val rows = submitted.zip(previous).map { (requested, current) ->
+                    ReplicaConflict(id, null, current.jsonObject.scalarValues(),
+                        requested.jsonObject.getValue("facts").jsonObject.scalarValues(), "finish")
+                }
+                return@map ReplicaConflict(id, null, emptyMap(), emptyMap(), "finish", rows = rows)
+            }
             val target = if (original?.kind == "alias") null else original?.payload?.string("target")?.let { state?.redirects?.get(it) ?: it } ?:
                 state?.let { projection -> projection.rows.values.firstOrNull { !it.archived && it.id !in projection.tombstones &&
                     it.facts.string("name") == conflict.current.string("name") &&
@@ -498,7 +507,8 @@ internal fun JsonObject.purchase(id: String, scope: String) = PurchaseEntity(id,
     getValue("boughtAt").jsonPrimitive.long, get("fromSuggestion")?.jsonPrimitive?.booleanOrNull ?: false,
     get("normalizerVersion")?.jsonPrimitive?.intOrNull ?: NORMALIZER_VERSION, scope)
 
-data class ReplicaConflict(val id: String, val itemId: String?, val current: Map<String, String?>, val incoming: Map<String, String?>, val kind: String, val variant: Boolean = false)
+data class ReplicaConflict(val id: String, val itemId: String?, val current: Map<String, String?>, val incoming: Map<String, String?>, val kind: String, val variant: Boolean = false,
+    val rows: List<ReplicaConflict> = emptyList())
 private fun JsonObject.scalarValues(): Map<String, String?> = filterValues { it is JsonPrimitive }.mapValues { (_, value) ->
     if (value == JsonNull) null else value.jsonPrimitive.content
 }

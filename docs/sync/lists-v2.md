@@ -320,3 +320,20 @@ category or repeat rule is preserved. Repeated intent ids retain normal reducer
 idempotence. Unknown kinds are terminal `rejected` results. Deploy support on the
 server before clients use this command; clients gate account-list writes on the
 capability. Pack definitions remain local and do not enter list projections.
+
+### Checkout conflicts and repeat details
+
+A finish keeps one conflict record under its intent id. For a single stale row
+the incoming candidate and current facts remain direct objects. For multiple
+stale rows, both objects contain a `rows` array in candidate order. Each entry
+in the incoming array is the submitted candidate. The same index in the current
+array holds the corresponding facts, or an empty object for a missing row.
+One dismissal acknowledges the group.
+
+A repeat can include the saved `quantity`, `unit`, `store` and `note` when
+the new row is created. These initial facts keep the row eligible for undo.
+A later capture that changes the row protects the user's changes from undo.
+The canonical preference wins over aliased preferences, then ties use the
+lexicographically first alias. Aliased purchases participate in the same
+latest-purchase check on the phone and server. Upgrade both reducers together
+so an older server does not omit saved repeat details.
