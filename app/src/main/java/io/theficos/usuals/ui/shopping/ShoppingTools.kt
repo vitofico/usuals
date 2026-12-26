@@ -158,7 +158,7 @@ class ShoppingToolsStore(
         require(owner.length <= 100)
         if (current.packOwner == owner) current else current.copy(packOwner = owner,
             portable = current.portable.copy(packs = current.otherPacks[owner].orEmpty()),
-            otherPacks = (current.otherPacks - owner) + (current.packOwner to current.portable.packs))
+            otherPacks = ((current.otherPacks - owner) + (current.packOwner to current.portable.packs)).filterValues { it.isNotEmpty() })
       } } catch (_: Exception) {
           mutable.value = mutable.value.copy(unavailable = true, portable = mutable.value.portable.copy(packs = emptyList()))
       }

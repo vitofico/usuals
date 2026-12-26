@@ -13,7 +13,7 @@ export function markdownDocument(text, packs) {
   const ingredients = new Set(words(packs, "ingredient-headings").map(headingKey)), ignored = new Set(words(packs, "ignored-recipe-headings").map(headingKey));
   const section = raw => { const name = clean(raw); return heading(raw) ?? (ingredients.has(headingKey(name)) || ignored.has(headingKey(name)) ? [2, name] : null); };
   const visible = [], lines = text.replace(/^\uFEFF/, "").split(/\r\n?|\n|\u2028|\u2029/);
-  let fence = null, front = lines[0]?.trim() === "---";
+  let fence = null, front = lines[0]?.trim() === "---" && lines.slice(1).some(line => line.trim() === "---");
   for (let index = 0; index < lines.length; index++) {
     const raw = lines[index], line = raw.trim();
     if (front) { if (index > 0 && line === "---") front = false; continue; }
@@ -40,7 +40,7 @@ export function markdownDocument(text, packs) {
       else { ingredientDepth = null; ignoredDepth = null; accept = !recipe; }
       continue;
     }
-    if (!accept || !line || line.startsWith(">") || /^(?:-{3,}|\*{3,}|_{3,})$/.test(line)) continue;
+    if ((!accept && (recipe || !/^(?:\[ \]|☐)/.test(entry(line) ?? ""))) || !line || line.startsWith(">") || /^(?:-{3,}|\*{3,}|_{3,})$/.test(line)) continue;
     const item = entry(line) ?? line;
     if (!item || /^(?:\[[xX]\]|[☑☒])\s*/.test(item)) continue;
     const value = clean(item.replace(/^(?:\[ \]|☐)\s*/, ""));
@@ -79,7 +79,7 @@ export function ingredient(line, packs) {
   if (connectors.has(token(value.split(" ")[0] ?? ""))) value = value.slice(value.indexOf(" ") + 1);
   else if (value !== original) value = stripElision(value);
   if (!Number.isFinite(quantity) || quantity <= 0 || quantity > 1e9) { quantity = null; unit = null; }
-  const name = value.split(/[;(]|,(?!\d)/)[0].trim().slice(0, 120);
+  const name = value.split(/[;]|,(?!\d)/)[0].replace(/\s*\([^()]*\)\s*$/, "").trim().slice(0, 120);
   return name ? { name, quantity, unit, original, note: original === name ? null : original.slice(0, 200) } : null;
 }
 

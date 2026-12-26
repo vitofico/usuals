@@ -244,3 +244,19 @@ test("an alias collision introduced during confirmation blocks edits and keeps t
   assert.equal(ui.find(n => n.tag === "button" && n.textContent === t("captureSetTotal")), undefined);
   ui.close();
 });
+
+test("only selected rows reserve identities and submit resolves the latest aliases", async () => {
+  const projection = { rows: {}, tombstones: {}, aliases: { leche: "milk" } };
+  const ui = fixture(null, { projection: () => projection });
+  ui.find(node => node.id === "import-markdown").value = "Leche\nApples";
+  await ui.click(t("importReview"));
+  const [first, second] = ui.find(node => node.class === "import-review").children;
+  const checkbox = descendants(first).find(node => node.type === "checkbox");
+  checkbox.checked = false;
+  checkbox.onchange();
+  descendants(second).find(node => node.tag === "input" && node.value === "Apples").oninput({ target: { value: "Leche" } });
+  assert.equal(descendants(second).find(node => node.type === "checkbox").disabled, false);
+  projection.aliases.leche = "cream";
+  await ui.click(t("importAdd", { count: 1 }));
+  assert.deepEqual(ui.sent[0].map(item => item.key), ["cream"]);
+});

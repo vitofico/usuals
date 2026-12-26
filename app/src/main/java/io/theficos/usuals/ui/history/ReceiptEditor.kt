@@ -46,7 +46,7 @@ object NoReceiptStore : ReceiptStore {
 
 /** Each asynchronous result belongs to one draft. Switching lists discards the editor. */
 class ReceiptEditor(private val scope: CoroutineScope, private val store: ReceiptStore,
-    private val today: () -> String, private val zone: ZoneId, private val saved: (String) -> Unit) {
+    private val today: () -> String, private val zone: ZoneId?, private val saved: (String) -> Unit) {
     private val mutable = MutableStateFlow<ReceiptDraft?>(null)
     val state: StateFlow<ReceiptDraft?> = mutable
     private var job: Job? = null
@@ -114,7 +114,7 @@ class ReceiptEditor(private val scope: CoroutineScope, private val store: Receip
     fun save() {
         val draft = mutable.value?.takeUnless { it.busy || it.previewPending || it.preview.any { line -> line.item == null } } ?: return
         val image = draft.image ?: return
-        val date = if (draft.trip != null) 0L else try { LocalDate.parse(draft.date).also { require(!it.isAfter(LocalDate.parse(today()))) }.atStartOfDay(zone).toInstant().toEpochMilli() }
+        val date = if (draft.trip != null) 0L else try { LocalDate.parse(draft.date).also { require(!it.isAfter(LocalDate.parse(today()))) }.atStartOfDay(zone ?: ZoneId.systemDefault()).toInstant().toEpochMilli() }
             catch (_: Exception) { failed(ReceiptProblem.DATE); return }
         run(draft.copy(saving = true)) {
             store.save(draft.scope, draft.trip, image, draft.text, date)

@@ -37,6 +37,8 @@ export class ListStore {
       if (this.lists.has(id)) this.#returned?.add(id);
       else this.#returned?.delete(id);
     }
+    changed ||= this.hasMore && !page.hasMore;
+    this.hasMore = page.hasMore;
     this.cursor = page.cursor;
     if (this.#returned && !page.hasMore) {
       changed = true;

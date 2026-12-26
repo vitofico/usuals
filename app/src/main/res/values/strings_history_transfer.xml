@@ -21,7 +21,7 @@
     <string name="history_scoped_title">History · %1$s</string>
     <string name="history_delete_scope">List: %1$s\nShop date: %2$s</string>
     <string name="history_retained_since">Purchase memory currently starts on %1$s. Older shops may be incomplete; up to 5,000 purchases are retained.</string>
-    <string name="history_partial_trip">This shop’s purchase rows have aged out. Its date and any saved receipt remain.</string>
+    <string name="history_partial_trip">Some or all purchases from this shop may have aged out of history.</string>
     <string name="history_retention_import">Only the latest 5,000 purchases are kept. Importing an older shop may immediately discard some of its rows.</string>
     <string name="receipt_remove_confirm">Remove the receipt photo for %1$s? Purchases will stay in history.</string>
     <string name="receipt_model_attempts">A read uses one model request, plus a capability check when needed. Up to two attempts must be available before starting.</string>

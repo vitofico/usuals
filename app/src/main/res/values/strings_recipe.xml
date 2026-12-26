@@ -67,4 +67,5 @@
     <string name="recipe_recipient_server">Reading sends the prepared photo to %1$s, which forwards it to %2$s. Choosing a photo sends nothing.</string>
     <string name="recipe_recipient_unknown">the configured provider (name unavailable)</string>
     <string name="recipe_model_attempts">Reading uses up to two model calls: an image capability check and the photo read. A recent successful check can be reused.</string>
+    <string name="recipe_change_failed">Could not apply this change. Check the quantities and try again.</string>
 </resources>

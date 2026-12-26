@@ -30,6 +30,6 @@ export class DialogCancellation {
   invoke(fallback) {
     const action = this.handler ?? fallback;
     this.clear();
-    action();
+    if (action() === false && !this.handler) this.handler = action;
   }
 }

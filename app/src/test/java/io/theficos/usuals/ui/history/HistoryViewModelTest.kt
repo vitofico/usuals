@@ -9,6 +9,47 @@ import java.time.Instant
 import java.time.ZoneId
 
 class HistoryViewModelTest {
+    @Test fun pastImportUsesDeviceZoneAtImportTime() = runTest(main.dispatcher) {
+        val original = java.util.TimeZone.getDefault()
+        try {
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Europe/Rome"))
+            val store = FakeHistoryStore()
+            val vm = HistoryViewModel(store, clock = { Instant.parse("2026-10-15T12:00:00Z").toEpochMilli() },
+                workDispatcher = main.dispatcher)
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("America/New_York"))
+            vm.importPast("milk", "2026-10-10")
+            assertThat(store.pasted?.second).isEqualTo(Instant.parse("2026-10-10T04:00:00Z").toEpochMilli())
+        } finally { java.util.TimeZone.setDefault(original) }
+    }
+
+    @Test fun historyRecoversAfterTemporaryNameLookupFailure() = runTest(main.dispatcher) {
+        var attempts = 0
+        val source = kotlinx.coroutines.flow.MutableStateFlow(io.theficos.usuals.model.ShoppingSnapshot("list"))
+        val store = object : ScopedHistoryStore, HistoryStore by FakeHistoryStore() {
+            override fun observeShopping() = source
+            override suspend fun listName(scope: String): String {
+                if (++attempts == 1) throw java.io.IOException()
+                return scope
+            }
+        }
+        val vm = HistoryViewModel(store, workDispatcher = main.dispatcher)
+        testScheduler.advanceTimeBy(1_001)
+        assertThat(vm.state.value.listName).isEqualTo("list")
+        source.value = source.value.copy(listId = "next")
+        assertThat(vm.state.value.listName).isEqualTo("next")
+    }
+
+    @Test fun boundaryTripCanBePartialEvenIfOnePurchaseSurvives() = runTest(main.dispatcher) {
+        val store = FakeHistoryStore()
+        store.data.value = io.theficos.usuals.model.HistorySnapshot(
+            trips = listOf(io.theficos.usuals.model.Trip("old", 1), io.theficos.usuals.model.Trip("new", 2)),
+            purchases = List(io.theficos.usuals.sync.Reducer.PURCHASE_HISTORY) { index ->
+                io.theficos.usuals.model.Purchase(io.theficos.usuals.model.ItemId("id-$index"),
+                    if (index == 0) "old" else "new", "milk", "Milk", boughtAt = index.toLong())
+            })
+        assertThat(vm(store).state.value.partialTrips).containsExactly("old")
+    }
+
     @get:Rule val main = MainDispatcherRule()
     private fun vm(store: FakeHistoryStore) = HistoryViewModel(store,
         { Instant.parse("2026-10-15T12:00:00Z").toEpochMilli() }, ZoneId.of("UTC"), workDispatcher = main.dispatcher)

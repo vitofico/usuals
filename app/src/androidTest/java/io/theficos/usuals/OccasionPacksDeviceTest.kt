@@ -120,6 +120,8 @@ class OccasionPacksDeviceTest {
             compose.onNodeWithContentDescription("Bread").performScrollTo().assertIsEnabled().assertIsOn()
             val beforeCancel = items.items()
             compose.onNodeWithText(text(R.string.pack_cancel)).assertIsDisplayed().performClick()
+            compose.onNodeWithText(text(R.string.pack_title)).assertIsDisplayed()
+            compose.onNodeWithText(text(R.string.pack_review)).assertDoesNotExist()
             assertEquals(beforeCancel, items.items())
             assertEquals(saved, controller().state.value.portable.packs.single())
 

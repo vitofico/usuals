@@ -103,14 +103,14 @@ export function importDialog({ el, button, t, paused = () => [], quantityText = 
   }
   function refreshRows({ only, p = projection(), matches = indexedRows(p) } = {}) {
     const preceding = new Set();
-    for (const row of rows) {
+    for (const [index, row] of rows.entries()) {
       const key = canonical(normalize(row.name), p?.aliases ?? {});
       if (!only || row === only) {
         row.key = key;
         row.refresh(matches.has(key) || preceding.has(key), matches.get(key), p?.aliasRevision);
         if (only) break;
       }
-      if (!row.completed) preceding.add(key);
+      if (!row.completed && selected.has(index)) preceding.add(key);
     }
     add.disabled = busy || !selected.size;
     add.textContent = t("importAdd", { count: selected.size });
@@ -132,7 +132,7 @@ export function importDialog({ el, button, t, paused = () => [], quantityText = 
     rows = [...grouped.values()]; selected = new Set(rows.keys());
     reviewList.replaceChildren(...rows.map((row, index) => {
       const checkbox = el("input", { type: "checkbox", checked: true,
-        onchange: () => { if (checkbox.checked) selected.add(index); else selected.delete(index); update(); } });
+        onchange: () => { if (checkbox.checked) selected.add(index); else selected.delete(index); refreshRows(); update(); } });
       const labelName = el("strong", {}, row.name), labelQuantity = el("span", { class: "helper" }), availability = el("span", { class: "helper" });
       const adjustment = el("div", {});
       const offerTotal = (listed, aliasRevision) => {
@@ -203,7 +203,14 @@ export function importDialog({ el, button, t, paused = () => [], quantityText = 
     let text; try { text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer()); } catch { throw new Problem("importMarkdownInvalid"); }
     if (!current()) return; markdown.value = text; await readMarkdown();
   }));
-  photoFile.addEventListener("change", () => run(async () => { const file = photoFile.files[0]; if (file) { const prepared = await preparePhoto(file); if (current()) showPhoto(prepared); } }));
+  photoFile.addEventListener("change", () => run(async () => {
+    const file = photoFile.files[0]; if (!file) return;
+    if (blobUrl) URL.revokeObjectURL(blobUrl);
+    image = null; blobUrl = null;
+    preview.removeAttribute("src"); preview.hidden = true;
+    const prepared = await preparePhoto(file);
+    if (current()) showPhoto(prepared);
+  }));
   const connection = el("form", { onsubmit: event => {
     event.preventDefault(); run(async () => {
       const credential = key.value; key.value = "";
@@ -249,6 +256,7 @@ export function importDialog({ el, button, t, paused = () => [], quantityText = 
     try {
       const p = projection();
       if (!current() || !p) return;
+      refreshRows({ p });
       // An item someone added meanwhile is left alone rather than having its quantity raised.
       requireThat(rows.filter((row, index) => selected.has(index)).every(row => row.name.trim() && row.name.length <= 500 &&
         (row.quantity === null || Number.isFinite(row.quantity) && row.quantity >= 0)), "importFailed");
@@ -285,6 +293,11 @@ export function importDialog({ el, button, t, paused = () => [], quantityText = 
     if (blobUrl) URL.revokeObjectURL(blobUrl); blobUrl = null;
     preview.removeAttribute("src"); recipeText.value = ""; key.value = ""; markdown.value = ""; photoFile.value = ""; markdownFile.value = "";
     dialog.removeEventListener("cancel", guard, true);
+  }, () => {
+    if (busy || !rows.length) return;
+    const p = projection();
+    // A feed echo of an unacknowledged batch must leave its retry available.
+    if (p && rows.some(row => !row.completed && row.key !== canonical(normalize(row.name), p.aliases))) refreshRows({ p });
   });
   update(); markdown.focus();
 }

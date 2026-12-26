@@ -25,6 +25,18 @@ internal fun ConflictDetails(conflict: ListConflict) {
         }
         return
     }
+    Column(Modifier.verticalScroll(rememberScrollState())) {
+        Text(stringResource(R.string.lists_review_body))
+        if (conflict.rows.isEmpty()) ConflictFields(conflict)
+        else for (row in conflict.rows) {
+            row.incoming["name"]?.let { Text(it, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp)) }
+            ConflictFields(row)
+        }
+    }
+}
+
+@Composable
+private fun ConflictFields(conflict: ListConflict) {
     val labels = mapOf("name" to R.string.edit_name, "quantity" to R.string.edit_quantity,
         "gtin" to R.string.variant_barcode, "note" to R.string.lists_note, "store" to R.string.lists_store, "checked" to R.string.lists_check,
         "category" to R.string.edit_category, "repeatEveryDays" to R.string.edit_repeat_days, "color" to R.string.list_color_title)
@@ -33,13 +45,10 @@ internal fun ConflictDetails(conflict: ListConflict) {
             (conflict.incoming[key] != conflict.current[key] || (key == "quantity" && conflict.incoming["unit"] != conflict.current["unit"])) &&
             (conflict.kind != "capture" || (conflict.incoming[key] != null && key != "checked"))
     }.ifEmpty { listOf(if (conflict.kind == "list_color") "color" else "name") }
-    Column(Modifier.verticalScroll(rememberScrollState())) {
-        Text(stringResource(R.string.lists_review_body))
-        for (key in changes) {
-            Text(stringResource(labels.getValue(key)), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp))
-            Text(stringResource(R.string.lists_current_value, conflictValue(key, conflict.current)))
-            Text(stringResource(R.string.lists_requested_value, conflictValue(key, conflict.incoming)))
-        }
+    for (key in changes) {
+        Text(stringResource(labels.getValue(key)), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp))
+        Text(stringResource(R.string.lists_current_value, conflictValue(key, conflict.current)))
+        Text(stringResource(R.string.lists_requested_value, conflictValue(key, conflict.incoming)))
     }
 }
 

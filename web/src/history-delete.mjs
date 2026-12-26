@@ -2,7 +2,7 @@
 export function deleteShopDialog({ el, button, t, openDialog, closeDialog, date, exists, remove, back }) {
   let busy = false, active = true;
   const error = el("p", { class: "dialog-error", role: "alert" });
-  const cancel = () => { if (!busy) back(); };
+  const cancel = () => { if (busy) return false; back(); };
   const confirm = button(t("historyDelete"), async () => {
     if (busy || !active) return;
     if (!exists()) { closeDialog(); return; }

@@ -40,8 +40,9 @@ test("check, edit and delete are guarded by the revisions this browser saw", () 
     changes: { name: "Bread", key: "bread", quantity: "2.0", unit: "PIECE", store: "Bakery", updatedAt: 70 },
     expected: { name: "n1", quantity: "q1", store: null, lifecycle: "l-bread" },
   });
-  assert.deepEqual(remove(item, 80), { target: "bread", expected: { lifecycle: "l-bread" }, deletedAt: 80, updatedAt: 80 });
-  assert.deepEqual(remove({ ...item, lifecycle: undefined }, 80).expected, { lifecycle: null });
+  const guarded = { name: "n1", quantity: "q1", check: "c1", note: null, store: null, rawText: null, position: null };
+  assert.deepEqual(remove(item, 80), { target: "bread", expected: { ...guarded, lifecycle: "l-bread" }, deletedAt: 80, updatedAt: 80 });
+  assert.deepEqual(remove({ ...item, lifecycle: undefined }, 80).expected, { ...guarded, lifecycle: null });
   assert.deepEqual(rename(projection([]), "Weekly shop"), { name: "Weekly shop", expected: "rev-name" });
   assert.deepEqual(rename(projection([], { nameRevision: undefined }), "First"), { name: "First", expected: null });
 });

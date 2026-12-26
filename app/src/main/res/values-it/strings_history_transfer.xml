@@ -21,7 +21,7 @@
     <string name="history_scoped_title">Cronologia · %1$s</string>
     <string name="history_delete_scope">Lista: %1$s\nData della spesa: %2$s</string>
     <string name="history_retained_since">La memoria degli acquisti inizia il %1$s. Le spese precedenti possono essere incomplete; vengono conservati fino a 5.000 acquisti.</string>
-    <string name="history_partial_trip">Gli acquisti di questa spesa non sono più conservati. La data e lo scontrino salvato restano.</string>
+    <string name="history_partial_trip">Alcuni o tutti gli acquisti di questa spesa potrebbero non essere più nella cronologia.</string>
     <string name="history_retention_import">Vengono conservati solo gli ultimi 5.000 acquisti. Importando una spesa precedente alcune righe potrebbero essere eliminate subito.</string>
     <string name="receipt_remove_confirm">Rimuovere la foto dello scontrino del %1$s? Gli acquisti resteranno nella cronologia.</string>
     <string name="receipt_model_attempts">La lettura usa una richiesta al modello e una verifica se necessaria. Prima di iniziare servono fino a due tentativi disponibili.</string>

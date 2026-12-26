@@ -50,8 +50,8 @@ class RecipeJsonLd {
     private fun ingredients(value: JsonElement?): List<String> = when (value) {
         is JsonArray -> value.flatMap(::ingredients)
         is JsonObject -> if (value.containsKey("itemListElement")) ingredients(value["itemListElement"]) else {
-            val line = listOf("value", "unitText", "name").flatMap { strings(value[it]) }.joinToString(" ")
-            listOf(line.ifBlank { strings(value["text"]).joinToString(" ") })
+            val name = strings(value["name"]).filter(String::isNotBlank).ifEmpty { strings(value["text"]) }
+            listOf((strings(value["value"]) + strings(value["unitText"]) + name).joinToString(" "))
         }
         else -> strings(value)
     }
@@ -64,20 +64,21 @@ class RecipeJsonLd {
 
     companion object {
         private val SCRIPT = Regex("<script\\b([^>]*)>([\\s\\S]*?)</script\\s*>", RegexOption.IGNORE_CASE)
-        private val JSON_TYPE = Regex("\\btype\\s*=\\s*['\"]application/ld\\+json(?:\\s*;[^'\"]*)?['\"]", RegexOption.IGNORE_CASE)
+        private val JSON_TYPE = Regex("""(?:^|\s)type\s*=\s*(?:['"]application/ld\+json(?:\s*;[^'"]*)?['"]|application/ld\+json(?=\s|$))""", RegexOption.IGNORE_CASE)
     }
 }
 
 internal object HtmlText {
     private val script = Regex("<(script|style|noscript)\\b[^>]*>[\\s\\S]*?</\\1\\s*>", RegexOption.IGNORE_CASE)
     private val tags = Regex("<[^>]+>")
-    private val entities = Regex("&(#x[0-9a-fA-F]+|#[0-9]+|[A-Za-z]+);")
+    private val entities = Regex("&(#x[0-9a-fA-F]+|#[0-9]+|[A-Za-z][A-Za-z0-9]*);")
     fun clean(raw: String): String = plain(raw).take(2000)
     private fun plain(raw: String): String = entities.replace(tags.replace(raw, " ")) { match ->
         val key = match.groupValues[1]
         val numeric = when { key.startsWith("#x") -> key.drop(2).toIntOrNull(16); key.startsWith('#') -> key.drop(1).toIntOrNull(); else -> null }
         if (numeric != null && Character.isValidCodePoint(numeric)) String(Character.toChars(numeric))
-        else mapOf("amp" to "&", "quot" to "\"", "apos" to "'", "nbsp" to " ", "lt" to "<", "gt" to ">").getOrDefault(key, match.value)
+        else mapOf("frac12" to "½", "frac14" to "¼", "frac34" to "¾", "frac13" to "⅓", "frac23" to "⅔",
+            "frac18" to "⅛", "frac38" to "⅜", "frac58" to "⅝", "frac78" to "⅞", "amp" to "&", "quot" to "\"", "apos" to "'", "nbsp" to " ", "lt" to "<", "gt" to ">").getOrDefault(key, match.value)
     }.replace(Regex("\\s+"), " ").trim()
 
     fun prose(html: String): String {

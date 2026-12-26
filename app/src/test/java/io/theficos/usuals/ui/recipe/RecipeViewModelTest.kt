@@ -15,6 +15,23 @@ import org.junit.Test
 
 class RecipeViewModelTest {
     @get:Rule val main = MainDispatcherRule()
+    @Test fun failedScalingKeepsReviewAndShowsTheFailure() = runTest(main.dispatcher) {
+        val quantity = io.theficos.usuals.model.Quantity(200_000.0, io.theficos.usuals.model.MeasureUnit.GRAM)
+        val rows = listOf(IngredientReview("flour", "flour", ParsedItem("flour", quantity), IngredientReason.NONE))
+        val recipe = object : RecipeStore by NoRecipeStore {
+            override suspend fun markdown(text: String, emojiQuantities: Boolean) = RecipeLoad.Review("", null, "1", rows)
+        }
+        val vm = ListViewModel(FakeItemStore(), LocalUtteranceParser(), FakeSpeechSource(false),
+            recipeStore = recipe, compute = main.dispatcher)
+        vm.onSharedText("[ ] flour")
+        vm.onRecipeScale(10_000.0)
+        val review = vm.state.value.recipe!!.result as RecipeLoad.Review
+        assertThat(review.changeFailed).isTrue()
+        assertThat(review.rows).isEqualTo(rows)
+        vm.onRecipeScale(2.0)
+        assertThat((vm.state.value.recipe!!.result as RecipeLoad.Review).changeFailed).isFalse()
+    }
+
     @Test fun `single-line quick shares retain every locally parsed item and require review`() = runTest(main.dispatcher) {
         var proposals = emptyList<ParsedItem>()
         var added = emptyList<ParsedItem>()

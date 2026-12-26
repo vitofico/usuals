@@ -55,7 +55,7 @@ class IngredientReviewPlanner(private val parser: IngredientLineParser, pantry: 
                 }
                 else -> null
             }
-            val pantry = pantryOverrides.entries.firstOrNull { ItemIdentity.resolve(it.key, aliases) == key }?.value
+            val pantry = pantryOverrides[key] ?: pantryOverrides.entries.filter { ItemIdentity.resolve(it.key, aliases) == key }.minByOrNull { it.key }?.value
                 ?: pantryKeys.any { " $key ".contains(" $it ") }
             val listed = present[key]?.singleOrNull()
             IngredientReview(key, group.map { it.source }.distinct().joinToString("; "),

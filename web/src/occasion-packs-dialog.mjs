@@ -1,6 +1,6 @@
 import { units } from "./units.mjs";
 import { rows, isChecked } from "./intents.mjs";
-import { itemKey } from "./shopping.mjs";
+import { itemKey, preferenceKeys } from "./shopping.mjs";
 import { categories } from "./categories.mjs";
 import { PackVersionError, packFacts, packItem, mergePacks, readPackArchive, validatePacks } from "./occasion-packs.mjs";
 
@@ -34,10 +34,10 @@ export function occasionPacksDialog({ el, button, t, quantityText = row => t("qu
       try {
         item.name = item.name.trim();
         const original = draft.items.find(row => row.id === item.id);
-        if (original && item.name !== original.name) item.gtin = null;
         item.unit = item.amount == null ? null : unit.value;
         const items = draft.items.some(row => row.id === item.id) ? draft.items.map(row => row.id === item.id ? item : row) : [...draft.items, item];
         validatePacks([{ ...draft, name: draft.name || "x", items }]);
+        if (original && item.name !== original.name) item.gtin = null;
         draft.items = items; selected.add(item.id); editing = null; draw();
       } catch { error.textContent = t("pack_failed"); }
     }), button(t("pack_cancel"), () => { editing = null; draw(); }, "secondary")));
@@ -54,14 +54,18 @@ export function occasionPacksDialog({ el, button, t, quantityText = row => t("qu
       body.append(button(t("pack_new"), () => open({ id: crypto.randomUUID(), name: "", items: [] }, false)),
         button(t("pack_from_list"), () => {
           const current = rows(projection());
-          const items = current.map(row => packItem(row.facts, p.preferences?.[itemKey(row.facts, p.aliases)]?.category ?? null));
+          const keys = preferenceKeys(p);
+          const items = current.map(row => {
+            const key = itemKey(row.facts, p.aliases);
+            return packItem(row.facts, p.preferences?.[keys.get(key) ?? key]?.category ?? null);
+          });
           open({ id: crypto.randomUUID(), name: "", items }, false, items.filter((_, index) => !isChecked(current[index])).map(item => item.id));
         }, "secondary", { disabled: rows(p).length > 200 || !rows(p).length || null }));
       if (!saved.length) body.append(el("p", {}, t("pack_empty")));
       for (const pack of saved) body.append(el("section", { class: "pack-card" }, el("h3", {}, pack.name),
         button(t("pack_use"), () => open(pack, true), "primary", { disabled: !pack.items.length || null, "aria-label": t("pack_use_named", { name: pack.name }) }),
         button(t("pack_edit"), () => open(pack, false), "secondary", { "aria-label": t("pack_edit_named", { name: pack.name }) }),
-        button(t("pack_delete"), () => act(() => { savePacks(saved.filter(value => value.id !== pack.id)); draw(); }), "text-button", { "aria-label": t("pack_delete_named", { name: pack.name }) })));
+        button(t("pack_delete"), () => act(() => { savePacks((choices.read().packs ?? []).filter(value => value.id !== pack.id)); draw(); }), "text-button", { "aria-label": t("pack_delete_named", { name: pack.name }) })));
       body.append(button(t("pack_export"), () => {
         const url = URL.createObjectURL(new Blob([JSON.stringify({ formatVersion: 1, occasionPacks: saved })], { type: "application/json" }));
         const link = el("a", { href: url, download: "usuals-occasion-packs.json" }); link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -80,6 +84,7 @@ export function occasionPacksDialog({ el, button, t, quantityText = row => t("qu
       else body.append(field("pack_name", draft.name, value => { draft.name = value; if (confirmButton) confirmButton.disabled = !value.trim(); }, { maxlength: 100, required: true }));
       for (const item of draft.items) {
         const exists = use && present.has(itemKey(packFacts(item), p.aliases));
+        if (exists) selected.delete(item.id);
         const checkbox = el("input", { type: "checkbox", checked: selected.has(item.id) && !exists || null, disabled: exists || committing || null,
           onchange: event => {
             if (event.target.checked) selected.add(item.id); else selected.delete(item.id);

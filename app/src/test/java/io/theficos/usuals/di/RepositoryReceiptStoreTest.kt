@@ -45,6 +45,21 @@ class RepositoryReceiptStoreTest {
         suspend fun list(id: String) { db.listDao().insert(ListEntity(id, id)); ListRepository(db).select(id) }
         override fun close() { db.close(); root.deleteRecursively() }
     }
+    @Test fun pieceQuantitySurvivesProductNameBeginningWithPackUnit() = runTest {
+        val quantity = io.theficos.usuals.model.Quantity.pieces(2)
+        val client = object : LlmClient {
+            override suspend fun probe() = ModelCapabilities(true, true, "qa", supportsImages = true)
+            override suspend fun probeImages() = probe()
+            override suspend fun parseUtterance(utterance: String) = emptyList<ParsedItem>()
+            override suspend fun parseImage(image: ModelImage) = listOf(ParsedItem("can opener", quantity))
+        }
+        Fixture(access = { RecipeModelAccess(client) }).use { f ->
+            val item = f.store.preview(f.store.read(image())).single().item!!
+            assertThat(item.name).isEqualTo("can opener")
+            assertThat(item.quantity).isEqualTo(quantity)
+        }
+    }
+
     @Test fun five_hundred_and_one_tiny_receipts_round_trip() = runTest {
         Fixture().use { source -> Fixture().use { destination ->
             source.list("receipts")

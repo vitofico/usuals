@@ -10,12 +10,25 @@ export function itemKey(item, aliases = {}) {
   return canonical(barcode && (item.name === item.gtin || Object.hasOwn(aliases, barcode))
     ? barcode : item.key ?? normalize(item.name), aliases);
 }
+/** An explicit canonical preference takes precedence over any older alias. */
+export function preferenceKeys(p) {
+  const aliases = p?.aliases ?? {}, keys = new Map();
+  for (const key of Object.keys(p?.preferences ?? {}).sort()) {
+    const identity = canonical(key, aliases);
+    if (identity === key || !keys.has(identity)) keys.set(identity, key);
+  }
+  return keys;
+}
+export function preferenceKey(p, key) {
+  return preferenceKeys(p).get(key) ?? key;
+}
 export function purchases(p) {
   return Object.entries(p.purchases ?? {}).map(([id, value]) => ({ ...value, id }));
 }
 export function historyTrips(p, query = "") {
   const needle = normalize(query);
   const grouped = new Map();
+  if (!needle) for (const id of Object.keys(p.trips ?? {})) grouped.set(id, []);
   for (const purchase of purchases(p)) {
     if (needle && !normalize(purchase.name).includes(needle)) continue;
     const group = grouped.get(purchase.tripId) ?? [];
@@ -63,20 +76,14 @@ export function reviewCandidates(p, now, muted = []) {
   const weights = new Map(trips.map((trip, index) => [trip.id, trips.length - index]));
   const ids = new Set(trips.map((trip) => trip.id)), aliases = p.aliases ?? {};
   const excluded = new Set([...rows(p).map((row) => itemKey(row.facts, aliases)), ...muted.map((key) => canonical(key, aliases))]);
-  const preferences = new Map();
-  // Prefer a canonical preference over an alias, just like ItemIdentity.preferences.
-  for (const key of Object.keys(p.preferences ?? {}).sort((a, b) =>
-    Number(a !== canonical(a, aliases)) - Number(b !== canonical(b, aliases)) || compare(a, b))) {
-    const resolved = canonical(key, aliases);
-    if (!preferences.has(resolved)) preferences.set(resolved, p.preferences[key]);
-  }
+  const preferences = preferenceKeys(p);
   const groups = new Map();
   for (const purchase of purchases(p).filter((item) => ids.has(item.tripId) && item.boughtAt <= now)) {
     const key = itemKey(purchase, aliases), group = groups.get(key) ?? [];
     group.push(purchase); groups.set(key, group);
   }
   return [...groups].flatMap(([key, items]) => {
-    const preference = preferences.get(key), shopCount = new Set(items.map((item) => item.tripId)).size;
+    const preference = p.preferences?.[preferences.get(key) ?? key], shopCount = new Set(items.map((item) => item.tripId)).size;
     if (!key.trim() || excluded.has(key) || preference?.muted || preference?.repeatEveryDays != null ||
         (preference?.snoozedUntil != null && trips[0].closedAt <= preference.snoozedUntil) ||
         (shopCount < 2 && (trips.length >= 3 || !items.some((item) => item.tripId === trips[0].id)))) return [];
@@ -104,14 +111,7 @@ export function unchangedRow(p, saved) {
     JSON.stringify(row.revisions) === JSON.stringify(saved.revisions) &&
     JSON.stringify(row.facts) === JSON.stringify(saved.facts) ? row : null;
 }
-export function rowRevisions(row) {
-  const expected = Object.fromEntries(["name", "rawText", "quantity", "check", "note", "store", "position"]
-    .map((field) => [field, row.revisions[field] ?? null]));
-  return { ...expected, ...row.revisions, lifecycle: row.lifecycle ?? null };
-}
-export function guardedRemoval(row, now) {
-  return { target: row.id, expected: rowRevisions(row), deletedAt: now, updatedAt: now };
-}
+export { remove as guardedRemoval, rowRevisions } from "./intents.mjs";
 
 /** Personal device choices, scoped to this account and list. Never a replica or auth store. */
 export class ShoppingChoices {

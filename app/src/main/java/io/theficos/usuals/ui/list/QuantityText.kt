@@ -45,7 +45,7 @@ internal fun quantityText(quantity: Quantity): String = formatQuantity(LocalCont
 
 internal fun formatQuantity(context: Context, quantity: Quantity): String {
     val amount = NumberFormat.getNumberInstance(context.resources.configuration.locales[0]).apply {
-        maximumFractionDigits = 3
+        maximumFractionDigits = if (quantity.amount > 0 && quantity.amount <= 0.0005) 340 else 3
         isGroupingUsed = false
     }.format(quantity.amount)
     return context.getString(

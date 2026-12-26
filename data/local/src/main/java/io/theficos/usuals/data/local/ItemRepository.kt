@@ -166,19 +166,24 @@ class ItemRepository(
         entities.map { ItemId(it.id) }
     }
     /** Adds each due repeat, [due] being distinct keys and names, as its own intent; the list is rewritten once. */
-    suspend fun addRepeats(due: List<Pair<String, String>>, asOf: Long) = database.withTransaction {
+    data class RepeatDefaults(val quantity: Quantity?, val store: String?, val note: String?)
+
+    suspend fun addRepeats(due: List<Pair<String, String>>, asOf: Long, defaults: (String) -> RepeatDefaults? = { null }) = database.withTransaction {
         val scope = listId()
         val state = replica.projection(scope)
         var position = nextPosition()
         val payloads = due.mapNotNull { (key, name) ->
-            val revision = state.rules[key]?.getValue("revision")?.jsonPrimitive?.content ?: return@mapNotNull null
-            val enabling = state.purchases.values.filter { it.string("key") == key }
-                .sortedWith(compareByDescending<JsonObject> { it.getValue("boughtAt").jsonPrimitive.long }.thenBy { it.getValue("id").jsonPrimitive.content })
-                .firstOrNull()?.string("id") ?: revision
+            val revision = state.repeatRuleFor(key)?.getValue("revision")?.jsonPrimitive?.content ?: return@mapNotNull null
+            val enabling = state.latestRepeatPurchase(key)?.string("id") ?: revision
             val next = nextRepeatCycle(state, scope, key, revision, enabling) ?: return@mapNotNull null
             buildJsonObject {
                 put("proposedId", newId()); put("key", key); put("name", name); put("ruleRevision", revision)
                 put("enablingPurchase", enabling); put("asOf", asOf)
+                defaults(key)?.let { details ->
+                    details.quantity?.let { put("quantity", it.amount.toString()); put("unit", it.unit.name) }
+                    details.store?.trim()?.takeIf { it.isNotBlank() }?.let { put("store", it) }
+                    details.note?.trim()?.takeIf { it.isNotBlank() }?.let { put("note", it) }
+                }
                 put("occurrence", next.first)
                 next.second?.let { cycle -> put("cycle", buildJsonObject { put("previous", cycle.previous); put("deletion", cycle.deletion); put("finish", cycle.finish) }) }
                 put("position", position); put("createdAt", asOf); put("updatedAt", asOf)

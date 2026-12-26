@@ -68,8 +68,13 @@ export function edit(row, changes, now) {
   for (const field of Object.keys(changes)) expected[revisionField(field)] = row.revisions[revisionField(field)] ?? null;
   return { target: row.id, changes: { ...changes, updatedAt: now }, expected };
 }
+export function rowRevisions(row) {
+  const expected = Object.fromEntries(["name", "rawText", "quantity", "check", "note", "store", "position"]
+    .map((field) => [field, row.revisions[field] ?? null]));
+  return { ...expected, ...row.revisions, lifecycle: row.lifecycle ?? null };
+}
 export function remove(row, now) {
-  return { target: row.id, expected: { lifecycle: row.lifecycle ?? null }, deletedAt: now, updatedAt: now };
+  return { target: row.id, expected: rowRevisions(row), deletedAt: now, updatedAt: now };
 }
 export function rename(p, name) {
   return { name, expected: p.nameRevision ?? null };
