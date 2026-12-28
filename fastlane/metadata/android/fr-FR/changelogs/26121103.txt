@@ -1,0 +1,1 @@
+L’application Android est plus légère à télécharger. Les cinq langues, la lecture des codes-barres des produits et l’association par code QR restent disponibles.

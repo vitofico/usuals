@@ -89,3 +89,14 @@ test("small server clock skew does not permanently consume fresh activity", () =
   assert.deepEqual(h.consume([list(2, [event("server-ahead", h.now() + 4 * 60 * 1000)])]), { items: 1, shops: 0 });
   assert.deepEqual(h.consume([list(3, [event("server-ahead", h.now() + 4 * 60 * 1000)])]), empty);
 });
+
+test("muting items preserves an in-flight shop notification", () => {
+  const h = harness();
+  h.choices.configure({ enabled: true });
+  h.consume([list(1)]);
+  h.advance();
+  const shop = event("today", h.now(), "shop_finished");
+  h.advance();
+  h.choices.configure({ itemsAdded: false });
+  assert.deepEqual(h.consume([list(2, [shop])]), { items: 0, shops: 1 });
+});

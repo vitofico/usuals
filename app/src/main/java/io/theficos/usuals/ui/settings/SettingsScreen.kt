@@ -3,6 +3,10 @@
 package io.theficos.usuals.ui.settings
 
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -24,6 +28,7 @@ import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Shield
@@ -68,6 +73,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import io.theficos.usuals.ui.components.SectionCard
 import io.theficos.usuals.R
+import io.theficos.usuals.llm.ModelEndpoint
 import io.theficos.usuals.llm.ModelCapabilities
 import io.theficos.usuals.auth.ProviderKind
 import io.theficos.usuals.ui.theme.AppPalette
@@ -80,7 +86,7 @@ fun SettingsScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     onOpenAccount: () -> Unit = {},
-    palette: AppPalette = AppPalette.PLUM,
+    palette: AppPalette = AppPalette.AUBERGINE,
     onPaletteChange: (AppPalette) -> Unit = {},
     onOpenTutorial: () -> Unit = {},
     onOpenAdvanced: () -> Unit = {},
@@ -90,6 +96,9 @@ fun SettingsScreen(
     onBackgroundStyleChange: (BackgroundStyle) -> Unit = {},
     notifications: io.theficos.usuals.ui.notifications.SharedNotifications? = null,
     reminders: io.theficos.usuals.ui.shopping.ReminderController? = null,
+    onOpenWhatsNew: (() -> Unit)? = null,
+    whatsNewUnread: Boolean = false,
+    speechPreferences: io.theficos.usuals.di.SpeechPreferences? = null,
 ) {
     val state by vm.state.collectAsState()
     var panel by rememberSaveable { mutableStateOf<String?>(null) }
@@ -132,7 +141,9 @@ fun SettingsScreen(
             } else {
                 SectionCard {
                     SettingsLink(stringResource(R.string.account_title), Icons.Outlined.AccountCircle,
-                        state.account?.let { stringResource(R.string.settings_account_on, it.host) } ?: stringResource(R.string.settings_offline), onOpenAccount)
+                        state.account?.let { account -> account.name?.takeIf(String::isNotBlank)?.let {
+                            stringResource(R.string.account_signed_in_as, it) + "\n" + account.host
+                        } ?: stringResource(R.string.settings_account_on, account.host) } ?: stringResource(R.string.settings_offline), onClick = onOpenAccount)
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     SettingsLink(stringResource(R.string.appearance_title), Icons.Outlined.Palette) { panel = "appearance" }
                     if (notifications != null) SettingsLink(stringResource(R.string.notifications_title), Icons.Outlined.Notifications) { panel = "notifications" }
@@ -142,7 +153,12 @@ fun SettingsScreen(
                         SettingsLink(stringResource(R.string.row_facts_allergens), Icons.Outlined.WarningAmber) { panel = "allergens" }
                     }
                     SettingsLink(stringResource(R.string.settings_help), Icons.AutoMirrored.Outlined.HelpOutline) { panel = "help" }
+                    onOpenWhatsNew?.let {
+                        SettingsLink(stringResource(R.string.whats_new_title), Icons.Outlined.NewReleases,
+                            unread = whatsNewUnread, onClick = it)
+                    }
                 }
+                speechPreferences?.let { SpeechSettingsSection(it) }
                 CaptureMatchingSection(state, vm::setAutomaticMatching)
             }
             Spacer(Modifier.height(32.dp))
@@ -171,14 +187,17 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun SettingsLink(label: String, icon: ImageVector, supporting: String? = null, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(role = Role.Button, onClick = onClick).padding(vertical = 8.dp),
+private fun SettingsLink(label: String, icon: ImageVector, supporting: String? = null, unread: Boolean = false, onClick: () -> Unit) {
+    val unreadDescription = if (unread) stringResource(R.string.whats_new_unread) else null
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(role = Role.Button, onClick = onClick)
+        .semantics { unreadDescription?.let { stateDescription = it } }.padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Column(Modifier.weight(1f)) {
             Text(label, style = MaterialTheme.typography.bodyLarge)
             supporting?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
+        if (unread) Box(Modifier.size(7.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
         Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -218,6 +237,20 @@ private fun ModelSection(state: SettingsUiState, vm: SettingsViewModel) {
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
             modifier = Modifier.fillMaxWidth(),
         )
+        val endpoint = provider.baseUrl.trim()
+        if (endpoint.startsWith("http:", ignoreCase = true)) {
+            if (state.apiKey != KeyState.ABSENT || state.apiKeyDraft.isNotBlank() ||
+                !ModelEndpoint.permits(endpoint, allowLocalHttp = true, hasKey = false)) {
+                Quiet(stringResource(R.string.settings_model_https_required))
+            } else {
+                val allowed = provider.consentedHttpUrl == endpoint
+                Row(Modifier.fillMaxWidth().toggleable(allowed, role = Role.Switch, onValueChange = vm::setHttpConsent),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.settings_model_http_consent), modifier = Modifier.weight(1f))
+                    Switch(checked = allowed, onCheckedChange = null)
+                }
+            }
+        }
         if (provider.kind == ProviderKind.OLLAMA) {
             Quiet(stringResource(R.string.settings_model_ollama_hint))
             Quiet(stringResource(R.string.settings_model_local_example))

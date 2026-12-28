@@ -51,6 +51,10 @@ class RecipeTest {
             assertThat(fetcher.fetch(server.url("/pdf").toString())).isEqualTo(RecipeFetch.Failed(RecipeProblem.NOT_HTML))
             server.enqueue(MockResponse().setHeader("Content-Type", "text/html").setBody("<script>secret()</script><p>Chop one onion.</p>"))
             assertThat((fetcher.fetch(server.url("/prose").toString()) as RecipeFetch.Read).prose).isEqualTo("Chop one onion.")
+            server.enqueue(MockResponse().setHeader("Content-Type", "text/html").setBody("<p>" + "x".repeat(30_001) + "</p>"))
+            val long = fetcher.fetch(server.url("/long").toString()) as RecipeFetch.Read
+            assertThat(long.proseTruncated).isTrue()
+            assertThat(long.prose).hasLength(MarkdownIngredients.MAX_TEXT)
             assertThat(fetcher.fetch("file:///tmp/recipe.html")).isEqualTo(RecipeFetch.Failed(RecipeProblem.INVALID_URL))
         }
     }
@@ -89,13 +93,15 @@ class RecipeTest {
         MockWebServer().use { server ->
             server.start()
             server.enqueue(MockResponse().setHeader("Content-Type", "text/html")
-                .setBody(html.repeat(100)).throttleBody(1, 1, TimeUnit.SECONDS))
+                // Keep the full download slow but let the server observe cancellation promptly.
+                .setBody(html.repeat(100)).throttleBody(1, 10, TimeUnit.MILLISECONDS))
             val headers = CompletableDeferred<Call>()
             val client = OkHttpClient.Builder().eventListener(object : EventListener() {
                 override fun responseHeadersEnd(call: Call, response: Response) { headers.complete(call) }
             }).build()
             val job = async { RecipeFetcher(extractor, client).fetch(server.url("/slow-body").toString()) }
             val call = headers.await()
+            assertThat(job.isCompleted).isFalse()
             job.cancelAndJoin()
             assertThat(call.isCanceled()).isTrue()
         }

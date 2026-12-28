@@ -1,0 +1,1 @@
+Spaziatura predefinita più compatta e quattro livelli di densità.

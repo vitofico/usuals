@@ -6,10 +6,15 @@ import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import io.theficos.usuals.data.local.*
 import io.theficos.usuals.model.NORMALIZER_VERSION
+import io.theficos.usuals.model.ItemId
+import io.theficos.usuals.model.Quantity
+import io.theficos.usuals.model.MeasureUnit
 import io.theficos.usuals.parse.Normalizer
 import io.theficos.usuals.parse.ParsedItem
 import io.theficos.usuals.sync.*
 import io.theficos.usuals.ui.list.SyncStatus
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonNull
@@ -185,8 +190,28 @@ class ListSyncTest {
         server.lists.getValue(home).members.remove("me")
         add(home, "Milk")
         assertThat(sync.push()).isEqualTo(SyncStatus.SYNCED)
+        assertThat(sync.unconfirmedRemovals.value).isEqualTo(1)
         assertThat(db.listDao().find(home)).isNull()
         assertThat(db.listDao().find(other)).isNotNull()
+    }
+
+    @Test fun delayedMissingMembershipCannotDeleteAResharedListOrItsNewChanges() = runTest {
+        val shared = server.seed("Shared", owner = "ana", members = listOf("me"))
+        signIn(); sync.sync()
+        add(shared, "Milk")
+        server.evict(shared, "me")
+        server.onMissingMembership = {
+            server.reshare(shared, "me")
+            assertThat(sync.pull()).isEqualTo(SyncStatus.SYNCED)
+            add(shared, "Bread")
+        }
+        assertThat(sync.push()).isEqualTo(SyncStatus.SYNCED)
+        assertThat(names(shared)).containsExactly("Bread")
+        assertThat(pending(shared)).isEqualTo(1)
+        assertThat(sync.unconfirmedRemovals.value).isEqualTo(1)
+        assertThat(sync.sync()).isEqualTo(SyncStatus.SYNCED)
+        assertThat(server.names(shared)).containsExactly("Bread")
+        assertThat(pending(shared)).isEqualTo(0)
     }
 
     @Test fun anIdTakenOnTheServerContinuesAsACopyUnderANewId() = runTest {
@@ -285,15 +310,161 @@ class ListSyncTest {
         assertThat(sync.expired()).isFalse()
     }
 
-    @Test fun aBatchTheServerRefusesIsSplitUntilTheOneBadIntentIsDropped() = runTest {
+    @Test fun aRejectedSingletonIsRetainedWhileValidSiblingsReachTheServer() = runTest {
         val home = lists.create("Home")
         signIn(); sync.sync()
         add(home, "Milk"); add(home, "Bread"); add(home, "Eggs")
         server.refuse = replica.pendingIntents(home, 10)[1].id
         assertThat(sync.push()).isEqualTo(SyncStatus.CAPACITY)
         assertThat(server.names(home)).containsExactly("Eggs", "Milk")
-        assertThat(names(home)).containsExactly("Eggs", "Milk")
+        assertThat(names(home)).containsExactly("Bread", "Eggs", "Milk")
         assertThat(pending(home)).isEqualTo(0)
+        assertThat(replica.failures()).hasSize(1)
+        assertThat(replica.unsent()).isEqualTo(1)
+        assertThat(sync.pull()).isEqualTo(SyncStatus.SYNCED)
+        assertThat(sync.signOut(force = false)).isEqualTo(1)
+        val failed = replica.failures().single()
+        replica.retryFailure(home, failed.intentId, "Wholegrain bread")
+        server.refuse = null
+        assertThat(sync.sync()).isEqualTo(SyncStatus.SYNCED)
+        assertThat(replica.failures()).isEmpty()
+        assertThat(server.names(home)).containsExactly("Eggs", "Milk", "Wholegrain bread")
+    }
+
+    @Test fun aSuccessfulDownloadCannotHideARefusedCreation() = runTest {
+        val home = lists.create("Home"); add(home, "Milk")
+        server.invalid = home
+        signIn()
+        assertThat(sync.push()).isEqualTo(SyncStatus.CAPACITY)
+        assertThat(sync.pull()).isEqualTo(SyncStatus.SYNCED)
+        assertThat(sync.status.value).isEqualTo(SyncStatus.CAPACITY)
+        server.invalid = null
+        assertThat(sync.sync()).isEqualTo(SyncStatus.SYNCED)
+        assertThat(sync.status.value).isEqualTo(SyncStatus.SYNCED)
+    }
+
+    @Test fun aBadRequestSingletonIsAlsoRecoverableAfterAFeedRead() = runTest {
+        val home = lists.create("Home")
+        signIn(); sync.sync(); add(home, "Bread")
+        server.refuse = replica.pendingIntents(home, 10).single().id
+        server.refuseStatus = 400
+        assertThat(sync.sync()).isEqualTo(SyncStatus.CAPACITY)
+        assertThat(names(home)).containsExactly("Bread")
+        assertThat(replica.failures()).hasSize(1)
+        assertThat(sync.status.value).isEqualTo(SyncStatus.CAPACITY)
+        val failed = replica.failures().single()
+        replica.discardFailure(home, failed.intentId)
+        assertThat(sync.sync()).isEqualTo(SyncStatus.SYNCED)
+        assertThat(names(home)).isEmpty()
+    }
+
+    @Test fun aPersistedUnapprovedConnectionNeverUploadsUntilApproved() = runTest {
+        val home = lists.create("Home"); add(home, "Milk")
+        signIn()
+        state.state = state.state.copy(requiresUploadApproval = true)
+        val restarted = ListSync(lists, replica, server, connections, state, "Home")
+        assertThat(restarted.account.value).isNull()
+        assertThat(restarted.sync()).isEqualTo(SyncStatus.SYNCED)
+        assertThat(server.calls).isEmpty()
+        assertThat(restarted.uploadSummary().lists).isEqualTo(1)
+        restarted.connected()
+        assertThat(restarted.sync()).isEqualTo(SyncStatus.SYNCED)
+        assertThat(server.names(home)).containsExactly("Milk")
+    }
+
+    @Test fun signOutStopsAnImportWhileDisconnectIsPausedAndReleasesTheBarrierAfterward() = runTest {
+        val home = lists.create("Home")
+        signIn(); sync.sync()
+        val disconnecting = CompletableDeferred<Unit>(); val release = CompletableDeferred<Unit>()
+        val pausing = ConnectionClient(state, object : RelayTransport {
+            override suspend fun request(origin: String, method: String, path: String, body: ByteArray?, token: String?, maxResponse: Int): WireResponse {
+                disconnecting.complete(Unit); release.await()
+                return WireResponse(200, "{\"approved\":false}".toByteArray())
+            }
+        })
+        val subject = ListSync(lists, replica, server, pausing, state, "Home")
+        val signingOut = async { subject.signOut(force = false) }
+        disconnecting.await()
+        val blocked = runCatching { add(home, "Imported milk") }.exceptionOrNull()
+        assertThat(blocked).isInstanceOf(IllegalStateException::class.java)
+        assertThat(db.listDao().find(home)).isNotNull()
+        release.complete(Unit)
+        assertThat(signingOut.await()).isEqualTo(0)
+        assertThat(db.listDao().find(home)).isNull()
+        add(db.listDao().selected(), "Local eggs")
+        assertThat(names(db.listDao().selected())).containsExactly("Local eggs")
+    }
+
+    @Test fun collisionCopiesAttachmentsBeforeDroppingTheOldList() = runTest {
+        val home = lists.create("Home"); add(home, "Milk")
+        server.taken += home
+        signIn()
+        var mapped: Pair<String, String>? = null
+        val subject = ListSync(lists, replica, server, connections, state, "Home", onListRemapped = { source, destination ->
+            assertThat(db.listDao().find(source)).isNotNull()
+            mapped = source to destination
+        })
+        assertThat(subject.sync()).isEqualTo(SyncStatus.SYNCED)
+        assertThat(mapped?.first).isEqualTo(home)
+        assertThat(db.listDao().find(requireNotNull(mapped).second)).isNotNull()
+    }
+
+    @Test fun anEditArrivingDuringTheLastUploadIsDrainedBeforeSyncReturns() = runTest {
+        val home = lists.create("Home")
+        signIn(); sync.sync(); add(home, "Milk")
+        server.onIntents = { server.onIntents = null; add(home, "Last eggs") }
+        assertThat(sync.sync()).isEqualTo(SyncStatus.SYNCED)
+        assertThat(server.names(home)).containsExactly("Last eggs", "Milk")
+        assertThat(pending(home)).isEqualTo(0)
+    }
+
+    @Test fun refusedPurchasesHoldTheirRepeatsAndLaterEdits() = runTest {
+        val home = lists.create("Home")
+        val history = HistoryRepository(db, items, replica = replica)
+        history.savePreference(io.theficos.usuals.model.ItemPreference("milk", repeatEveryDays = 1))
+        signIn(); sync.sync()
+        history.importPast(listOf(ParsedItem("Milk")), 1L)
+        val parent = replica.pendingIntents(home, 10).single()
+        server.refuse = parent.id
+        assertThat(sync.push()).isEqualTo(SyncStatus.CAPACITY)
+        items.addRepeats(listOf("milk" to "Milk"), 172_800_000L)
+        items.setChecked(items.items().single().id, true)
+        val held = db.syncDao().unacknowledged(home).map { it.intentId }
+        assertThat(held).hasSize(2)
+        add(home, "Bread")
+        assertThat(sync.sync()).isEqualTo(SyncStatus.CAPACITY)
+        assertThat(server.names(home)).containsExactly("Bread")
+        server.refuse = null
+        replica.retryFailure(home, parent.id)
+        assertThat(replica.pendingIntents(home, 10).map { it.id }).containsExactlyElementsIn(listOf(parent.id) + held).inOrder()
+        assertThat(sync.sync()).isEqualTo(SyncStatus.SYNCED)
+        assertThat(server.names(home)).containsExactly("Bread", "Milk")
+        assertThat(items.items().single { it.name == "Milk" }.checked).isTrue()
+    }
+
+    @Test fun editsDependingOnARejectedCaptureWaitWhileUnrelatedSiblingsUpload() = runTest {
+        val home = lists.create("Home")
+        signIn(); sync.sync(); add(home, "Bread")
+        val failed = replica.pendingIntents(home, 10).single()
+        val row = ItemId(requireNotNull(failed.payload["proposedId"]?.jsonPrimitive?.content))
+        server.refuse = failed.id
+        assertThat(sync.push()).isEqualTo(SyncStatus.CAPACITY)
+        items.setQuantity(row, Quantity(2.0, MeasureUnit.PIECE))
+        items.setChecked(row, true)
+        add(home, "Eggs")
+        assertThat(sync.sync()).isEqualTo(SyncStatus.CAPACITY)
+        assertThat(server.names(home)).containsExactly("Eggs")
+        val bread = requireNotNull(items.find(row))
+        assertThat(bread.quantity?.amount).isEqualTo(2.0)
+        assertThat(bread.checked).isTrue()
+        assertThat(replica.unsent()).isEqualTo(3)
+        server.refuse = null
+        replica.retryFailure(home, failed.id)
+        assertThat(sync.sync()).isEqualTo(SyncStatus.SYNCED)
+        assertThat(server.names(home)).containsExactly("Bread", "Eggs")
+        assertThat(items.find(row)?.quantity?.amount).isEqualTo(2.0)
+        assertThat(items.find(row)?.checked).isTrue()
+        assertThat(replica.unsent()).isEqualTo(0)
     }
 
     @Test fun removingAListDeletesItWhenOwnedAndLeavesItOtherwise() = runTest {
@@ -408,6 +579,76 @@ class ListSyncTest {
         assertThat(db.listDao().find(camping)!!.archived).isTrue()
     }
 
+    @Test fun interruptedFirstArchiveSurvivesAFeedReadAndCanBeCancelled() = runTest {
+        lists.create("Home")
+        val camping = lists.create("Camping")
+        val restored = lists.create("Restored")
+        sync.archive(camping, true)
+        sync.archive(restored, true)
+        signIn()
+        server.onCreate = { if (it == camping) { sync.pull(); server.offline = true } }
+        assertThat(sync.push()).isEqualTo(SyncStatus.OFFLINE)
+        server.offline = false
+        val reopened = LocalReplica(db)
+        assertThat(reopened.outgoing().map { it.id }).contains(camping)
+        assertThat(lists.find(camping)?.archived).isTrue()
+        val retry = ListSync(lists, reopened, server, connections, state, "Home")
+        retry.archive(restored, false)
+        assertThat(retry.sync()).isEqualTo(SyncStatus.SYNCED)
+        assertThat(server.lists.getValue(camping).archivedBy).containsExactly("me")
+        assertThat(server.lists.getValue(restored).archivedBy).isEmpty()
+        assertThat(reopened.outgoing()).isEmpty()
+    }
+
+    @Test fun interruptedFirstArchiveDoesNotHideTheServerCopyFromRestoreOrDelete() = runTest {
+        lists.create("Home")
+        signIn(); sync.sync()
+        for (remove in listOf(false, true)) {
+            val camping = lists.create("Camping")
+            sync.archive(camping, true)
+            server.onCreate = { server.offline = true }
+            assertThat(sync.push()).isEqualTo(SyncStatus.OFFLINE)
+            server.offline = false
+            assertThat(lists.find(camping)?.created).isTrue()
+            assertThat(replica.unsent()).isEqualTo(1)
+            if (remove) {
+                sync.remove(camping)
+                assertThat(server.lists).doesNotContainKey(camping)
+            } else {
+                sync.archive(camping, false)
+                assertThat(lists.find(camping)?.archived).isFalse()
+                assertThat(server.lists.getValue(camping).archivedBy).isEmpty()
+            }
+            assertThat(replica.unsent()).isEqualTo(0)
+        }
+    }
+
+    @Test fun voluntaryDepartureNeedsNoWarningEvenWhenTheFeedWins() = runTest {
+        val theirs = server.seed("Shared", owner = "ana", members = listOf("me"))
+        signIn(); sync.sync()
+        add(theirs, "Bread")
+        server.onLeave = { sync.pull() }
+        sync.remove(theirs)
+        assertThat(lists.find(theirs)).isNull()
+        assertThat(sync.unconfirmedRemovals.value).isEqualTo(0)
+    }
+
+    @Test fun removedListNoticeCountsOnlyOutstandingWorkAndClearsAfterDismissal() = runTest {
+        val home = lists.create("Home")
+        val other = lists.create("Other")
+        signIn(); sync.sync()
+        add(home, "Milk")
+        server.evict(home, "me")
+        sync.pull()
+        assertThat(sync.unconfirmedRemovals.value).isEqualTo(1)
+        sync.dismissRemovalNotice()
+        sync.pull()
+        assertThat(sync.unconfirmedRemovals.value).isEqualTo(0)
+        server.evict(other, "me")
+        sync.pull()
+        assertThat(sync.unconfirmedRemovals.value).isEqualTo(0)
+    }
+
     @Test fun addingSomeoneUploadsANewListFirstAndStoresTheNewMembers() = runTest {
         val home = lists.create("Home")
         signIn()
@@ -444,6 +685,10 @@ private class FakeServer : ListsService {
     var offline = false
     var unauthenticated = false
     var refuse: String? = null
+    var refuseStatus = 413
+    var onMissingMembership: (suspend () -> Unit)? = null
+    var onLeave: (suspend () -> Unit)? = null
+    var onIntents: (suspend () -> Unit)? = null
     var invalid: String? = null
     /** Runs after the server stored a new list and before it answers, as a concurrent pull would. */
     var onCreate: (suspend (String) -> Unit)? = null
@@ -464,6 +709,10 @@ private class FakeServer : ListsService {
     /** A restore from backup: the epoch changes, so every cursor handed out before is stale. */
     fun restore(without: String) { lists.remove(without); epoch++ }
     fun evict(list: String, user: String) { lists.getValue(list).members.remove(user); removed += user to RemovedList(list, ++seq) }
+    fun reshare(list: String, user: String) {
+        val stored = lists.getValue(list)
+        stored.members[user] = "editor"; stored.seq = ++seq
+    }
     /** Someone archives the list from another device: the owner for everyone, an editor for themself. */
     fun archive(list: String, by: String) { lists.getValue(list).archivedBy += by; lists.getValue(list).seq = ++seq }
     fun cursorAfter(list: String) = "$epoch.${lists.getValue(list).seq}"
@@ -499,8 +748,11 @@ private class FakeServer : ListsService {
     }
     override suspend fun intents(list: String, intents: List<Intent>): IntentBatchResult {
         calls += "POST $list ${intents.size}"; check()
-        val stored = member(list)
-        if (intents.any { it.id == refuse }) throw RelayProblem("too_large", 413)
+        val stored = try { member(list) } catch (missing: RelayProblem) {
+            onMissingMembership?.invoke()
+            throw missing
+        }
+        if (intents.any { it.id == refuse }) throw RelayProblem(if (refuseStatus == 413) "too_large" else "invalid_request", refuseStatus)
         val reducer = Reducer(NORMALIZER_VERSION)
         val before = stored.projection
         val results = intents.map { intent ->
@@ -511,6 +763,7 @@ private class FakeServer : ListsService {
         }
         if (stored.projection != before) stored.seq = ++seq
         if (loseNextAnswer) { loseNextAnswer = false; throw RelayProblem("offline") }
+        onIntents?.invoke()
         return IntentBatchResult(results, shared(list))
     }
     override suspend fun delete(list: String) {
@@ -538,5 +791,6 @@ private class FakeServer : ListsService {
         if (user == stored.owner) throw RelayProblem("forbidden", 403)
         stored.members.remove(user); stored.seq = ++seq
         removed += user to RemovedList(list, ++seq)
+        onLeave?.invoke()
     }
 }

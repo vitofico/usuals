@@ -8,6 +8,34 @@ import io.ktor.server.testing.*
 import org.junit.Test
 
 class WebAssetsTest {
+    @Test fun publicFontAndMarkRequireValidationAndPrivateResponsesStayUncached() = testApplication {
+        application { routing { webAssets() } }
+        for (path in listOf("/assets/manrope.ttf", "/assets/mark.svg")) {
+            val first = client.get(path)
+            val tag = requireNotNull(first.headers["ETag"])
+            assertThat(first.headers["Cache-Control"]).isEqualTo("private, no-cache")
+            val same = client.get(path) { header("If-None-Match", tag) }
+            assertThat(same.status.value).isEqualTo(304)
+            assertThat(same.bodyAsText()).isEmpty()
+            assertThat(client.get(path) { header("If-None-Match", "\"old\"") }.status.value).isEqualTo(200)
+        }
+        for (path in listOf("/", "/src/wire.mjs", "/model-origins.json")) {
+            val response = client.get(path)
+            assertThat(response.headers["Cache-Control"]).isEqualTo("no-store")
+            assertThat(response.headers["ETag"]).isNull()
+        }
+    }
+
+    @Test fun localeInventoryIsIndependentOfCatalogRequestsAndLegacyCodesRemainAvailable() = testApplication {
+        application { routing { webAssets() } }
+        val inventory = kotlinx.serialization.json.Json.parseToJsonElement(client.get("/api/locale-inventory").bodyAsText())
+            as kotlinx.serialization.json.JsonArray
+        val codes = inventory.map { (it as kotlinx.serialization.json.JsonObject).getValue("code") }
+        assertThat(codes).containsExactlyElementsIn(kotlinx.serialization.json.Json.parseToJsonElement(client.get("/locales.json").bodyAsText()) as kotlinx.serialization.json.JsonArray)
+        assertThat(inventory.toString()).contains("nativeName")
+        assertThat(inventory.toString()).contains("English")
+        assertThat(client.get("/api/locale-inventory").headers["Cache-Control"]).isEqualTo("no-store")
+    }
     @Test fun onlyExplicitModelOriginsEnterTheCspAndNoProviderCredentialsArePublished() = testApplication {
         val config = BrowserModels.fromEnvironment(mapOf("USUALS_WEB_MODEL_ORIGINS" to "[\"https://models.example\"]"))
         application { routing { webAssets(config) } }
@@ -44,7 +72,7 @@ class WebAssetsTest {
         assertThat(script.headers["Content-Type"]).startsWith("text/javascript")
         assertThat(client.get("/assets/manrope.ttf").status.value).isEqualTo(200)
         assertThat(client.get("/assets/manrope-OFL.txt").bodyAsText()).contains("SIL OPEN FONT LICENSE")
-        for (path in listOf("/src/qr.mjs", "/src/vendor/qrcodegen.mjs", "/src/vendor/jsqr.mjs")) {
+        for (path in listOf("/src/appearance-bootstrap.mjs", "/src/qr.mjs", "/src/vendor/qrcodegen.mjs", "/src/vendor/jsqr.mjs")) {
             val asset = client.get(path)
             assertThat(asset.status.value).isEqualTo(200)
             assertThat(asset.headers["Content-Type"]).startsWith("text/javascript")

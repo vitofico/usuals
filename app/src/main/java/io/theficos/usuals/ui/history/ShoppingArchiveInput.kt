@@ -12,7 +12,7 @@ internal fun readShoppingArchive(input: InputStream): String {
     while (true) {
         val count = input.read(buffer, 0, minOf(buffer.size, HistoryStore.MAX_ARCHIVE_BYTES + 1 - output.size()))
         if (count < 0) break
-        require(count <= HistoryStore.MAX_ARCHIVE_BYTES - output.size())
+        if (count > HistoryStore.MAX_ARCHIVE_BYTES - output.size()) throw io.theficos.usuals.data.local.ShoppingArchiveFailure(io.theficos.usuals.data.local.ArchiveProblem.SIZE)
         output.write(buffer, 0, count)
     }
     return Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)

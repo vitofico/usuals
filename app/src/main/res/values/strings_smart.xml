@@ -33,4 +33,5 @@
     <string name="edit_name_invalid">Enter an item name.</string>
     <string name="edit_quantity_invalid">Use a number of at least 0, or leave it empty.</string>
     <string name="edit_repeat_invalid">Use a whole number of days above 0, or leave it empty.</string>
+    <string name="category_from_edits">Use %1$s like your similar edits on this list</string>
 </resources>

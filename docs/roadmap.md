@@ -1,9 +1,17 @@
 # Roadmap
 
-The ordered smart-list implementation phases are complete. The private GitHub
-source preview does not include a signed APK release or a deployed service.
-The [release record](release-check.md) documents the final checks and remaining
-limits. The local `internal/pivot-plan.md`, when available, is the detailed spec.
+## Current distribution
+
+The signed Android APK is available from [GitHub Releases](https://github.com/vitofico/usuals/releases/latest).
+See [installation and updates](../README.md) for Obtainium and [known issues](known-issues.md)
+for upgrade support. The [release workflow](../.github/workflows/release-apk.yaml)
+uses the version in [gradle.properties](../gradle.properties). Verify each release
+candidate on a device and check native 16 KB alignment on both APK variants.
+
+## Historical implementation record
+
+These phases describe the original smart-list pivot. The [release record](release-check.md)
+captures checks at that time. Repeat them on the current candidate before signing.
 
 | Phase | Implemented scope | Verification |
 |---|---|---|
@@ -17,30 +25,38 @@ limits. The local `internal/pivot-plan.md`, when available, is the detailed spec
 | 6 | Opt-in scan naming, store tags, home-screen widget | Zero traffic while off, ten immediate rows, offline naming, widget updates |
 | 7 | Current docs, ADRs and final release checks | Docker suite, secret scans and emulator run-through |
 
-## Before distribution
-
-The pivot is ready for source publication. No release tag, APK distribution or
-store listing has been created. Native 16 KB alignment now passes in both APK
-variants and is checked in both APK workflows. A Motorola Android 15 smoke test
-also passes. Repeat build and device checks for the actual release artifact
-before distributing an APK. The API 37.1 emulator previously
-showed rendering/input delays. These limits are tracked in
-[known issues](known-issues.md).
-
 ## Next evidence and later features
 
 Keep recording real closed or imported trips. Re-run the chronological replay
-after 8 to 10 weeks of real use. Enable intervals only if they beat both last
-trip's items and top-six staples on held-out top-six hits. Synthetic fixtures
-verify mechanics and cannot establish that result.
+after 8 to 10 weeks of real use. The local replay compares first-three and
+first-six hits and filled slots against current Replay, last trip and staples.
+Equal timestamps stay out of training. Final aliases and preferences may
+include hindsight, reported explicitly. Review improvements manually only
+after eight eligible cutoffs and a win over all three baselines. Synthetic
+fixtures cannot establish a household result.
+
+The companion experiment reveals one held-out item by purchase time and ID,
+then compares a single additional slot with the same three baselines.
+A target must be eligible for Replay, appear together at least three times
+on at least 75% of anchor trips and exceed 1.25 times ordinary popularity.
+Abstentions count as empty slots. This is a local benchmark only.
 
 Android’s **Review your usuals** replaces the six-card suggestion row with a
 one-item review, in rounds of up to ten. Ranking counts distinct appearances in
-the last eight shops, then uses the oldest last purchase to break ties. Add saves
-immediately; Skip is session-only; Undo removes only an unchanged row created by
-the review. Existing items, the last 24 hours of purchases, repeat rules, mute
-and snooze choices are respected. This uses existing data and no model or new
+the last eight shops, then weights more recent shops, then uses the oldest last
+purchase to break ties. Plain Add saves immediately without an amount. On
+Android an optional amount action uses an unambiguous hint. Continue skips
+already reviewed keys in the same list session. Start over clears the skips.
+Undo applies only to the last unchanged row from the current review. Existing
+items, the last 24 hours of purchases, repeat rules, mute and snooze choices are
+respected. This uses existing data and no model or new
 server API. Learned interval predictions remain gated as described above.
+
+On Android, Details can offer a category for an otherwise unclassified item
+when at least three distinct saved corrections agree on a shared word. The
+temporary index uses only local choices for the same account and list, keeps at
+most 200 keys, and resets on process exit or a new correction in another list.
+Changes always require confirmation.
 
 Shopping mode, store aisle order, searched/selected history rebuy, personal
 buy-next-time deferral, pinned essentials and opt-in weekly local reminders are

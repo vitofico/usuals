@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="whats_new_title">Novità</string>
+    <string name="whats_new_unread">Novità non lette</string>
+    <string name="whats_new_latest">Ultime novità</string>
+    <string name="whats_new_earlier">In precedenza</string>
+    <string name="whats_new_badge">Nuovo</string>
+    <string name="whats_new_shortcut_title">Aggiungi un articolo dalla schermata iniziale</string>
+    <string name="whats_new_shortcut_body">Tieni premuta l’icona di Usuals e scegli «Aggiungi voce» per iniziare a scrivere.</string>
+    <string name="whats_new_resume_title">Riprendi da dove hai lasciato</string>
+    <string name="whats_new_resume_body">Continua a rivedere gli acquisti abituali. Se compri spesso la stessa quantità, puoi aggiungerla con un tocco.</string>
+    <string name="whats_new_amount_title">Compra la quantità giusta</string>
+    <string name="whats_new_amount_body">Se una ricetta richiede più di quanto hai in lista, controlla quanto manca prima di cambiare il totale.</string>
+    <string name="whats_new_aegean_title">La palette Egeo</string>
+    <string name="whats_new_aegean_body">Scegli Egeo in Aspetto per avere comandi blu e dettagli terracotta su carta calda o blu notte.</string>
+    <string name="whats_new_artwork_title">Due sfondi illustrati</string>
+    <string name="whats_new_artwork_body">In Aspetto scegli Collage di carta, Stampa a lettere ritagliate o Semplice. Ogni sfondo funziona con qualsiasi palette. Il collage di carta è lo sfondo predefinito.</string>
+    <string name="whats_new_aubergine_title">La nuova palette Melanzana</string>
+    <string name="whats_new_aubergine_body">Melanzana abbina carta calda e antracite ad accenti color prugna. La trovi accanto a Bosco e Marea in Aspetto.</string>
+    <string name="whats_new_density_title">Scegli quanti articoli visualizzare</string>
+    <string name="whats_new_density_body">Scegli tra quattro livelli di spaziatura nel menu della lista. Termina spesa resta a portata di mano dopo la prima spunta.</string>
+    <string name="whats_new_density_action">Trova Densità elenco</string>
+    <string name="whats_new_notifications_title">Ricevi aggiornamenti sulle liste condivise</string>
+    <string name="whats_new_notifications_body">Attiva le notifiche per sapere quando qualcuno aggiunge articoli o termina la spesa.</string>
+</resources>

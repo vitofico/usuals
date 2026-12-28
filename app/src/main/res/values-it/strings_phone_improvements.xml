@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="capture_cancel_voice">Annulla dettatura</string>
+    <string name="capture_start_voice">Avvia dettatura</string>
+    <string name="capture_stop_voice">Ferma dettatura</string>
+    <string name="capture_field_label">Articoli da aggiungere</string>
+    <string name="capture_unrecognized">Nessun articolo riconosciuto. Modifica il testo e riprova.</string>
+    <string name="repeat_use_details">Usa questa quantità, negozio e nota quando si ripete questo articolo</string>
+    <string name="draft_discard_title">Scartare le modifiche?</string>
+    <string name="draft_discard_help">Le modifiche non salvate andranno perse.</string>
+    <string name="draft_discard">Scarta modifiche</string>
+    <string name="draft_keep_editing">Continua a modificare</string>
+    <string name="speech_settings_title">Dettatura</string>
+    <string name="speech_local_only">Usa riconoscimento solo sul dispositivo</string>
+    <string name="speech_local_help">Se il riconoscimento locale non è disponibile, usa la tastiera. Questa scelta non passa mai al servizio di riconoscimento di sistema.</string>
+    <string name="speech_language">Lingua della spesa: %1$s</string>
+    <string name="speech_device_language">Lingua del dispositivo</string>
+    <string name="speech_route_device">La dettatura resta su questo dispositivo.</string>
+    <string name="speech_route_system">La dettatura di sistema può inviare audio al suo fornitore.</string>
+    <string name="speech_route_unavailable">Dettatura locale non disponibile. Puoi usare la tastiera.</string>
+    <string name="pack_delete_confirm">Eliminare “%1$s”?</string>
+    <string name="pack_delete_help">Il gruppo salvato sarà rimosso da questo dispositivo. La lista della spesa non cambia.</string>
+    <string name="reminder_blocked">Il promemoria è attivo, ma le notifiche sono bloccate</string>
+    <string name="widget_unavailable">Lista non disponibile. Apri Usuals per riprovare.</string>
+</resources>

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="capture_cancel_voice">Diktat abbrechen</string>
+    <string name="capture_start_voice">Diktat starten</string>
+    <string name="capture_stop_voice">Diktat beenden</string>
+    <string name="capture_field_label">Hinzuzufügende Artikel</string>
+    <string name="capture_unrecognized">Keine Artikel erkannt. Bearbeite den Text und versuche es erneut.</string>
+    <string name="repeat_use_details">Diese Menge, dieses Geschäft und diese Notiz für Wiederholungen verwenden</string>
+    <string name="draft_discard_title">Änderungen verwerfen?</string>
+    <string name="draft_discard_help">Deine ungespeicherten Änderungen gehen verloren.</string>
+    <string name="draft_discard">Änderungen verwerfen</string>
+    <string name="draft_keep_editing">Weiter bearbeiten</string>
+    <string name="speech_settings_title">Diktat</string>
+    <string name="speech_local_only">Nur Erkennung auf dem Gerät verwenden</string>
+    <string name="speech_local_help">Wenn die Erkennung auf dem Gerät fehlt, verwende die Tastatur. Diese Auswahl wechselt niemals zum Spracherkennungsdienst des Systems.</string>
+    <string name="speech_language">Einkaufssprache: %1$s</string>
+    <string name="speech_device_language">Gerätesprache</string>
+    <string name="speech_route_device">Das Diktat bleibt auf diesem Gerät.</string>
+    <string name="speech_route_system">Das Systemdiktat kann Audio an seinen Anbieter senden.</string>
+    <string name="speech_route_unavailable">Diktat auf dem Gerät nicht verfügbar. Verwende die Tastatur.</string>
+    <string name="pack_delete_confirm">„%1$s“ löschen?</string>
+    <string name="pack_delete_help">Die gespeicherte Packliste wird von diesem Gerät entfernt. Deine Einkaufsliste bleibt unverändert.</string>
+    <string name="reminder_blocked">Die Erinnerung ist aktiv, aber Benachrichtigungen sind gesperrt</string>
+    <string name="widget_unavailable">Liste nicht verfügbar. Öffne Usuals, um es erneut zu versuchen.</string>
+</resources>

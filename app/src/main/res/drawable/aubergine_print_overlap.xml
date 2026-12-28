@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated from web/assets/aubergine-print.svg by scripts/sync-brand-assets. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="828dp" android:height="207dp" android:viewportWidth="828" android:viewportHeight="207">
+    <group android:translateX="0" android:translateY="0">
+        <path android:pathData="M425 176C465 140 514 113 565 95 584 123 602 164 619 207H454C444 196 435 186 425 176Z" android:fillColor="#FFFFFFFF" />
+    </group>
+</vector>

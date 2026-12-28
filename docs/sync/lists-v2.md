@@ -7,6 +7,21 @@ field names. Errors are `{"code":"<code>"}` with the HTTP status listed.
 
 ## Authentication
 
+`GET /v1/capabilities` is public and returns `{"serverId":"...","historyDeletion":true}`
+on servers supporting saved-shop deletion. A missing route or false capability
+means unsupported. This separate response keeps `/v1/instance` readable by older
+clients that strictly decode its existing fields. Android binds cached support
+to the connected credential and server identity, so verified devices can queue
+deletions offline.
+
+New clients may opt into `GET /v1/capabilities/2`. It returns
+`{"serverId":"...","features":["historyDeletion","occasionPacks"]}`.
+Ignore unknown names. Verify the server ID and require the expected field types.
+Only HTTP 404 permits falling back to the original probes. Keep both existing
+response shapes unchanged for strict readers. Android probes this catalog when
+checking uncached history deletion support and keeps the existing instance probe
+for occasion packs.
+
 Every route below accepts either:
 
 - a phone: `Authorization: Bearer <native credential>` from the connect flow, or
@@ -75,6 +90,19 @@ The counter is advanced while holding a lock on one row, so a reader never sees 
 higher `seq` committed before a lower one.
 
 ## Lists
+
+The `delete_trip` intent takes only `{"tripId":"..."}`. Owners and editors may
+remove a saved shop and all its purchases for everyone. Active rows and repeat
+rules are unchanged, and the original Finish undo cannot restore the shop.
+Imported shops and shops older than the resend horizon can also be removed.
+Deleting an absent shop is a no-op. The reducer retains deleted trip IDs in
+`preferences["usuals:deleted-trips"]`, mapping each to its deletion intent ID.
+This metadata preserves the existing projection envelope, is excluded from
+item preferences and shopping archives, and prevents a stale finish or import
+from recreating the deleted shop after a restart or resend-horizon expiry.
+Snapshot validation checks its bounds and disallows trips or purchases that
+refer to deleted shops. Saved receipt photos remain device-local and are
+pruned when the corresponding history is read or exported.
 
 `PUT /api/lists/{id}` with `CreateList` creates a list owned by the caller with
 that projection (validated as a snapshot, at most 7 MB encoded). A new empty list
@@ -217,6 +245,23 @@ tells its user to update: `/v1/households*`, `/v1/invites*`, `/v1/join-requests`
 `/v1/lists/*`, `/v1/devices/*`, `/v1/changes`, `/v1/account/households`,
 `/api/households` and `/api/devices/link`.
 
+## Capture and archive compatibility
+
+A capture with incompatible nonempty notes, barcodes or store tags records a
+`variant` conflict before combining quantities. Existing clients can display
+this as a generic conflict. Upgrade the server alongside the clients because
+an older server still applies its previous quantity merge rules. Alias source
+names, including `schema`, are data inside an alias map. Version checks still
+apply to the command and nested shopping records.
+
+An Android backup keeps item identity keys of up to 1,000 characters, separate
+from record IDs. For old purchases with an empty key, restore derives a key
+from the display name. When that yields no letters or digits, the fallback
+`legacy-purchase:<purchase ID>` keeps that record distinct. Preview and import
+use the same rule. A version 1 restore can resume only on the list selected
+when it was staged. For an older pending restore without a destination, discard
+the pending recovery, select the intended list and review the file again.
+
 ## Clients
 
 **Phone.** Each synced list keeps the last server `SharedList` (confirmed) and an
@@ -275,3 +320,20 @@ category or repeat rule is preserved. Repeated intent ids retain normal reducer
 idempotence. Unknown kinds are terminal `rejected` results. Deploy support on the
 server before clients use this command; clients gate account-list writes on the
 capability. Pack definitions remain local and do not enter list projections.
+
+### Checkout conflicts and repeat details
+
+A finish keeps one conflict record under its intent id. For a single stale row
+the incoming candidate and current facts remain direct objects. For multiple
+stale rows, both objects contain a `rows` array in candidate order. Each entry
+in the incoming array is the submitted candidate. The same index in the current
+array holds the corresponding facts, or an empty object for a missing row.
+One dismissal acknowledges the group.
+
+A repeat can include the saved `quantity`, `unit`, `store` and `note` when
+the new row is created. These initial facts keep the row eligible for undo.
+A later capture that changes the row protects the user's changes from undo.
+The canonical preference wins over aliased preferences, then ties use the
+lexicographically first alias. Aliased purchases participate in the same
+latest-purchase check on the phone and server. Upgrade both reducers together
+so an older server does not omit saved repeat details.

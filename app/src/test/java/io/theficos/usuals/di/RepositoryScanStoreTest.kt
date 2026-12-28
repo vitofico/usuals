@@ -39,6 +39,13 @@ class RepositoryScanStoreTest {
     private fun store(enabled: () -> Boolean, enricher: () -> ProductEnricher) =
         RepositoryScanStore(items, history, enabled, enricher, BarcodeCategories(classifier))
 
+    @Test fun `confirming a scan retains the quantity reviewed offline`() = runTest {
+        val scans = store({ false }) { error("lookup must remain offline") }
+        val id = scans.add(scans.lookup(code), "milk", Quantity(2.0, MeasureUnit.PACK))
+        assertThat(items.find(id)!!.quantity).isEqualTo(Quantity(2.0, MeasureUnit.PACK))
+        assertThat(items.find(id)!!.gtin).isEqualTo(code)
+    }
+
     @Test fun `off means the network client is never constructed and a confirmed name adds the product`() = runTest {
         var constructed = 0
         val scans = store({ false }) { constructed++; error("network must stay disconnected") }

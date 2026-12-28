@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="capture_listed">Auf der Liste %1$s</string>
+    <string name="capture_gap">Es fehlen %1$s</string>
+    <string name="capture_shortcut">Hinzufügen</string>
+    <string name="capture_replace">Aktuelle Änderungen durch den neuen Inhalt ersetzen?</string>
+    <string name="capture_replace_action">Ersetzen</string>
+    <string name="capture_retry">Rest erneut versuchen</string>
+    <string name="capture_failed">Import unterbrochen. Gespeichert oder bereits gelistet %1$d. Ausstehend %2$d.</string>
+    <string name="capture_progress">Import %1$d / %2$d</string>
+    <string name="capture_incomplete">Prüfe den restlichen Text vor dem Hinzufügen.</string>
+    <string name="capture_excerpt">Rezeptauszug</string>
+    <string name="capture_truncated">Nur die ersten 30.000 Zeichen werden angezeigt.</string>
+    <string name="capture_direct">Das Modell sendet diesen Auszug an %1$s.</string>
+    <string name="capture_routed">Das Modell sendet diesen Auszug über %1$s an %2$s.</string>
+    <string name="capture_local">Zeilen auf diesem Gerät prüfen</string>
+    <string name="capture_set_total">Gesamtmenge festlegen</string>
+    <string name="capture_confirm">%1$s in der Liste jetzt von %2$s auf %3$s ändern?</string>
+    <string name="capture_changed">Gesamtmenge nicht geändert. Prüfe die aktuelle Liste und versuche es erneut.</string>
+    <string name="capture_excerpt_count">%1$d / 30 000</string>
+    <string name="variant_barcode">Barcode</string>
+    <string name="variant_separate">Unter neuem Namen hinzufügen</string>
+</resources>

@@ -10,6 +10,47 @@ class CaptureReuseTest {
         put("proposedId", "row-$id"); put("key", "milk"); put("name", "Milk")
         put("quantity", "2.0"); put("unit", "LITRE"); put("normalizerVersion", 1)
     })
+    @Test fun conflictingVariantPreservesBothRequestsWithoutSumming() {
+        for ((key, a, b) in listOf(Triple("note", "whole", "skim"), Triple("store", "Market", "Bakery"),
+            Triple("gtin", "4006381333931", "3017620422003"))) {
+            fun variant(id: String, value: String) = capture(id, false).let {
+                it.copy(payload = JsonObject(it.payload + (key to JsonPrimitive(value))))
+            }
+            val first = reducer.apply(Projection(), variant("first", a)).projection
+            val command = variant("second", b)
+            val conflict = reducer.apply(first, command)
+            assertThat(conflict.outcome).isEqualTo(Outcome.CONFLICT)
+            assertThat(conflict.projection.rows).isEqualTo(first.rows)
+            assertThat(conflict.projection.conflicts.getValue("second")).isEqualTo(
+                Conflict(command.payload, first.rows.getValue("row-first").facts, "variant"))
+            val restored = Wire.json.decodeFromString<Projection>(SnapshotCodec.encode(conflict.projection).decodeToString())
+            assertThat(reducer.apply(restored, command).outcome).isEqualTo(Outcome.NO_OP)
+            val matched = reducer.apply(first, variant("match", a))
+            assertThat(matched.projection.rows.getValue("row-first").facts.getValue("quantity").jsonPrimitive.content).isEqualTo("4.0")
+        }
+    }
+
+    @Test fun aliasWordsDoNotOverrideSchemaChecksOnActualRecords() {
+        val first = reducer.apply(Projection(), capture("first")).projection
+        val edit = Intent("edit", "home", "edit", buildJsonObject {
+            put("target", "row-first")
+            put("changes", buildJsonObject { put("note", "skim") })
+            put("expected", buildJsonObject { put("note", JsonNull) })
+            put("aliasDelta", buildJsonObject { put("schema", "notebook"); put("normalizerVersion", "book") })
+        })
+        val result = reducer.apply(first, edit)
+        assertThat(result.outcome).isEqualTo(Outcome.APPLIED)
+        assertThat(result.projection.aliases["schema"]).isEqualTo("notebook")
+        val future = edit.copy(payload = JsonObject(edit.payload + ("changes" to buildJsonObject { put("normalizerVersion", 2) })))
+        assertThat(reducer.apply(first, future)).isEqualTo(Reduction(first, Outcome.UPGRADE_REQUIRED))
+        assertThat(reducer.apply(first, edit.copy(schema = 2))).isEqualTo(Reduction(first, Outcome.UPGRADE_REQUIRED))
+        val blank = edit.copy(payload = buildJsonObject {
+            put("target", "row-first"); put("expected", buildJsonObject { put("name", "first") })
+            put("changes", buildJsonObject { put("name", "🥛"); put("key", "") })
+        })
+        assertThat(reducer.apply(first, blank).outcome).isEqualTo(Outcome.REJECTED)
+    }
+
     @Test fun concurrentAddAgainNeverChangesAnExistingQuantityOrCreatesARedirect() {
         val first = reducer.apply(Projection(), capture("first"))
         assertThat(first.outcome).isEqualTo(Outcome.APPLIED)

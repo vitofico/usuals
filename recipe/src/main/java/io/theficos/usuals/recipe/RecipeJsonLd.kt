@@ -2,11 +2,15 @@ package io.theficos.usuals.recipe
 
 import kotlinx.serialization.json.*
 
-data class RecipeDocument(val title: String?, val ingredients: List<String>, val servings: String?, val instructions: List<String>, val checked: Set<Int> = emptySet())
+data class RecipeDocument(val title: String?, val ingredients: List<String>, val servings: String?, val instructions: List<String>, val checked: Set<Int> = emptySet(), val sourceIngredientCount: Int = ingredients.size)
 
 /** Reads embedded data only. No scripts execute and no linked context is fetched. */
 class RecipeJsonLd {
-    fun extract(html: String): RecipeDocument? {
+    fun extract(html: String): RecipeDocument? = extractAll(html).firstOrNull()
+
+    fun extractAll(html: String): List<RecipeDocument> {
+        val documents = mutableListOf<RecipeDocument>()
+        val seen = mutableSetOf<RecipeDocument>()
         for (script in SCRIPT.findAll(html)) {
             if (!JSON_TYPE.containsMatchIn(script.groupValues[1])) continue
             val data = runCatching { Json.parseToJsonElement(script.groupValues[2].trim().removePrefix("<!--").removeSuffix("-->")) }.getOrNull() ?: continue
@@ -14,14 +18,17 @@ class RecipeJsonLd {
                 val types = strings(node["@type"])
                 if (types.none { it.substringAfterLast('/').substringAfterLast('#') == "Recipe" }) continue
                 val ingredients = ingredients(node["recipeIngredient"] ?: node["ingredients"]).map(HtmlText::clean)
-                    .filter { it.isNotBlank() }.take(150)
+                    .filter { it.isNotBlank() }
                 if (ingredients.isEmpty()) continue
-                return RecipeDocument(strings(node["name"]).firstOrNull()?.let(HtmlText::clean), ingredients,
-                    strings(node["recipeYield"]).distinct().joinToString(", ").ifBlank { null },
-                    instructions(node["recipeInstructions"]).map(HtmlText::clean).filter { it.isNotBlank() }.take(150))
+                val methods = instructions(node["recipeInstructions"]).map(HtmlText::clean).filter { it.isNotBlank() }
+                val document = RecipeDocument(strings(node["name"]).firstOrNull()?.let(HtmlText::clean), ingredients.take(150),
+                    strings(node["recipeYield"]).map(HtmlText::clean).distinct().joinToString(", ").ifBlank { null },
+                    methods.take(150), sourceIngredientCount = ingredients.size)
+                if (seen.add(document.copy(ingredients = ingredients, instructions = methods))) documents += document
+                if (documents.size == 12) return documents
             }
         }
-        return null
+        return documents
     }
 
     private fun objects(value: JsonElement, depth: Int = 0): Sequence<JsonObject> = sequence {
@@ -43,8 +50,8 @@ class RecipeJsonLd {
     private fun ingredients(value: JsonElement?): List<String> = when (value) {
         is JsonArray -> value.flatMap(::ingredients)
         is JsonObject -> if (value.containsKey("itemListElement")) ingredients(value["itemListElement"]) else {
-            val line = listOf("value", "unitText", "name").flatMap { strings(value[it]) }.joinToString(" ")
-            listOf(line.ifBlank { strings(value["text"]).joinToString(" ") })
+            val name = strings(value["name"]).filter(String::isNotBlank).ifEmpty { strings(value["text"]) }
+            listOf((strings(value["value"]) + strings(value["unitText"]) + name).joinToString(" "))
         }
         else -> strings(value)
     }
@@ -57,23 +64,25 @@ class RecipeJsonLd {
 
     companion object {
         private val SCRIPT = Regex("<script\\b([^>]*)>([\\s\\S]*?)</script\\s*>", RegexOption.IGNORE_CASE)
-        private val JSON_TYPE = Regex("\\btype\\s*=\\s*['\"]application/ld\\+json(?:\\s*;[^'\"]*)?['\"]", RegexOption.IGNORE_CASE)
+        private val JSON_TYPE = Regex("""(?:^|\s)type\s*=\s*(?:['"]application/ld\+json(?:\s*;[^'"]*)?['"]|application/ld\+json(?=\s|$))""", RegexOption.IGNORE_CASE)
     }
 }
 
 internal object HtmlText {
     private val script = Regex("<(script|style|noscript)\\b[^>]*>[\\s\\S]*?</\\1\\s*>", RegexOption.IGNORE_CASE)
     private val tags = Regex("<[^>]+>")
-    private val entities = Regex("&(#x[0-9a-fA-F]+|#[0-9]+|[A-Za-z]+);")
-    fun clean(raw: String): String = entities.replace(tags.replace(raw, " ")) { match ->
+    private val entities = Regex("&(#x[0-9a-fA-F]+|#[0-9]+|[A-Za-z][A-Za-z0-9]*);")
+    fun clean(raw: String): String = plain(raw).take(2000)
+    private fun plain(raw: String): String = entities.replace(tags.replace(raw, " ")) { match ->
         val key = match.groupValues[1]
         val numeric = when { key.startsWith("#x") -> key.drop(2).toIntOrNull(16); key.startsWith('#') -> key.drop(1).toIntOrNull(); else -> null }
         if (numeric != null && Character.isValidCodePoint(numeric)) String(Character.toChars(numeric))
-        else mapOf("amp" to "&", "quot" to "\"", "apos" to "'", "nbsp" to " ", "lt" to "<", "gt" to ">").getOrDefault(key, match.value)
-    }.replace(Regex("\\s+"), " ").trim().take(2000)
+        else mapOf("frac12" to "½", "frac14" to "¼", "frac34" to "¾", "frac13" to "⅓", "frac23" to "⅔",
+            "frac18" to "⅛", "frac38" to "⅜", "frac58" to "⅝", "frac78" to "⅞", "amp" to "&", "quot" to "\"", "apos" to "'", "nbsp" to " ", "lt" to "<", "gt" to ">").getOrDefault(key, match.value)
+    }.replace(Regex("\\s+"), " ").trim()
 
     fun prose(html: String): String {
         val body = script.replace(html, " ").replace(Regex("<[^>]+>"), "\n")
-        return body.lineSequence().map(::clean).filter { it.isNotBlank() }.joinToString("\n").take(30_000)
+        return body.lineSequence().map(::plain).filter { it.isNotBlank() }.joinToString("\n")
     }
 }

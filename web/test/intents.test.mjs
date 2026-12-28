@@ -33,15 +33,16 @@ test("a capture carries the aliased canonical key and goes after the last item",
 
 test("check, edit and delete are guarded by the revisions this browser saw", () => {
   const item = row("bread", { note: "rye" }, { revisions: { name: "n1", check: "c1", quantity: "q1" } });
-  assert.deepEqual(check(item, true, 50), { target: "bread", expected: { check: "c1" }, checked: true, checkedAt: 50, updatedAt: 50 });
-  assert.deepEqual(check(item, false, 60), { target: "bread", expected: { check: "c1" }, checked: false, checkedAt: null, updatedAt: 60 });
+  assert.deepEqual(check(item, true, 50), { target: "bread", expected: { check: "c1", lifecycle: "l-bread" }, checked: true, checkedAt: 50, updatedAt: 50 });
+  assert.deepEqual(check(item, false, 60), { target: "bread", expected: { check: "c1", lifecycle: "l-bread" }, checked: false, checkedAt: null, updatedAt: 60 });
   assert.deepEqual(edit(item, { name: "Bread", key: "bread", quantity: "2.0", unit: "PIECE", store: "Bakery" }, 70), {
     target: "bread",
     changes: { name: "Bread", key: "bread", quantity: "2.0", unit: "PIECE", store: "Bakery", updatedAt: 70 },
-    expected: { name: "n1", quantity: "q1", store: null },
+    expected: { name: "n1", quantity: "q1", store: null, lifecycle: "l-bread" },
   });
-  assert.deepEqual(remove(item, 80), { target: "bread", expected: { lifecycle: "l-bread" }, deletedAt: 80, updatedAt: 80 });
-  assert.deepEqual(remove({ ...item, lifecycle: undefined }, 80).expected, { lifecycle: null });
+  const guarded = { name: "n1", quantity: "q1", check: "c1", note: null, store: null, rawText: null, position: null };
+  assert.deepEqual(remove(item, 80), { target: "bread", expected: { ...guarded, lifecycle: "l-bread" }, deletedAt: 80, updatedAt: 80 });
+  assert.deepEqual(remove({ ...item, lifecycle: undefined }, 80).expected, { ...guarded, lifecycle: null });
   assert.deepEqual(rename(projection([]), "Weekly shop"), { name: "Weekly shop", expected: "rev-name" });
   assert.deepEqual(rename(projection([], { nameRevision: undefined }), "First"), { name: "First", expected: null });
 });

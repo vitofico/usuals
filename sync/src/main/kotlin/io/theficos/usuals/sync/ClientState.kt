@@ -11,6 +11,7 @@ interface SyncStateStore {
 @Serializable data class ClientState(
     val connection: ServerConnection? = null,
     val connecting: PendingConnection? = null,
+    val requiresUploadApproval: Boolean = false,
 ) {
     override fun toString() = "ClientState([redacted])"
     companion object {

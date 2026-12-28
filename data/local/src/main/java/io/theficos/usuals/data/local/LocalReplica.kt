@@ -8,6 +8,7 @@ import io.theficos.usuals.sync.*
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.*
+import java.lang.ref.WeakReference
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.*
@@ -17,7 +18,9 @@ import kotlinx.coroutines.flow.*
  * shows the server's confirmed projection with its pending intents applied on top; a local list's
  * intents are confirmed as they are made.
  */
-class LocalReplica(private val database: UsualsDatabase, private val reducer: Reducer = Reducer(NORMALIZER_VERSION), private val newId: () -> String = { UUID.randomUUID().toString() }) {
+class LocalReplica(private val database: UsualsDatabase, private val reducer: Reducer = Reducer(NORMALIZER_VERSION),
+    private val measure: ((String, Long) -> Unit)? = null, private val newId: () -> String = { UUID.randomUUID().toString() }) {
+    private var exitingAccount = false
     private val json = Json { encodeDefaults = true }
     /** The stored list is decoded only when its text changes; an outbox change reads just the commands of the conflicts shown. */
     fun observeStatus(scope: String): Flow<ReplicaStatus> = combine(database.syncDao().observeOutbox(scope), database.syncDao().observeOptimistic(scope).distinctUntilChanged().map { decode(it) },
@@ -28,12 +31,41 @@ class LocalReplica(private val database: UsualsDatabase, private val reducer: Re
         val rejected = state?.rejected.orEmpty().mapValues { (id, code) -> Conflict(commands[id]?.payload ?: JsonObject(emptyMap()), JsonObject(emptyMap()), code) }
         ReplicaStatus(outbox.count { !it.acknowledged && it.intentId !in dismissed }, (state?.conflicts.orEmpty() + rejected).filterKeys { it in owned && it !in dismissed }.map { (id, conflict) ->
             val original = commands[id]
+            val submitted = conflict.incoming["rows"] as? JsonArray
+            val previous = conflict.current["rows"] as? JsonArray
+            if (original?.kind == "finish" && submitted != null && previous != null) {
+                val rows = submitted.zip(previous).map { (requested, current) ->
+                    ReplicaConflict(id, null, current.jsonObject.scalarValues(),
+                        requested.jsonObject.getValue("facts").jsonObject.scalarValues(), "finish")
+                }
+                return@map ReplicaConflict(id, null, emptyMap(), emptyMap(), "finish", rows = rows)
+            }
             val target = if (original?.kind == "alias") null else original?.payload?.string("target")?.let { state?.redirects?.get(it) ?: it } ?:
-                state?.rows?.values?.firstOrNull { it.facts.string("name") == conflict.current.string("name") }?.id
+                state?.let { projection -> projection.rows.values.firstOrNull { !it.archived && it.id !in projection.tombstones &&
+                    it.facts.string("name") == conflict.current.string("name") &&
+                    (conflict.code != "variant" || it.facts["checked"]?.jsonPrimitive?.booleanOrNull != true) }?.id }
             ReplicaConflict(id, target, conflict.current.scalarValues(),
-                ((if (original?.kind == "alias") conflict.incoming["delta"] as? JsonObject else conflict.incoming["facts"] as? JsonObject) ?: conflict.incoming).scalarValues(), original?.kind.orEmpty())
+                ((if (original?.kind == "alias") conflict.incoming["delta"] as? JsonObject else conflict.incoming["facts"] as? JsonObject) ?: conflict.incoming).scalarValues(), original?.kind.orEmpty(), conflict.code == "variant")
         })
     }.flowOn(Dispatchers.Default)
+    /** Add the reviewed variant once, without increasing another row during a concurrent capture. */
+    suspend fun addVariant(scope: String, id: String, name: String) = database.withTransaction {
+        require(scope == database.listDao().selected() && database.listDao().find(scope)?.archived == false)
+        val state = projection(scope)
+        val conflict = requireNotNull(state.conflicts[id])
+        require(conflict.code == "variant" && id !in database.syncDao().dismissals(scope))
+        val key = ItemIdentity.resolve(Normalizer.normalize(name), state.aliases)
+        require(key.isNotBlank() && name.trim().length <= 1000)
+        require(state.rows.values.none { !it.archived && it.id !in state.tombstones && it.facts["checked"]?.jsonPrimitive?.booleanOrNull != true &&
+            ItemIdentity.resolve(it.facts.string("key").orEmpty(), state.aliases) == key })
+        val facts = JsonObject(conflict.incoming - "proposedId" + mapOf("name" to JsonPrimitive(name.trim()),
+            "key" to JsonPrimitive(key), "checked" to JsonPrimitive(false)))
+        val patch = buildJsonObject {
+            put("id", newId()); put("facts", facts); put("expectedLifecycle", JsonNull); put("expected", buildJsonObject {})
+        }
+        check(submitTo(scope, "import", buildJsonObject { put("rows", JsonArray(listOf(patch))) }).outcome == Outcome.APPLIED)
+        dismissConflict(id)
+    }
     suspend fun dismissConflict(id: String) = database.withTransaction {
         val scope = database.listDao().selected()
         val dao = database.syncDao()
@@ -61,8 +93,10 @@ class LocalReplica(private val database: UsualsDatabase, private val reducer: Re
         submitAll(scope, kind, payloads, saved, saved ?: seed(scope))
     }
     private suspend fun submitAll(scope: String, kind: String, payloads: List<JsonObject>, saved: Projection?, before: Projection): List<Reduction> {
+        check(!exitingAccount) { "account_exiting" }
         val synced = database.listDao().find(scope)?.synced == true
         var after = before
+        val started = if (measure == null) 0L else System.nanoTime()
         val results = payloads.map { payload ->
             val intent = Intent(newId(), scope, kind, payload, normalizer = NORMALIZER_VERSION)
             val result = reducer.apply(after, intent)
@@ -71,11 +105,21 @@ class LocalReplica(private val database: UsualsDatabase, private val reducer: Re
             database.syncDao().enqueue(OutboxEntity(scope, intent.id, database.syncDao().nextOrdinal(scope), json.encodeToString(intent), acknowledged = !synced))
             result
         }
+        val reduced = if (measure == null) 0L else System.nanoTime()
         materialize(scope, before, after)
+        val encoding = if (measure == null) 0L else System.nanoTime()
         val encoded = json.encodeToString(after)
-        save(scope, optimistic = true, encoded)
+        val writing = if (measure == null) 0L else System.nanoTime()
+        save(scope, optimistic = true, encoded, after)
         // A synced list's confirmed copy changes only with a server answer, and both copies are stored together.
         if (!synced) save(scope, optimistic = false, encoded) else if (saved == null) save(scope, optimistic = false, json.encodeToString(before))
+        measure?.let { record ->
+            val end = System.nanoTime()
+            record("reduceAndEnqueue", reduced - started)
+            record("materialize", encoding - reduced)
+            record("encode", writing - encoding)
+            record("projectionWrite", end - writing)
+        }
         return results
     }
     suspend fun setColor(scope: String, color: io.theficos.usuals.model.ListColor?, expected: String?): Reduction = database.withTransaction {
@@ -115,10 +159,11 @@ class LocalReplica(private val database: UsualsDatabase, private val reducer: Re
     /** Synced lists the server has yet to create or that have pending intents, in creation order. */
     suspend fun outgoing(): List<ListEntity> = database.withTransaction {
         val pending = database.syncDao().pendingLists().toSet()
-        database.listDao().all().filter { it.synced && (!it.created || it.id in pending) }
+        database.listDao().all().filter { it.synced && (!it.created || (it.archived && it.seq == 0L) || it.id in pending) }
     }
     /** How many changes and uncreated lists have not reached the server. */
-    suspend fun unsent(): Int = database.withTransaction { outgoing().sumOf { list -> pendingIntents(list.id, Int.MAX_VALUE).size + if (list.created) 0 else 1 } }
+    suspend fun unsent(): Int = pendingCounts().total
+    suspend fun pendingCounts(): PendingCounts = database.syncDao().pendingCounts()
     /** What creating [list] on the server sends: the state it was last confirmed with. */
     suspend fun creation(list: String): Projection = database.withTransaction {
         stored(list, optimistic = false) ?: seed(list)
@@ -128,9 +173,32 @@ class LocalReplica(private val database: UsualsDatabase, private val reducer: Re
         val dao = database.syncDao()
         val dismissed = dao.dismissals(list).toSet()
         val accepted = stored(list, optimistic = false)?.seen.orEmpty()
-        dao.unacknowledged(list).asSequence().filter { it.intentId !in dismissed }
-            .map { json.decodeFromString<Intent>(it.command) }
-            .filter { accepted[it.id] == null || accepted[it.id] == it }.take(limit).toList()
+        val blocked = dao.failures(list).flatMap { failed ->
+            val source = json.decodeFromString<Intent>(failed.command)
+            listOf(source.id) + producedIds(source.payload)
+        }.toMutableSet()
+        buildList {
+            for (record in dao.unacknowledged(list)) {
+                val source = json.decodeFromString<Intent>(record.command)
+                if (record.intentId in dismissed || (accepted[source.id] != null && accepted[source.id] != source)) continue
+                if (references(source.payload, blocked)) {
+                    blocked += source.id
+                    blocked += producedIds(source.payload)
+                } else if (size < limit) add(source)
+            }
+        }
+    }
+    private fun references(value: JsonElement, ids: Set<String>): Boolean = when (value) {
+        is JsonObject -> value.values.any { references(it, ids) }
+        is JsonArray -> value.any { references(it, ids) }
+        is JsonPrimitive -> value.isString && value.content in ids
+    }
+    private fun producedIds(payload: JsonObject): List<String> = buildList {
+        payload.string("proposedId")?.let(::add)
+        payload.string("tripId")?.let(::add)
+        for (field in listOf("rows", "trips", "purchases")) (payload[field] as? JsonArray).orEmpty().forEach { entry ->
+            (entry as? JsonObject)?.string("id")?.let(::add)
+        }
     }
     /** A server answer: [acknowledged] intents stop being pending, and the list becomes confirmed unless a newer one is stored. */
     suspend fun accept(server: SharedList, acknowledged: Collection<String> = emptyList()) = database.withTransaction {
@@ -138,18 +206,66 @@ class LocalReplica(private val database: UsualsDatabase, private val reducer: Re
         store(server, force = false)
         keepSelection()
     }
-    /** Drops pending intents the server can never take, so later ones can still be sent. */
-    suspend fun discard(list: String, intents: Collection<String>) = database.withTransaction {
-        database.syncDao().acknowledge(list, intents)
-        val before = stored(list, optimistic = true) ?: return@withTransaction
+    /** Only the feed can introduce a list. A stale mutation reply must never undo a removal or reset. */
+    suspend fun acceptMutation(server: SharedList, epoch: String?, acknowledged: Collection<String> = emptyList(),
+        restoring: Boolean = false) = database.withTransaction {
+        val existing = database.listDao().find(server.id) ?: return@withTransaction
+        if (epoch != null && epoch != feedEpoch()) return@withTransaction
+        if (restoring && existing.seq == 0L && existing.archived) database.listDao().update(existing.copy(archived = false))
+        accept(server, acknowledged)
+    }
+    suspend fun feedEpoch() = cursor()?.substringBeforeLast('.')
+
+    /** Moves an unsendable command out of the retry queue while retaining its optimistic facts. */
+    suspend fun fail(list: String, intent: Intent, code: String) = database.withTransaction {
+        val queued = database.syncDao().intents(list, listOf(intent.id)).singleOrNull() ?: return@withTransaction
+        database.syncDao().fail(FailedIntentEntity(list, intent.id, queued.ordinal, json.encodeToString(intent), code))
+        database.syncDao().removeIntent(list, intent.id)
+    }
+    suspend fun failures(): List<FailedIntentEntity> = database.syncDao().failures()
+    /** Refused transport commands keep their id and ordinal, preserving every dependent revision guard. */
+    suspend fun retryFailure(list: String, id: String, name: String? = null) = database.withTransaction {
+        val failed = database.syncDao().failures(list).firstOrNull { it.intentId == id } ?: return@withTransaction
+        check(!exitingAccount) { "account_exiting" }
+        val source = json.decodeFromString<Intent>(failed.command)
+        val payload = if (name == null) source.payload else {
+            require(name.isNotBlank() && name.length <= 500)
+            require(source.kind in setOf("capture", "reuse", "pack"))
+            val aliases = projection(list).aliases
+            val key = ItemIdentity.key(name.trim(), Normalizer.normalize(name), source.payload.string("gtin")?.let(io.theficos.usuals.model.Gtin::parse), aliases)
+            JsonObject(source.payload + mapOf("name" to JsonPrimitive(name.trim()), "key" to JsonPrimitive(key)))
+        }
+        val before = projection(list)
+        database.syncDao().removeFailure(list, id)
+        database.syncDao().enqueue(OutboxEntity(list, source.id, failed.ordinal, json.encodeToString(source.copy(payload = payload))))
         val after = rebase(list, requireNotNull(stored(list, optimistic = false)))
         materialize(list, before, after)
         save(list, optimistic = true, json.encodeToString(after))
     }
+    suspend fun discardFailure(list: String, id: String) = database.withTransaction {
+        val before = projection(list)
+        database.syncDao().removeFailure(list, id)
+        val after = rebase(list, requireNotNull(stored(list, optimistic = false)))
+        materialize(list, before, after)
+        save(list, optimistic = true, json.encodeToString(after))
+    }
+    /** Serializes with local submissions, so a command already in flight is counted before exit. */
+    suspend fun beginAccountExit(force: Boolean, adoptLocal: Boolean = false): Int = database.withTransaction {
+        exitingAccount = true
+        try {
+            if (adoptLocal) adoptLocalLists()
+            val remaining = unsent()
+            if (remaining > 0 && !force) exitingAccount = false
+            remaining
+        } catch (failure: Throwable) { exitingAccount = false; throw failure }
+    }
+    suspend fun endAccountExit() = database.withTransaction { exitingAccount = false }
     /** One feed page and its cursor commit together; the last page of a reset drops the lists it did not return. */
-    suspend fun applyPage(page: ListChanges) = database.withTransaction {
+    suspend fun applyPage(page: ListChanges, voluntary: Set<String> = emptySet()) = database.withTransaction {
+        var undelivered = 0
         val lists = database.listDao()
-        var resetting = database.syncDao().feed()?.resetting ?: false
+        val previous = database.syncDao().feed()
+        var resetting = previous?.resetting ?: false
         if (page.reset) {
             resetting = true
             for (list in lists.all()) if (list.synced && list.created) lists.update(list.copy(stale = true))
@@ -157,23 +273,31 @@ class LocalReplica(private val database: UsualsDatabase, private val reducer: Re
         val entries: List<Pair<Long, Any>> = page.lists.map { it.seq to it } + page.removed.map { it.seq to it }
         for ((seq, entry) in entries.sortedBy { it.first }) when (entry) {
             is SharedList -> store(entry, force = resetting)
-            is RemovedList -> lists.find(entry.id)?.takeIf { it.synced && seq >= it.seq }?.let { drop(it.id) }
+            is RemovedList -> lists.find(entry.id)?.takeIf { it.synced && seq >= it.seq }?.let { undelivered += dropRemote(it.id, voluntary) }
         }
         if (!page.hasMore && resetting) {
-            for (list in lists.all()) if (list.stale) drop(list.id)
+            for (list in lists.all()) if (list.stale) undelivered += dropRemote(list.id, voluntary)
             resetting = false
         }
         // Only a synced list that is not archived replaces the blank one, or an account whose lists are all archived would loop.
         if (lists.all().any { it.synced && !it.archived }) for (list in lists.all()) if (unused(list)) drop(list.id)
         keepSelection()
-        database.syncDao().saveFeed(FeedEntity(cursor = page.cursor, resetting = resetting))
+        val next = FeedEntity(cursor = page.cursor, resetting = resetting)
+        if (next != previous) database.syncDao().saveFeed(next)
+        undelivered
+    }
+    suspend fun dropRemote(list: String, voluntary: Set<String> = emptySet()): Int = database.withTransaction {
+        val pending = if (list in voluntary) 0 else database.syncDao().remoteRemovalCount(list)
+        drop(list)
+        pending
     }
     suspend fun cursor(): String? = database.syncDao().feed()?.cursor
     suspend fun resetting(): Boolean = database.syncDao().feed()?.resetting == true
     /** The server gave this id to someone else: the same contents continue under a new id, as a list to create. */
-    suspend fun copyAsNew(source: String): String = database.withTransaction {
+    suspend fun copyAsNew(source: String, beforeCopy: suspend (String) -> Unit = {}): String = database.withTransaction {
         val original = requireNotNull(database.listDao().find(source))
         val id = newId()
+        beforeCopy(id)
         database.listDao().insert(ListEntity(id, original.name, original.archiveSource, synced = original.synced, archived = original.archived, color = original.color))
         copyTo(source, id)
         database.historyDao().saveLocalPreferences(database.historyDao().preferences(source).map { LocalPreferenceEntity(id, it.key, it.muted, it.snoozedUntil) })
@@ -192,7 +316,7 @@ class LocalReplica(private val database: UsualsDatabase, private val reducer: Re
     /** Removes a list and everything scoped to it, keeping a valid selection. */
     suspend fun drop(list: String) = database.withTransaction {
         val sql = database.openHelper.writableDatabase
-        for (table in listOf("items", "purchase", "trip", "item_pref", "local_item_pref", "item_alias", "sync_projection", "sync_outbox", "conflict_dismissal"))
+        for (table in listOf("items", "purchase", "trip", "item_pref", "local_item_pref", "item_alias", "sync_projection", "sync_outbox", "sync_failed", "conflict_dismissal"))
             sql.execSQL("DELETE FROM `$table` WHERE listId = ?", arrayOf(list))
         sql.execSQL("DELETE FROM list_scope WHERE id = ?", arrayOf(list))
         keepSelection()
@@ -215,6 +339,12 @@ class LocalReplica(private val database: UsualsDatabase, private val reducer: Re
             saveBoth(server.id, json.encodeToString(server.projection))
             return
         }
+        // Server sequences start at 1. Keep zero until a first local archive is confirmed.
+        // Remember membership immediately so deletion and explicit restoration still reach the server.
+        if (existing.synced && existing.seq == 0L && existing.archived && !server.archived) {
+            lists.update(existing.copy(created = true, role = server.role, owner = owner, members = members, stale = false))
+            return
+        }
         val updated = existing.copy(synced = true, created = true, seq = server.seq, role = server.role, owner = owner, members = members, stale = false,
             archived = server.archived, archivedByOwner = server.archivedByOwner)
         // The feed returns a list this phone just pushed at the seq already stored and rebased; only member names change without a new seq.
@@ -235,12 +365,17 @@ class LocalReplica(private val database: UsualsDatabase, private val reducer: Re
         val dao = database.syncDao()
         val dismissed = dao.dismissals(scope).toSet()
         var optimistic = confirmed
-        for (command in dao.unacknowledged(scope)) {
-            val source = json.decodeFromString<Intent>(command.command)
-            val accepted = confirmed.seen[command.intentId]
+        val failed = dao.failures(scope).associateBy { it.intentId }
+        val queued = dao.unacknowledged(scope).associateBy { it.intentId }
+        val ordered = (queued.values.map { Triple(it.ordinal, it.intentId, it.command) } +
+            failed.values.map { Triple(it.ordinal, it.intentId, it.command) }).sortedBy { it.first }
+        for ((_, id, encoded) in ordered) {
+            val source = json.decodeFromString<Intent>(encoded)
+            val accepted = confirmed.seen[id]
             if (accepted == source) {
-                dao.update(command.copy(acknowledged = true))
-            } else if (command.intentId !in dismissed) {
+                queued[id]?.let { dao.update(it.copy(acknowledged = true)) }
+                if (id in failed) dao.removeFailure(scope, id)
+            } else if (id !in dismissed) {
                 if (accepted != null) {
                     val target = source.payload.string("target")
                     optimistic = optimistic.copy(conflicts = optimistic.conflicts + (source.id to Conflict(source.payload,
@@ -273,12 +408,28 @@ class LocalReplica(private val database: UsualsDatabase, private val reducer: Re
         count
     }
     private suspend fun stored(scope: String, optimistic: Boolean): Projection? = decode(database.syncDao().projection(scope, optimistic))
-    private fun decode(parts: List<String>): Projection? =
-        if (parts.isEmpty()) null else json.decodeFromString(buildString(parts.sumOf { it.length }) { parts.forEach(::append) })
-    /** Replaces one stored copy; the caller holds the transaction. */
-    private suspend fun save(scope: String, optimistic: Boolean, encoded: String) {
-        database.syncDao().clearProjection(scope, optimistic)
-        database.syncDao().insertProjection(encoded.projectionParts().mapIndexed { part, text -> ProjectionPartEntity(scope, optimistic, part, text) })
+    // Match the exact persisted input, even after rollback, a feed reset or a different replica writing.
+    // Keep at most one weak entry so an idle list does not pin thousands of purchases.
+    private class Decoded(val parts: List<String>, val state: Projection)
+    @Volatile private var decoded: WeakReference<Decoded>? = null
+
+    private fun decode(parts: List<String>): Projection? {
+        if (parts.isEmpty()) return null
+        decoded?.get()?.let { if (it.parts == parts) return it.state }
+        val state = json.decodeFromString<Projection>(if (parts.size == 1) parts.single() else parts.joinToString(""))
+        decoded = WeakReference(Decoded(parts, state))
+        return state
+    }
+
+    /** Keep unchanged chunks in place. The enclosing transaction covers all parts and both copies. */
+    private suspend fun save(scope: String, optimistic: Boolean, encoded: String, after: Projection? = null) {
+        val dao = database.syncDao()
+        val parts = encoded.projectionParts()
+        dao.trimProjection(scope, optimistic, parts.size)
+        parts.forEachIndexed { index, text -> dao.savePart(scope, optimistic, index, text) }
+        // The shopping observer reads this same optimistic copy immediately after commit.
+        // Match every part on read, so a rollback or another writer cannot expose a stale result.
+        if (after != null) decoded = WeakReference(Decoded(parts, after))
     }
     private suspend fun saveBoth(scope: String, encoded: String) {
         save(scope, optimistic = false, encoded); save(scope, optimistic = true, encoded)
@@ -310,12 +461,14 @@ class LocalReplica(private val database: UsualsDatabase, private val reducer: Re
         for (key in before.preferences.keys - after.preferences.keys) history.removeSharedPreference(key, scope)
         for (key in before.aliases.keys - after.aliases.keys) history.removeAlias(key, scope)
         for ((id, row) in after.rows) if (row != before.rows[id]) database.itemDao().insert(row.entity(scope, id in after.tombstones))
-        for ((id, facts) in before.purchases) if (after.purchases[id] != facts) history.removePurchase(id, scope)
-        for (id in before.trips.keys - after.trips.keys) history.removeTrip(id, scope)
-        for ((id, trip) in after.trips) if (trip != before.trips[id]) history.insertTrip(TripEntity(id, trip.getValue("closedAt").jsonPrimitive.long, scope))
-        val purchases = after.purchases.filter { (id, facts) -> facts != before.purchases[id] }
-        history.insertPurchases(purchases.map { (id, facts) -> facts.purchase(id, scope) })
-        history.saveSharedPreferences(after.preferences.filter { (key, value) -> key != ListAppearance.KEY && value != before.preferences[key] }.map { (key, value) ->
+        if (before.purchases !== after.purchases || before.trips !== after.trips) {
+            for ((id, facts) in before.purchases) if (after.purchases[id] != facts) history.removePurchase(id, scope)
+            for (id in before.trips.keys - after.trips.keys) history.removeTrip(id, scope)
+            for ((id, trip) in after.trips) if (trip != before.trips[id]) history.insertTrip(TripEntity(id, trip.getValue("closedAt").jsonPrimitive.long, scope))
+            val purchases = after.purchases.filter { (id, facts) -> facts != before.purchases[id] }
+            history.insertPurchases(purchases.map { (id, facts) -> facts.purchase(id, scope) })
+        }
+        history.saveSharedPreferences(after.preferences.filter { (key, value) -> key !in setOf(ListAppearance.KEY, HistoryDeletion.KEY) && value != before.preferences[key] }.map { (key, value) ->
             SharedPreferenceEntity(scope, key, value.string("category"), value["repeatEveryDays"]?.jsonPrimitive?.intOrNull)
         })
         history.saveAliases(after.aliases.filter { (key, value) -> value != before.aliases[key] }.map { ItemAliasEntity(it.key, it.value, scope) })
@@ -354,7 +507,8 @@ internal fun JsonObject.purchase(id: String, scope: String) = PurchaseEntity(id,
     getValue("boughtAt").jsonPrimitive.long, get("fromSuggestion")?.jsonPrimitive?.booleanOrNull ?: false,
     get("normalizerVersion")?.jsonPrimitive?.intOrNull ?: NORMALIZER_VERSION, scope)
 
-data class ReplicaConflict(val id: String, val itemId: String?, val current: Map<String, String?>, val incoming: Map<String, String?>, val kind: String)
+data class ReplicaConflict(val id: String, val itemId: String?, val current: Map<String, String?>, val incoming: Map<String, String?>, val kind: String, val variant: Boolean = false,
+    val rows: List<ReplicaConflict> = emptyList())
 private fun JsonObject.scalarValues(): Map<String, String?> = filterValues { it is JsonPrimitive }.mapValues { (_, value) ->
     if (value == JsonNull) null else value.jsonPrimitive.content
 }

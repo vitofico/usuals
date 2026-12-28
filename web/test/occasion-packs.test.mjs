@@ -1,7 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { webcrypto } from "node:crypto";
-import { validatePacks, packFacts, mergePacks, readPackArchive } from "../src/occasion-packs.mjs";
+import { readFileSync } from "node:fs";
+import { units, isUnit } from "../src/units.mjs";
+import { PackVersionError, validatePacks, packFacts, mergePacks, readPackArchive } from "../src/occasion-packs.mjs";
 import { ShoppingChoices, addAgain } from "../src/shopping.mjs";
 globalThis.crypto ??= webcrypto;
 const pack = { id: "picnic", name: "Picnic", items: [{ id: "milk", name: "Whole milk", amount: 2, unit: "LITRE", note: "For visitors", store: "Market", category: "DAIRY" }] };
@@ -33,7 +35,7 @@ test("local pack preferences persist and isolate accounts and lists without disc
   assert.throws(() => alice.write(value => ({ ...value, packs: [{ ...pack, name: " " }] })));
   assert.deepEqual(alice.read().packs, [pack]);
   data.set(alice.key, "broken");
-  assert.throws(() => alice.write(value => value), { code: "shoppingStorageUnavailable" });
+  assert.throws(() => alice.write(value => value), { code: "shoppingRecoveryRequired" });
   assert.equal(data.get(alice.key), "broken");
 });
 test("bounds and quantities reject invalid imports without guessing units or conversions", () => {
@@ -42,4 +44,50 @@ test("bounds and quantities reject invalid imports without guessing units or con
   }
   assert.throws(() => validatePacks([pack, pack]));
   assert.throws(() => validatePacks([{ ...pack, items: Array.from({ length: 201 }, (_, i) => ({ ...pack.items[0], id: String(i) })) }]));
+});
+
+test("damaged packs preserve valid favourites and archive the original only after recovery", () => {
+  const data = new Map(), storage = { getItem: key => data.get(key) ?? null, setItem: (key, value) => data.set(key, value) };
+  const choices = new ShoppingChoices(storage, "recovery:list");
+  const original = JSON.stringify({ favorites: [{ name: "Bread" }], muted: ["milk"], packs: [pack, { id: "bad" }] });
+  data.set(choices.key, original);
+  assert.equal(choices.read().damaged, true);
+  assert.equal(choices.read().favorites[0].name, "Bread");
+  assert.deepEqual(choices.read().packs, [pack]);
+  assert.equal(data.get(choices.key), original);
+  assert.throws(() => choices.write(value => value), { code: "shoppingRecoveryRequired" });
+  choices.recover();
+  assert.equal(data.get(`${choices.key}:recovery`), original);
+  assert.equal(choices.read().damaged, undefined);
+  assert.deepEqual(choices.read().muted, ["milk"]);
+});
+
+test("standalone packs and Android full archives preserve the shared unit vocabulary and saved pack", () => {
+  const file = readFileSync(new URL("../../app/src/test/resources/pack-roundtrip.json", import.meta.url), "utf8");
+  const [saved] = readPackArchive(file);
+  assert.deepEqual(saved.items.map(item => item.unit), units);
+  assert.ok(units.every(isUnit));
+  const favorites = saved.items.map(({ name, unit }) => ({ name, unit, quantity: "1.0" }));
+  const choices = new ShoppingChoices({ getItem: () => JSON.stringify({ favorites }) }, "test");
+  assert.deepEqual(choices.read().favorites, favorites);
+  const items = saved.items.map(({ id, name, amount, unit }) => ({ id, name, amount, unit, gtin: null, store: null, category: null }));
+  const android = { id: saved.id, name: saved.name, items };
+  for (const formatVersion of [3, 4]) {
+    const incoming = readPackArchive(JSON.stringify({ formatVersion, personalShopping: { packs: [android, pack] } }));
+    const result = mergePacks([saved], incoming);
+    assert.deepEqual(result, [saved, pack]);
+    assert.equal(result[0], saved);
+  }
+  for (const changed of [[...items].reverse(), [{ ...items[0], amount: 2 }, ...items.slice(1)]]) {
+    assert.throws(() => mergePacks([saved], [pack, { ...android, items: changed }]), /conflict/);
+  }
+  for (const formatVersion of [undefined, 999, "1"]) {
+    for (const envelope of [{ occasionPacks: [saved] }, { personalShopping: { packs: [saved] } }]) {
+      assert.throws(() => readPackArchive(JSON.stringify({ formatVersion, ...envelope })), PackVersionError);
+    }
+  }
+});
+
+test("pack entries need a usable normalized identity", () => {
+  assert.throws(() => validatePacks([{ id: "p", name: "Party", items: [{ id: "i", name: "½" }] }]));
 });

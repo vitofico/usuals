@@ -18,12 +18,17 @@ class MergeCaptureTest {
         var calls = 0
         var fail = false
         val remembered = mutableListOf<CaptureMatchChoice>()
-        override fun confirmedName(name: String, history: HistorySnapshot, active: List<Item>) =
-            io.theficos.usuals.smart.SimilarItems(io.theficos.usuals.smart.HistoryRanker()).confirmedName(name, history, active)
-        override fun nameMatches(name: String, history: HistorySnapshot, active: List<Item>) = when (name) {
-            "bananna" -> listOf(NameMatch(ItemMemory("banana", "banana", 3, 0), true))
-            "yogrut" -> listOf(NameMatch(ItemMemory("yogurt", "yogurt", 2, 0), true))
-            else -> emptyList()
+        var preparations = 0
+        override fun prepareNames(history: HistorySnapshot, active: List<Item>): io.theficos.usuals.smart.CaptureMatcher {
+            preparations++
+            val matcher = io.theficos.usuals.smart.SimilarItems(io.theficos.usuals.smart.HistoryRanker()).prepare(history, active)
+            return object : io.theficos.usuals.smart.CaptureMatcher by matcher {
+                override fun candidates(name: String) = when (name) {
+                    "bananna" -> listOf(NameMatch(ItemMemory("banana", "banana", 3, 0), true))
+                    "yogrut" -> listOf(NameMatch(ItemMemory("yogurt", "yogurt", 2, 0), true))
+                    else -> emptyList()
+                }
+            }
         }
         override suspend fun matchCaptures(choices: List<CaptureMatchChoice>, remember: Boolean): List<Item>? {
             calls++
@@ -46,6 +51,7 @@ class MergeCaptureTest {
         speech.finish("2 kg bananna, 1 l yogrut, oat milk")
         assertThat(rows.current.map { it.name }).containsExactly("bananna", "yogrut", "oat milk").inOrder()
         assertThat(rows.batches).hasSize(1)
+        assertThat(smart.preparations).isEqualTo(1)
         assertThat(vm.state.value.captureMatches).hasSize(2)
         assertThat(vm.state.value.capture).isEqualTo(CaptureState.Idle)
         assertThat(smart.calls).isEqualTo(0)

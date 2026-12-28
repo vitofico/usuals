@@ -33,6 +33,19 @@ class AssistanceTest {
         assertThat(offers.offers(listOf(item(suggestion = true)), history.copy(preferences = listOf(ItemPreference("milk", repeatEveryDays = 14))))).isEmpty()
     }
 
+    @Test fun `repeat cadence ignores duplicate rows and abstains when the gaps disagree`() {
+        fun offers(vararg dates: Int): List<RepeatOffer> {
+            val rows = dates.mapIndexed { i, at -> purchase(i, null, true).copy(boughtAt = at * day) }
+            return RepeatOffers().offers(listOf(item(suggestion = true)), HistorySnapshot(purchases = rows))
+        }
+        assertThat(offers(49, 56).single().days).isEqualTo(7)
+        assertThat(offers(21, 23)).isEmpty()
+        assertThat(offers(14, 16, 56)).isEmpty()
+        val row = purchase(1, null, true)
+        val duplicate = row.copy(id = ItemId("second"), boughtAt = 42 * day)
+        assertThat(RepeatOffers().offers(listOf(item(suggestion = true)), HistorySnapshot(purchases = listOf(row, duplicate)))).isEmpty()
+    }
+
     @Test fun `similarity only proposes unknown names and honors confirmed aliases`() {
         val matcher = SimilarItems(HistoryRanker())
         val history = HistorySnapshot(purchases = listOf(purchase(1, null)))
@@ -52,14 +65,15 @@ class AssistanceTest {
     }
 
     @Test fun `hints from history grouped once match a per item scan`() {
-        // The scan every row used to run, kept here as the reference.
+        // A per-key reference that groups complete shops before sorting.
         fun scanned(key: String, history: HistorySnapshot): Quantity? {
             val aliases = history.aliases.associate { it.fromKey to it.toKey }
-            val recent = history.purchases.filter { io.theficos.usuals.parse.ItemIdentity.purchaseKey(it, aliases) == key }
-                .sortedWith(compareByDescending<Purchase> { it.boughtAt }.thenBy { it.id.value }).take(5)
-            val counts = recent.mapNotNull { it.quantity }.groupingBy { it }.eachCount()
-            return recent.mapNotNull { it.quantity }.distinct().filter { (counts[it] ?: 0) >= 2 }
-                .sortedByDescending { counts[it] }.firstOrNull()
+            val groups = history.purchases.filter { io.theficos.usuals.parse.ItemIdentity.purchaseKey(it, aliases) == key }
+                .groupBy { it.tripId }.values.sortedWith(compareByDescending<List<Purchase>> { rows -> rows.maxOf { it.boughtAt } }
+                    .thenBy { rows -> rows.filter { it.boughtAt == rows.maxOf { row -> row.boughtAt } }.minOf { it.id.value } })
+            val counts = groups.take(5).mapNotNull { group -> group.map { it.quantity }.distinct().singleOrNull() }
+                .groupingBy { it }.eachCount()
+            return counts.keys.singleOrNull { counts.getValue(it) >= 2 && counts.getValue(it) == counts.values.maxOrNull() }
         }
         val gtin = requireNotNull(Gtin.parse("4006381333931"))
         val names = listOf("milk", "oat milk", "bread", "eggs", "4006381333931")

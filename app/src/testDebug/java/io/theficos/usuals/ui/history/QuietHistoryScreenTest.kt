@@ -38,9 +38,8 @@ class QuietHistoryScreenTest {
     private var effectiveFontScale = 1f
     private val snapshot = HistorySnapshot(trips = listOf(Trip("trip", 1_000_000)),
         purchases = listOf(Purchase(ItemId("milk"), "trip", "milk", "Milk", boughtAt = 1_000_000)))
-    private fun render(fontScale: Float = 1f): HistoryViewModel {
-        val store = object : HistoryStore by NoHistoryStore { override fun observe() = flowOf(snapshot) }
-        val vm = HistoryViewModel(store, clock = { 1_000_000 })
+    private fun render(fontScale: Float = 1f, store: HistoryStore = object : HistoryStore by NoHistoryStore { override fun observe() = flowOf(snapshot) }): HistoryViewModel {
+        val vm = HistoryViewModel(store, clock = { 1_000_000 }, workDispatcher = kotlinx.coroutines.Dispatchers.Main.immediate)
         models.put("history-quiet", vm)
         compose.setContent {
             val density = LocalDensity.current
@@ -55,6 +54,47 @@ class QuietHistoryScreenTest {
         return vm
     }
     @After fun clear() { compose.runOnIdle { models.clear() } }
+
+    @Test fun `purchase text toggles one accessible history selection`() {
+        render()
+        compose.onNodeWithText("Milk").assertIsToggleable().performClick().assertIsOn()
+        compose.onAllNodes(isToggleable()).assertCountEquals(1)
+        compose.onNodeWithText("Add selected (1)").assertExists()
+    }
+
+    @Test fun `deleting a shop requires confirmation and removes selected purchases`() {
+        val store = FakeHistoryStore().also { it.data.value = snapshot }
+        val vm = render(store = store)
+        compose.onNode(hasText("Milk") and isToggleable()).performClick()
+        compose.onNodeWithContentDescription("Shop options").performClick()
+        compose.onNodeWithText("Delete shop").performClick()
+        assertThat(store.deletions).isEqualTo(0)
+        compose.onNodeWithText("Whole shop · Milk").assertExists()
+        compose.onNodeWithText("Cancel").performClick()
+        compose.onNodeWithText("Milk").assertExists()
+        compose.onNodeWithContentDescription("Shop options").performClick()
+        compose.onNodeWithText("Delete shop").performClick()
+        compose.onNodeWithTag("history_delete_confirm").performClick()
+        compose.runOnIdle { assertThat(store.deletions).isEqualTo(1) }
+        compose.waitUntil(10_000) { vm.state.value.history.trips.isEmpty() }
+        compose.onNodeWithText("Milk").assertDoesNotExist()
+        compose.onNodeWithText("Add selected (1)").assertDoesNotExist()
+        compose.onNodeWithText("Shop deleted from history.").assertExists()
+        assertThat(store.deletions).isEqualTo(1)
+    }
+
+    @Test fun `shopping statistics are collapsed and independent of purchase search`() {
+        val vm = render()
+        compose.onNodeWithTag("stats_shops").assertDoesNotExist()
+        compose.onNodeWithTag("shopping_stats_toggle").performClick()
+        compose.onNodeWithTag("stats_shops").assertTextEquals("Saved shops: 1")
+        compose.onNodeWithTag("stats_purchases").assertTextEquals("Items recorded: 1")
+        compose.onNodeWithTag("stats_different").assertTextEquals("Different items: 1")
+        compose.runOnIdle { vm.search("nothing matches") }
+        compose.onNodeWithTag("stats_purchases").assertTextEquals("Items recorded: 1")
+        compose.onNodeWithTag("shopping_stats_toggle").performClick()
+        compose.onNodeWithTag("stats_shops").assertDoesNotExist()
+    }
 
     @Test fun `shops appear directly and management is behind history options`() {
         render()
@@ -71,7 +111,7 @@ class QuietHistoryScreenTest {
     @Test fun `selected purchases can be added above an open search keyboard`() {
         val vm = render()
         compose.onNodeWithText("Search past purchases").performClick().performTextReplacement("Milk")
-        compose.onNodeWithContentDescription("Milk").performClick()
+        compose.onNode(hasText("Milk") and isToggleable()).performClick()
         val keyboard = (300 * screenDensity).toInt()
         compose.runOnIdle {
             ViewCompat.dispatchApplyWindowInsets(host, WindowInsetsCompat.Builder()
@@ -126,7 +166,17 @@ class QuietHistoryScreenTest {
 
     @Test fun `adding selected purchases stays visible below the list`() {
         render()
-        compose.onNodeWithContentDescription("Milk").performClick()
+        compose.onNode(hasText("Milk") and isToggleable()).performClick()
         compose.onNodeWithText("Add selected (1)").assertIsDisplayed()
+    }
+
+    @Test fun `search results offer a clear action without showing an empty history`() {
+        val vm = render()
+        compose.onNodeWithText("Search past purchases").performTextReplacement("missing")
+        compose.waitUntil(10_000) { vm.state.value.query == "missing" }
+        compose.onNodeWithText("Finish a shop to start your purchase history.").assertDoesNotExist()
+        compose.onNodeWithText("Clear search").performClick()
+        compose.waitUntil(10_000) { vm.state.value.query.isEmpty() }
+        compose.onNodeWithText("Milk").assertExists()
     }
 }

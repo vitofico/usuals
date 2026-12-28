@@ -1,0 +1,1 @@
+Tighter default list spacing and four density levels.

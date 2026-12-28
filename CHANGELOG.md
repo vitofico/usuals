@@ -1,5 +1,87 @@
 # Changelog
 
+## Adding items and finishing a shared shop
+
+- Android has a shortcut for typing an item, a text sharing preview and a
+  review you can resume. Quantity suggestions count separate trips.
+- Compare a recipe with the amounts already on the list. Review conflicting
+  product details before saving a variant under another name.
+- The browser can remember category order per store. Shopping mode shows late
+  additions and keeps Undo with the list you finished.
+- Reconnecting devices keep newer edits when a delayed reply arrives. Update
+  self-hosted servers first to get the new variant checks on shared lists.
+  The database schema is unchanged.
+
+## Aegean
+
+- Choose Aegean in Appearance on Android and the web. Blue controls and
+  terracotta accents follow light and dark mode. The Android widget follows
+  your palette.
+- Plum leaves the picker. Saved Plum preferences still work, and Plum remains
+  available as a list color.
+
+## Shopping, recovery and sharing
+
+- Android asks before uploading existing lists. Rejected edits stay available for
+  correction and retry. Signing out warns about receipt photos stored only on the phone.
+- Review a restore before writing, recover interrupted imports and choose whether
+  portable backups include receipts or use a passphrase. Keep the passphrase safe.
+- Edit recipe ingredients and portions, review scanned quantities, keep typing
+  drafts and choose a separate dictation language.
+- The browser keeps rejected import rows available, preserves keyboard focus
+  through live updates and loads purchase details as you open each shop.
+- The relay batches activity reads and reports storage freshness and queue time.
+  The deployment still uses one replica.
+
+## Smaller Android download
+
+- The universal APK includes fewer unused resources and compresses its native
+  libraries. All five UI languages, EAN-8, EAN-13, UPC-A and QR scanning remain
+  available on the same devices.
+
+## Plum palette
+
+- Plum is selectable in Appearance on Android and the web alongside Aubergine,
+  Grove and Tide. Your palette and background are saved independently.
+
+## Independent background artwork
+
+- Choose Paper collage, Cut-letter print or Plain with any palette. The
+  original collage is the default, and the print continues into the list
+  margins as you scroll.
+
+## Aubergine palette
+
+- Aubergine is the default palette for Android and the web, with warm paper,
+  charcoal and layered plum and rose artwork. Choose Aubergine, Grove or Tide in
+  Appearance. Saved palettes, including Plum, keep their original colors.
+
+## Android list text size
+
+- List density now adjusts the text size of item names, quantities and notes in
+  the live preview, while respecting the Android font size setting.
+
+## Android list spacing
+
+- Use tighter default spacing in both list modes and offer four density levels.
+  Saved choices using the removed largest setting move to the next size down.
+
+## Android list density and shop completion
+
+- Choose from five list densities with a live preview. Existing Compact mode
+  users keep their tighter layout until they change it.
+- Finish a shop from a pinned action after checking the first item. The button
+  shows how many checked items it will save, and capture stays available.
+
+## Android notifications
+
+- Enlarge the Usuals symbol in the status bar for shopping reminders and shared-list activity.
+
+## Shopping list reminders
+
+- Remove the automatic "Still needed?" popup for unchecked items carried across
+  completed shops. Items stay on the list until you choose to remove them.
+
 ## Occasion packs and shopping polish
 
 - Save personal occasion packs from the current list or create them from scratch.

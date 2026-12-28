@@ -24,7 +24,8 @@ import io.theficos.usuals.smart.RepeatPlanner
 
 @Composable
 internal fun ReviewSheet(session: ReviewSession, onClose: () -> Unit, onAdd: () -> Unit,
-    onSkip: () -> Unit, onUndo: () -> Unit, onMore: () -> Unit, onMute: () -> Unit) {
+    onSkip: () -> Unit, onUndo: () -> Unit, onMore: () -> Unit, onMute: () -> Unit,
+    onAddQuantity: () -> Unit = {}, onResume: (Boolean) -> Unit = {}) {
     var menuOpen by remember(session.current?.key) { mutableStateOf(false) }
     ModalBottomSheet(onDismissRequest = onClose,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -38,7 +39,14 @@ internal fun ReviewSheet(session: ReviewSession, onClose: () -> Unit, onAdd: () 
                 }
             }
             val candidate = session.current
-            if (candidate != null) {
+            if (session.awaitingResume) {
+                Button(onClick = { onResume(false) }, modifier = Modifier.fillMaxWidth().testTag("review_resume")) {
+                    Text(stringResource(R.string.review_resume))
+                }
+                OutlinedButton(onClick = { onResume(true) }, modifier = Modifier.fillMaxWidth().testTag("review_restart")) {
+                    Text(stringResource(R.string.review_restart))
+                }
+            } else if (candidate != null) {
                 Text(stringResource(R.string.review_progress, session.cursor + 1, session.limit),
                     modifier = Modifier.testTag("review_progress"), style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -78,6 +86,12 @@ internal fun ReviewSheet(session: ReviewSession, onClose: () -> Unit, onAdd: () 
                         modifier = Modifier.weight(1f).heightIn(min = 52.dp).testTag("review_add")
                             .semantics { contentDescription = addLabel }) {
                         Text(stringResource(R.string.capture_add))
+                    }
+                }
+                candidate.quantityHint?.let { quantity ->
+                    OutlinedButton(onClick = onAddQuantity, enabled = !session.busy,
+                        modifier = Modifier.fillMaxWidth().testTag("review_add_quantity")) {
+                        Text(stringResource(R.string.review_add_quantity, quantityText(quantity)))
                     }
                 }
             } else {

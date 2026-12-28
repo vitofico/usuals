@@ -4,11 +4,17 @@ import io.theficos.usuals.data.local.ListRepository
 import io.theficos.usuals.data.local.LocalReplica
 import io.theficos.usuals.sync.*
 import io.theficos.usuals.ui.account.AccountSession
+import io.theficos.usuals.ui.account.UploadSummary
+import io.theficos.usuals.ui.account.FailedChange
+import kotlinx.serialization.json.*
 import io.theficos.usuals.ui.list.SyncStatus
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -22,34 +28,68 @@ import kotlinx.coroutines.sync.withLock
 class ListSync(private val lists: ListRepository, private val replica: LocalReplica, private val service: ListsService,
     private val connections: ConnectionClient, private val store: SyncStateStore, private val unnamed: String, private val onForgotten: suspend () -> Unit = {},
     private val onActivity: (ServerConnection, ListChanges, Boolean) -> Unit = { _, _, _ -> },
-    private val onAccountChanged: (ServerConnection?) -> Unit = {}) : AccountSession {
+    private val onAccountChanged: (ServerConnection?) -> Unit = {},
+    private val onListRemapped: suspend (String, String) -> Unit = { _, _ -> },
+    private val onListRemapCommitted: suspend (String, String) -> Unit = { _, _ -> },
+    private val receiptCount: suspend (Set<String>) -> Int = { 0 }) : AccountSession {
     private val pushing = Mutex()
     private val pulling = Mutex()
     private val writes = Mutex()
-    private val signedIn = MutableStateFlow(connections.current())
+    private val reporting = Mutex()
+    private val signedIn = MutableStateFlow(connections.current().takeUnless { store.read().requiresUploadApproval })
+    private var uploadHealth = SyncStatus.SYNCED
+    private var downloadHealth = SyncStatus.SYNCED
     private val mutable = MutableStateFlow(SyncStatus.SYNCED)
     /** The connected account, or null while signed out or after the server stopped accepting this phone. */
     val account: StateFlow<ServerConnection?> = signedIn.asStateFlow()
     val status: StateFlow<SyncStatus> = mutable.asStateFlow()
+    private val voluntary = mutableSetOf<String>()
+    private val undelivered = MutableStateFlow(0)
+    private fun reportRemoval(count: Int) { if (count > 0) undelivered.update { it + count } }
+    val unconfirmedRemovals = undelivered.asStateFlow()
+    fun dismissRemovalNotice() { undelivered.value = 0 }
 
     override suspend fun expired() = connections.current() == null && lists.all().any { it.synced }
-    override suspend fun name(): String? {
-        val me = connections.current()?.userId ?: return null
-        return lists.all().firstNotNullOfOrNull { list ->
-            list.members?.let { runCatching { Wire.json.decodeFromString<List<Member>>(it) }.getOrNull() }?.firstOrNull { it.id == me }?.name
+    override suspend fun name(): String? = connections.current()?.let { saved -> saved.account?.takeIf { it.id == saved.userId }?.label }
+    override suspend fun refresh() { connections.refreshAccount() }
+    override fun needsUploadApproval() = store.read().requiresUploadApproval
+    override suspend fun uploadSummary(): UploadSummary {
+        val all = lists.all().filter { !replica.unused(it) }
+        return UploadSummary(all.size, all.count { it.archived })
+    }
+    override suspend fun receiptPhotos() = receiptCount(lists.all().map { it.id }.toSet())
+    override suspend fun failedChanges(): List<FailedChange> {
+        val names = lists.all().associate { it.id to it.name }
+        return replica.failures().map { failed ->
+            val intent = Wire.json.decodeFromString<Intent>(failed.command)
+            FailedChange(failed.listId, failed.intentId, names[failed.listId].orEmpty(),
+                (intent.payload["name"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
+                intent.kind in setOf("capture", "reuse", "pack"))
         }
+    }
+    override suspend fun retryChange(list: String, id: String, name: String?) { replica.retryFailure(list, id, name); push() }
+    override suspend fun discardChange(list: String, id: String) { replica.discardFailure(list, id); push() }
+    override suspend fun cancelUpload() = writes.withLock {
+        try { connections.disconnect() }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { }
+        signedIn.value = null
+        dismissRemovalNotice()
+        onAccountChanged(null)
     }
 
     /** The connect flow approved this phone: every list on it is offered to the account, the feed starts over. */
     override suspend fun connected() {
-        writes.withLock { replica.prepareSignIn() }
+        writes.withLock { replica.prepareSignIn(); store.update { it.copy(requiresUploadApproval = false) } }
         signedIn.value = connections.current()
+        dismissRemovalNotice()
         onAccountChanged(signedIn.value)
+        uploadHealth = SyncStatus.SYNCED; downloadHealth = SyncStatus.SYNCED
         mutable.value = SyncStatus.SYNCED
     }
 
-    suspend fun push(): SyncStatus = pushing.withLock { attempt(::pushAll) }
-    suspend fun pull(wait: Int = 0): SyncStatus = pulling.withLock { attempt { token -> pullAll(token, wait) } }
+    suspend fun push(): SyncStatus = pushing.withLock { attempt(upload = true, work = ::pushAll) }
+    suspend fun pull(wait: Int = 0): SyncStatus = pulling.withLock { attempt(upload = false) { token -> pullAll(token, wait) } }
 
     /** Push, then pull unless a pull is already running: that one sees what this push changed. */
     suspend fun sync(): SyncStatus {
@@ -65,29 +105,35 @@ class ListSync(private val lists: ListRepository, private val replica: LocalRepl
      */
     override suspend fun signOut(force: Boolean): Int {
         if (connections.current() != null) push()
-        val unsent = replica.unsent()
-        if (unsent > 0 && !force) return unsent
         writes.withLock {
-            try { connections.disconnect() }
-            catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { }
-            replica.forgetAccount()
-            onForgotten()
+            val unsent = replica.beginAccountExit(force, adoptLocal = connections.current() != null)
+            if (unsent > 0 && !force) return unsent
+            try {
+                try { connections.disconnect() }
+                catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { }
+                replica.forgetAccount()
+                onForgotten()
+            } finally { withContext(NonCancellable) { replica.endAccountExit() } }
         }
         signedIn.value = null
+        dismissRemovalNotice()
         onAccountChanged(null)
         mutable.value = SyncStatus.SYNCED
         return 0
     }
+
+    /** Cross-store imports commit under the same barrier as account removal. */
+    suspend fun accountMutation(block: suspend () -> Unit) = writes.withLock { block() }
 
     /** Deletes a list the account owns or leaves one it was added to. A list the server never had just goes. */
     suspend fun remove(list: String) = pushing.withLock {
         val entry = lists.find(list) ?: return@withLock
         if (!entry.synced || !entry.created) return@withLock writes.withLock { replica.drop(list) }
         online { token, saved ->
-            try { if (entry.role == "editor") service.removeMember(list, saved.userId) else service.delete(list) }
-            catch (problem: RelayProblem) { if (problem.status != 404) throw problem }
-            commit(token) { replica.drop(list) }
+            voluntarilyRemove(token, list) {
+                if (entry.role == "editor") service.removeMember(list, saved.userId) else service.delete(list)
+            }
         }
     }
 
@@ -101,7 +147,11 @@ class ListSync(private val lists: ListRepository, private val replica: LocalRepl
         val entry = lists.find(list) ?: return@withLock
         require(archived || entry.role != "editor" || !entry.archivedByOwner)
         if (!entry.synced || !entry.created) return@withLock writes.withLock { replica.archive(list, archived) }
-        online { token, _ -> val shared = service.archive(list, archived); commit(token) { replica.accept(shared) } }
+        online { token, _ ->
+            val epoch = replica.feedEpoch()
+            val shared = service.archive(list, archived)
+            commit(token) { replica.acceptMutation(shared, epoch, restoring = !archived) }
+        }
     }
 
     suspend fun people(query: String): List<Person> = online { _, _ -> service.people(query) }
@@ -109,20 +159,40 @@ class ListSync(private val lists: ListRepository, private val replica: LocalRepl
     /** Adds someone to a list, uploading the list first if the server does not have it yet. */
     suspend fun addMember(list: String, user: String) {
         if (lists.find(list)?.created != true) push()
-        online { token, _ -> service.addMember(list, user).also { commit(token) { replica.accept(it) } } }
+        online { token, _ ->
+            val epoch = replica.feedEpoch()
+            service.addMember(list, user).also { commit(token) { replica.acceptMutation(it, epoch) } }
+        }
     }
 
     /** The owner removes an editor, or an editor leaves; the feed then brings the list's new members. */
     suspend fun removeMember(list: String, user: String) {
         val leaving = online { token, saved ->
-            service.removeMember(list, user)
-            if (user == saved.userId) commit(token) { replica.drop(list) }
+            if (user == saved.userId) voluntarilyRemove(token, list) { service.removeMember(list, user) }
+            else service.removeMember(list, user)
             user == saved.userId
         }
         if (!leaving) pull()
     }
 
-    private suspend fun attempt(work: suspend (String) -> SyncStatus): SyncStatus {
+    // A feed page can report our own departure before the request returns.
+    private suspend fun voluntarilyRemove(token: String, list: String, request: suspend () -> Unit) {
+        val before = commit(token) {
+            voluntary.add(list)
+            replica.feedEpoch() to lists.find(list)?.seq
+        }
+        try {
+            try { request() }
+            catch (problem: RelayProblem) { if (problem.status != 404) throw problem }
+            commit(token) {
+                val current = replica.feedEpoch() to lists.find(list)?.seq
+                if (before == current) replica.drop(list)
+            }
+        } finally { withContext(NonCancellable) { writes.withLock { voluntary.remove(list) } } }
+    }
+
+    private suspend fun attempt(upload: Boolean, work: suspend (String) -> SyncStatus): SyncStatus {
+        if (store.read().requiresUploadApproval) return mutable.value
         val token = connections.current()?.token
         val result = if (token == null) {
             if (lists.all().any { it.synced }) SyncStatus.SIGN_IN else SyncStatus.SYNCED
@@ -131,7 +201,20 @@ class ListSync(private val lists: ListRepository, private val replica: LocalRepl
         catch (_: AccountChanged) { return mutable.value }
         catch (problem: RelayProblem) { classify(problem, token) }
         catch (_: Exception) { SyncStatus.OFFLINE }
-        mutable.value = result
+        reporting.withLock {
+            if (upload) uploadHealth = result else downloadHealth = result
+            val counts = replica.pendingCounts()
+            val outstanding = counts.total > 0
+            // Read success cannot clear an upload failure while local work still needs attention.
+            mutable.value = when {
+                result == SyncStatus.SIGN_IN -> result
+                uploadHealth == SyncStatus.UPGRADE || downloadHealth == SyncStatus.UPGRADE -> SyncStatus.UPGRADE
+                counts.failed > 0 -> SyncStatus.CAPACITY
+                outstanding && uploadHealth != SyncStatus.SYNCED -> uploadHealth
+                downloadHealth != SyncStatus.SYNCED -> downloadHealth
+                else -> result
+            }
+        }
         return result
     }
     private suspend fun classify(problem: RelayProblem, token: String): SyncStatus = when {
@@ -149,11 +232,38 @@ class ListSync(private val lists: ListRepository, private val replica: LocalRepl
     private suspend fun expire(token: String) {
         writes.withLock { if (connections.current()?.token == token) store.update { it.copy(connection = null) } }
         signedIn.value = connections.current()
+        dismissRemovalNotice()
         onAccountChanged(signedIn.value)
     }
     private suspend fun <T> commit(token: String, block: suspend () -> T): T = writes.withLock {
         if (connections.current()?.token != token) throw AccountChanged()
         block()
+    }
+
+    // A membership can disappear and be granted again while the old request is in flight.
+    // Only the feed may remove an entry newer than the one the request observed.
+    private suspend fun uploadToExisting(token: String, list: String, firstArchive: Boolean = false, request: suspend (String?) -> Unit): Boolean {
+        val before = commit(token) {
+            val current = lists.find(list) ?: return@commit null
+            if (firstArchive && (!current.archived || current.seq != 0L)) return@commit null
+            replica.feedEpoch() to current.seq
+        } ?: return false
+        try {
+            request(before.first)
+            return true
+        } catch (problem: RelayProblem) {
+            if (problem.status != 404) throw problem
+            commit(token) {
+                val current = replica.feedEpoch() to lists.find(list)?.seq
+                if (before == current) reportRemoval(replica.dropRemote(list, voluntary))
+            }
+            return false
+        }
+    }
+
+    private suspend fun pushFirstArchive(token: String, list: String) = uploadToExisting(token, list, firstArchive = true) { epoch ->
+        val archived = service.archive(list, true)
+        commit(token) { replica.acceptMutation(archived, epoch) }
     }
 
     private suspend fun pushAll(token: String): SyncStatus {
@@ -163,37 +273,38 @@ class ListSync(private val lists: ListRepository, private val replica: LocalRepl
             var id = list.id
             try {
                 if (!list.created) id = create(token, id)
+                else if (list.archived && list.seq == 0L && !pushFirstArchive(token, id)) continue
                 full = send(token, id) || full
             } catch (problem: RelayProblem) {
-                when {
-                    problem.status == 404 -> commit(token) { replica.drop(id) }
-                    // A list the server can never take (full, or a creation it refuses) waits without holding back the lists after it.
-                    problem.code in FULL || problem.status == 400 -> full = true
-                    else -> throw problem
-                }
+                // A list the server can never take waits without holding back the lists after it.
+                if (problem.code !in FULL && problem.status != 400) throw problem
+                full = true
             }
         }
-        return if (full) SyncStatus.CAPACITY else SyncStatus.SYNCED
+        return if (full || replica.failures().isNotEmpty()) SyncStatus.CAPACITY else SyncStatus.SYNCED
     }
     /** PUT with the list's current state; an id the server gave to someone else continues once as a copy under a new id. */
     private suspend fun create(token: String, list: String): String {
         var id = list
         while (true) {
             try {
-                // A list archived on the phone before any server confirmed it stays archived in the account. Read
-                // first: a feed page that lands while the list is being created overwrites the local flag.
+                val epoch = replica.feedEpoch()
                 val archived = lists.find(id)?.let { it.archived && it.seq == 0L } == true
-                var created = service.create(id, replica.creation(id).let { if (it.name.isBlank()) it.copy(name = unnamed) else it })
-                if (archived && !created.archived) created = service.archive(id, true)
-                commit(token) { replica.accept(created) }
+                val created = service.create(id, replica.creation(id).let { if (it.name.isBlank()) it.copy(name = unnamed) else it })
+                commit(token) { replica.acceptMutation(created, epoch) }
+                if (archived && !created.archived) pushFirstArchive(token, id)
                 return id
             } catch (problem: RelayProblem) {
                 if (problem.status != 409 || problem.code != "list_exists" || id != list) throw problem
-                id = commit(token) { replica.copyAsNew(list) }
+                id = commit(token) {
+                    replica.copyAsNew(list) { destination -> onListRemapped(list, destination) }.also { destination ->
+                        onListRemapCommitted(list, destination)
+                    }
+                }
             }
         }
     }
-    /** Sends pending intents oldest first. A batch the server refuses as a whole is split until the one intent it can never take is dropped. */
+    /** Sends pending intents oldest first. A refused batch is split so valid siblings continue; a refused singleton stays recoverable locally. */
     private suspend fun send(token: String, list: String): Boolean {
         var size = BATCH
         var full = false
@@ -201,13 +312,16 @@ class ListSync(private val lists: ListRepository, private val replica: LocalRepl
             val batch = replica.pendingIntents(list, size)
             if (batch.isEmpty()) return full
             try {
-                val result = service.intents(list, batch)
-                commit(token) { replica.accept(result.list, batch.map { it.id }) }
+                val sent = uploadToExisting(token, list) { epoch ->
+                    val result = service.intents(list, batch)
+                    commit(token) { replica.acceptMutation(result.list, epoch, batch.map { it.id }) }
+                }
+                if (!sent) return full
                 size = BATCH
             } catch (problem: RelayProblem) {
                 if (problem.status != 400 && problem.status != 413) throw problem
                 if (batch.size > 1) size = batch.size / 2
-                else { commit(token) { replica.discard(list, batch.map { it.id }) }; full = full || problem.status == 413 }
+                else { commit(token) { replica.fail(list, batch.single(), problem.code) }; full = true }
             }
         }
     }
@@ -218,7 +332,7 @@ class ListSync(private val lists: ListRepository, private val replica: LocalRepl
             val page = service.changes(replica.cursor(), if (first) wait else 0)
             baseline = baseline || page.reset
             commit(token) {
-                replica.applyPage(page)
+                reportRemoval(replica.applyPage(page, voluntary))
                 // Activity failure must not turn a successfully committed list sync into an offline error.
                 runCatching { onActivity(requireNotNull(connections.current()), page, baseline) }
             }

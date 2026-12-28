@@ -72,6 +72,24 @@ class PreferenceSettingsStore(
         }
     }
 
+    private val whatsNewSeenState = MutableStateFlow(prefs.getString("whats_new_seen", null))
+    val whatsNewSeen = whatsNewSeenState.asStateFlow()
+
+    fun markWhatsNewSeen(update: String) {
+        if (whatsNewSeenState.value == update) return
+        prefs.edit().putString("whats_new_seen", update).apply()
+        whatsNewSeenState.value = update
+    }
+
+    private val listDensityDiscoveredState = MutableStateFlow(prefs.getBoolean("list_density_discovered", false))
+    val listDensityDiscovered = listDensityDiscoveredState.asStateFlow()
+
+    fun markListDensityDiscovered() {
+        if (listDensityDiscoveredState.value) return
+        prefs.edit().putBoolean("list_density_discovered", true).apply()
+        listDensityDiscoveredState.value = true
+    }
+
     fun dailyCallCeiling(): Int = prefs.getInt(KEY_DAILY_CALL_CEILING, AppSettings.DEFAULT_DAILY_CALL_CEILING).coerceAtLeast(0)
 
     override suspend fun load(): AppSettings {

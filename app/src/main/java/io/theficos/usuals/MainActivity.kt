@@ -43,6 +43,27 @@ class MainActivity : ComponentActivity() {
      */
     private var sharedText by mutableStateOf<String?>(null)
     private var openListRequest by mutableStateOf(0)
+    private var sharedFile by mutableStateOf<String?>(null)
+    private var requestTyping by mutableStateOf(false)
+
+    private fun receive(intent: Intent) {
+        sharedText = pendingShare(intent, null)
+        sharedFile = sharedFileOf(intent)
+        requestTyping = intent.action == ACTION_TYPE
+        if (requestTyping || sharedFile != null || sharedText != null || intent.getBooleanExtra(EXTRA_OPEN_LIST, false)) openListRequest++
+    }
+
+    private fun installCaptureShortcut() {
+        val manager = getSystemService(android.content.pm.ShortcutManager::class.java) ?: return
+        val label = getString(R.string.capture_shortcut)
+        if (manager.dynamicShortcuts.any { it.id == ACTION_TYPE && it.shortLabel == label }) return
+        val shortcut = android.content.pm.ShortcutInfo.Builder(this, ACTION_TYPE)
+            .setShortLabel(label)
+            .setIcon(android.graphics.drawable.Icon.createWithResource(this, R.mipmap.ic_launcher))
+            .setIntent(Intent(this, MainActivity::class.java).setAction(ACTION_TYPE))
+            .build()
+        manager.addDynamicShortcuts(listOf(shortcut))
+    }
 
     /**
      * Whether the share currently attached to this activity has already become
@@ -72,8 +93,8 @@ class MainActivity : ComponentActivity() {
         ServiceLocator.widgetUpdater.start()
         lifecycleScope.launch(Dispatchers.IO) { runCatching { ServiceLocator.reminders.reconcile() } }
         shareConsumed = shareConsumedIn(savedInstanceState)
-        sharedText = pendingShare(intent, savedInstanceState)
-        if (sharedText != null || (savedInstanceState == null && intent.getBooleanExtra(EXTRA_OPEN_LIST, false))) openListRequest++
+        if (!shareConsumed && (savedInstanceState == null || intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_VIEW)) receive(intent)
+        lifecycleScope.launch(Dispatchers.IO) { runCatching { installCaptureShortcut() } }
         setContent {
             val palette by ServiceLocator.themePreferences.palette.collectAsStateWithLifecycle()
             val backgroundStyle by ServiceLocator.themePreferences.backgroundStyle.collectAsStateWithLifecycle()
@@ -90,10 +111,14 @@ class MainActivity : ComponentActivity() {
                     showTutorial = !tutorialCompleted && allowsTutorial(intent) && sharedText == null && openListRequest == 0,
                     onTutorialFinished = ServiceLocator.tutorialPreferences::complete,
                     sharedText = sharedText,
+                    sharedFile = sharedFile,
+                    requestTyping = requestTyping,
                     openListRequest = openListRequest,
                     onSharedTextConsumed = {
                         shareConsumed = true
                         sharedText = null
+                        sharedFile = null
+                        requestTyping = false
                     },
                 )
             }
@@ -132,8 +157,7 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         // A second share is a new one, whatever became of the first.
         shareConsumed = false
-        sharedText = sharedTextOf(intent)
-        if (sharedText != null || intent.getBooleanExtra(EXTRA_OPEN_LIST, false)) openListRequest++
+        receive(intent)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -142,12 +166,21 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/** Where [MainActivity] records that a share has already become items. */
+internal const val ACTION_TYPE = "io.theficos.usuals.ADD_ITEM"
+
+internal fun sharedFileOf(intent: Intent): String? {
+    if (intent.action != Intent.ACTION_SEND || intent.type !in setOf("text/plain", "text/markdown", "text/x-markdown") ||
+        sharedTextOf(intent) != null || intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION == 0) return null
+    val uri = androidx.core.content.IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, android.net.Uri::class.java)
+        ?: intent.clipData?.takeIf { it.itemCount == 1 }?.getItemAt(0)?.uri
+    return uri?.takeIf { it.scheme == "content" }?.toString()
+}
+
 internal const val STATE_SHARE_CONSUMED = "share_consumed"
 
 // The original entry intent survives recreation even after its text is consumed.
 internal fun allowsTutorial(intent: Intent?): Boolean =
-    intent?.action != Intent.ACTION_SEND && intent?.action != Intent.ACTION_VIEW &&
+    intent?.action != Intent.ACTION_SEND && intent?.action != Intent.ACTION_VIEW && intent?.action != ACTION_TYPE &&
         intent?.getBooleanExtra(EXTRA_OPEN_LIST, false) != true
 
 /**

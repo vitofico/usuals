@@ -1,0 +1,1 @@
+List density now also adjusts the text size for item names, quantities and notes, with a live preview.

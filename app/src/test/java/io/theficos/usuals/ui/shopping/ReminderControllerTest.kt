@@ -40,6 +40,40 @@ class ReminderControllerTest {
         assertThat(notices).isEqualTo(1)
         assertThat(create().state.value.enabled).isFalse()
     }
+    @Test fun `skip once survives restart and DST and cannot deliver stale work`() {
+        var raw: String? = null
+        var now = at("2026-03-20T08:00:00Z")
+        var notifications = 0
+        var cancellations = 0
+        val jobs = mutableListOf<ReminderSettings>()
+        fun create() = ReminderController({ raw }, { raw = it }, jobs::add, { cancellations++ }, { notifications++ }, { now }, { zone })
+        val controller = create()
+        controller.configure(true, 7, 9, 0)
+        val skipped = jobs.single()
+        assertThat(skipped.nextAt).isEqualTo(at("2026-03-22T08:00:00Z"))
+        controller.skipNext(skipped)
+        controller.skipNext(skipped)
+        assertThat(jobs).hasSize(2)
+        val replacement = jobs.last()
+        assertThat(replacement.nextAt).isEqualTo(at("2026-03-29T07:00:00Z"))
+        val restarted = create()
+        restarted.reconcile()
+        assertThat(jobs.last()).isEqualTo(replacement)
+        now = skipped.nextAt
+        restarted.fire(skipped.token, skipped.nextAt)
+        assertThat(notifications).isEqualTo(0)
+        now = replacement.nextAt
+        restarted.fire(replacement.token, replacement.nextAt)
+        assertThat(notifications).isEqualTo(1)
+        val following = jobs.last()
+        assertThat(following.nextAt).isEqualTo(at("2026-04-05T07:00:00Z"))
+        restarted.configure(false, 7, 9, 0)
+        assertThat(cancellations).isEqualTo(3)
+        now = following.nextAt
+        restarted.fire(following.token, following.nextAt)
+        assertThat(notifications).isEqualTo(1)
+    }
+
     @Test fun `timezone changes replan and early execution retries without sending`() {
         var raw: String? = null
         var zone = ZoneId.of("Europe/Madrid")

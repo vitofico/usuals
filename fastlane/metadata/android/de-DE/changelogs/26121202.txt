@@ -1,0 +1,1 @@
+Füge über eine Verknüpfung auf dem Startbildschirm einen Artikel hinzu. Prüfe deine üblichen Einkäufe mit Mengenvorschlägen und mach später an derselben Stelle weiter. Bei Rezepten siehst du vor dem Ändern der Gesamtmenge, wie viel auf der Liste noch fehlt. Prüfe die Liste vor dem Teilen als Text.

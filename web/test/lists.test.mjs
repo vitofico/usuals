@@ -359,3 +359,51 @@ test("activity pages reach observers even when a mutation already stored the sam
   assert.deepEqual(h.activityPages[1].page.lists[0].activity, activity, "raw opted-in feed metadata is still delivered");
   assert.equal(h.activityPages[1].live, true);
 });
+
+for (const observer of ["onPage", "onUpdate", "onStatus"]) {
+  test("a failed " + observer + " observer never replays a page or reports offline", async () => {
+    const h = feedHarness([page("1.2", { reset: true, lists: [shared("a", 2)] }), page("1.2"), "hang"]);
+    let failed = false, notices = 0;
+    const original = h.feed[observer];
+    h.feed.onDisplayError = () => { notices++; };
+    h.feed[observer] = (...args) => {
+      if (!failed) { failed = true; throw new Error("display"); }
+      return original(...args);
+    };
+    h.feed.start();
+    for (let i = 0; i < 10 && h.calls.length < 3; i++) await tick();
+    h.feed.stop();
+    assert.equal(notices, 1);
+    assert.deepEqual(h.calls.map(c => c.query.get("cursor")), [null, "1.2", "1.2"]);
+    assert.equal(h.store.lists.get("a").seq, 2);
+    assert.equal(h.events.filter(action => action === "update").length, 1);
+    assert.ok(!h.events.includes("offline"));
+    assert.deepEqual(h.delays, []);
+  });
+}
+
+test("a late absence or departure cannot remove a re-shared membership", async () => {
+  for (const action of ["check", "delete", "leave", "removeMember"]) {
+    let finish;
+    const h = apiHarness(() => new Promise(resolve => { finish = resolve; }));
+    h.store.put(shared("list", 8));
+    const reply = action === "check" ? h.api.apply("list", "check", {}) : h.api[action]("list", "me");
+    const newer = shared("list", 10);
+    h.store.apply(page("1.10", { lists: [newer], removed: [{ id: "list", seq: 9 }] }));
+    if (action === "check") {
+      finish(Promise.reject(new Problem("not_found")));
+      await assert.rejects(reply, error => error.code === "not_found");
+    } else { finish(); await reply; }
+    assert.equal(h.store.lists.get("list"), newer);
+  }
+});
+
+test("capture and import retries preserve the original rejection and variant conflict", async () => {
+  const list = shared("list", 12);
+  list.projection.conflicts.a = { code: "variant" };
+  list.projection.rejected.b = "invalid";
+  const h = apiHarness({ list, results: ["a", "b", "c"].map(id => ({ id, outcome: "no_op" })) });
+  const reply = await h.api.send("list", [{id: "a"}, {id: "b"}, {id: "c"}], { onBatch: results =>
+    assert.deepEqual(results.map(r => r.outcome), ["conflict", "rejected", "no_op"]) });
+  assert.equal(problem(reply), "conflict_variant");
+});

@@ -37,7 +37,7 @@ class ListColorTest {
             old.version = 9
         }
         var db = UsualsDatabase.build(context, name)
-        assertThat(db.openHelper.writableDatabase.version).isEqualTo(10)
+        assertThat(db.openHelper.writableDatabase.version).isEqualTo(11)
         assertThat(db.listDao().selected()).isEqualTo("home")
         assertThat(db.listDao().find("home")!!.name).isEqualTo("Groceries")
         assertThat(db.listDao().find("home")!!.color).isEqualTo("sage")

@@ -13,4 +13,6 @@
     <string name="reminder_channel">Recordatorios de compra</string>
     <string name="reminder_notification_title">Revisa tus listas</string>
     <string name="reminder_notification_body">Revisa lo que necesitas antes de tu próxima compra.</string>
+    <string name="reminder_skip_one">Omitir el próximo recordatorio</string>
+    <string name="reminder_next_date">Próximo recordatorio · %1$s</string>
 </resources>

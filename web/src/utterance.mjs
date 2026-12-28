@@ -1,5 +1,5 @@
 // The app's rule-based capture parser (LocalUtteranceParser in :core:parse), driven by the same input-language packs.
-import { words, pairs } from "./import.mjs";
+import { words, pairs, stripElision, isChiliProduct } from "./import.mjs";
 
 const TOKEN_EDGE = ".,;:!?¡¿\"'`()[]{}";
 const NAME_EDGE = ".,;:!?¡¿\"'`()[]{}*·•_/\\|-";
@@ -30,9 +30,25 @@ export function utteranceParser(packs) {
   const conjunctions = set("conjunctions");
   const nonNames = new Set([...connectors, ...articles, ...conjunctions, ...words(packs, "non-names")]);
   const noteMarkers = [...set("note-markers")].map((marker) => new RegExp(escape(` ${marker} `), "iu"));
-  const separator = new RegExp(String.raw`\s*[\r\n]+\s*|\s*(?<![0-9])[,;](?![0-9])\s*|\s+(?:` +
-    [...conjunctions].sort().map(escape).join("|") + String.raw`)\s+`, "iu");
+  const conjunction = new RegExp(String.raw`^\s+(?:` + [...conjunctions].sort().map(escape).join("|") + String.raw`)\s+`, "iu");
+  function segments(text) {
+    const result = []; let depth = 0, start = 0, inNote = false;
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (ch === "(") depth++;
+      if (ch === ")" && depth > 0) depth--;
+      if (depth) continue;
+      const decimal = ch === "," && /[0-9]/.test(text[i - 1] ?? "") && /[0-9]/.test(text[i + 1] ?? "");
+      if (noteMarkers.some(marker => marker.exec(text.slice(i))?.index === 0)) inNote = true;
+      const join = !inNote && /\s/u.test(ch) && conjunction.exec(text.slice(i));
+      if (ch === ";" || ch === "," && !decimal || ch === "\n" || ch === "\r" || join) {
+        result.push(text.slice(start, i)); i += join ? join[0].length - 1 : 0; start = i + 1; inNote = false;
+      }
+    }
+    result.push(text.slice(start)); return result;
+  }
 
+  const quantityToken = word => foldToken(word.replace(/^\.(?=\d)/, "0."));
   const decimal = (token) => DECIMAL.test(token) ? Number(token.replace(",", ".")) : null;
   const numberValue = (token) => numbers.get(token) ?? decimal(token);
   const glued = (token) => {
@@ -53,6 +69,7 @@ export function utteranceParser(packs) {
     if (cursor < folded.length) {
       const multiplier = multipliers.get(folded[cursor]);
       if (multiplier != null) return taken((amount ?? 1) * multiplier, "PIECE", cursor + 1);
+      if (isChiliProduct(folded, cursor, connectors)) return amount == null ? null : taken(amount, "PIECE", cursor);
       const unit = units.get(folded[cursor]);
       if (unit) {
         if (amount == null && !connectors.has(folded[cursor + 1])) return null;
@@ -76,7 +93,15 @@ export function utteranceParser(packs) {
   function segment(raw) {
     const notes = [];
     let text = raw.trim();
-    if (text.includes("(")) text = text.replace(/\(([^)]*)\)/g, (_, inner) => { if (inner.trim()) notes.push(inner.trim()); return " "; }).trim();
+    let main = "", parenthetical = "", depth = 0;
+    for (const ch of text) {
+      if (ch === "(") { if (depth++ > 0) parenthetical += ch; }
+      else if (ch === ")" && depth > 0) { if (--depth === 0) { notes.push(parenthetical.trim()); parenthetical = ""; main += " "; } else parenthetical += ch; }
+      else if (depth > 0) parenthetical += ch;
+      else main += ch;
+    }
+    if (parenthetical) notes.push(parenthetical.trim());
+    text = main.trim();
     // A trailing "for ..." keeps its marker: the note reads back as a phrase.
     for (const marker of noteMarkers) {
       const index = marker.exec(text)?.index ?? -1;
@@ -87,17 +112,23 @@ export function utteranceParser(packs) {
     }
     let tokens = text.split(/\s+/).filter((word) => word.trim());
     let skip = 0;
-    while (skip < tokens.length && noise.has(foldToken(tokens[skip]))) skip++;
+    while (skip < tokens.length) {
+      const key = foldToken(tokens[skip]);
+      if (!noise.has(key) || key === "the" && !/the/i.test(tokens[skip].normalize("NFC")) ||
+          key === "te" && foldToken(tokens[skip + 1] ?? "") !== "plait") break;
+      skip++;
+    }
     tokens = tokens.slice(skip);
     if (!tokens.length) return null;
     let quantity = null;
-    const leading = leadingQuantity(tokens.map(foldToken));
+    const leading = leadingQuantity(tokens.map(quantityToken));
     if (leading) {
       quantity = leading.quantity;
       tokens = tokens.slice(leading.consumed);
       if (tokens.length && connectors.has(foldToken(tokens[0]))) tokens = tokens.slice(1);
+      else if (tokens.length) tokens[0] = stripElision(tokens[0]);
     } else {
-      const trailing = trailingQuantity(tokens.map(foldToken));
+      const trailing = trailingQuantity(tokens.map(quantityToken));
       if (trailing && tokens.length > trailing.consumed) {
         quantity = trailing.quantity;
         tokens = tokens.slice(0, -trailing.consumed);
@@ -109,8 +140,12 @@ export function utteranceParser(packs) {
     return { name, quantity: quantity?.amount ?? null, unit: quantity?.unit ?? null, note: note || null };
   }
 
-  return (utterance) => {
+  return (utterance, rejected = []) => {
     if (typeof utterance !== "string" || !utterance.trim()) return [];
-    return utterance.split(separator).map(segment).filter(Boolean);
+    return segments(utterance).map(raw => {
+      const item = segment(raw);
+      if (!item && /[\p{L}\p{N}]/u.test(raw)) rejected.push(raw.trim());
+      return item;
+    }).filter(Boolean);
   };
 }

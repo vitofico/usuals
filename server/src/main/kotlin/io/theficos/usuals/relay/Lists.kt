@@ -44,9 +44,10 @@ internal class Lists(private val relay: Relay, private val config: WebIdentityCo
             c.query("SELECT 1 FROM web_user WHERE id=? FOR UPDATE", id(access.user)) { Unit }
             existing(c, access.user, list)?.let { return@transaction it to false }
             expect(c.query("SELECT count(*) FROM list WHERE owner=? AND deleted_at IS NULL", id(access.user)) { it.getLong(1) }.single() < config.accountLimits.ownedLists(c, access.user), "limit_reached", 409)
+            val sealed = cipher.seal(list, plain)
             val seq = next(c)
             expect(c.execute("INSERT INTO list(id,owner,projection,seq,created_at) VALUES (?,?,?,?,?) ON CONFLICT(id) DO NOTHING",
-                id(list), id(access.user), cipher.seal(list, plain), seq, relay.auth.now()) == 1, "list_exists", 409)
+                id(list), id(access.user), sealed, seq, relay.auth.now()) == 1, "list_exists", 409)
             c.execute("INSERT INTO list_member(list_id,user_id,role) VALUES (?,?,'owner')", id(list), id(access.user))
             view(c, access.user, list, seq, plain) to true
         }
@@ -71,8 +72,7 @@ internal class Lists(private val relay: Relay, private val config: WebIdentityCo
             woken += current(c, list)
             val seq = next(c)
             if (owner == user) {
-                c.execute("UPDATE list SET projection=NULL,activity=NULL,deleted_at=?,seq=? WHERE id=?", now, seq, id(list))
-                c.execute("UPDATE list_member SET removed=? WHERE list_id=? AND removed IS NULL", seq, id(list))
+                retireOwned(c, list, now, seq)
                 c.execute("DELETE FROM email_invitation WHERE list_id=?", id(list))
             } else c.execute("UPDATE list SET seq=? WHERE id=?", seq, id(list))
         }
@@ -111,13 +111,21 @@ internal class Lists(private val relay: Relay, private val config: WebIdentityCo
             val cancelled = projection.cancelledCloses.mapTo(HashSet(), ::activityId)
             val recent = (activity(c, list) + addedActivity).filterNot { it.kind == "shop_finished" && it.id in cancelled }.takeLast(64)
             val sealedActivity = recent.takeIf { it.isNotEmpty() }?.let { cipher.sealActivity(list, Wire.json.encodeToString(it).toByteArray()) }
-            val seq = next(c)
-            c.execute("UPDATE list SET projection=?,activity=?,seq=? WHERE id=?", cipher.seal(list, plain), sealedActivity, seq, id(list))
+            val sealed = cipher.seal(list, plain)
             members = current(c, list)
-            BatchView(results, view(c, access.user, list, seq, plain))
+            val rendered = view(c, access.user, list, 0, plain)
+            // Prepare encryption and membership before taking the global commit-order lock.
+            val seq = next(c)
+            c.execute("UPDATE list SET projection=?,activity=?,seq=? WHERE id=?", sealed, sealedActivity, seq, id(list))
+            BatchView(results, rendered.copy(seq = seq))
         }
         waiters.changed(members)
         return result
+    }
+
+    private fun retireOwned(c: Connection, list: String, now: Long, seq: Long) {
+        c.execute("UPDATE list SET projection=NULL,activity=NULL,deleted_at=?,seq=? WHERE id=?", now, seq, id(list))
+        c.execute("UPDATE list_member SET removed=? WHERE list_id=? AND removed IS NULL", seq, id(list))
     }
 
     fun delete(access: AccountAccess, list: String) {
@@ -127,8 +135,7 @@ internal class Lists(private val relay: Relay, private val config: WebIdentityCo
             expect(lock(c, access.user, list).role == "owner", "forbidden", 403)
             val members = current(c, list)
             val seq = next(c)
-            c.execute("UPDATE list SET projection=NULL,activity=NULL,deleted_at=?,seq=? WHERE id=?", relay.auth.now(), seq, id(list))
-            c.execute("UPDATE list_member SET removed=? WHERE list_id=? AND removed IS NULL", seq, id(list))
+            retireOwned(c, list, relay.auth.now(), seq)
             c.execute("UPDATE email_invitation SET state='revoked',delivery='cancelled',mail_cipher=NULL WHERE list_id=? AND state='pending'", id(list))
             members
         }
@@ -271,18 +278,26 @@ internal class Lists(private val relay: Relay, private val config: WebIdentityCo
             "WHERE m.list_id=ANY(?) AND m.removed IS NULL ORDER BY m.role<>'owner',lower($NAME),m.user_id", c.createArrayOf("uuid", lists.keys.map(::id).toTypedArray())) {
             MemberRow(it.getObject(1).toString(), it.getObject(2).toString(), it.getString(3), it.getString(4), it.getString(5), it.getBoolean(6), it.getBoolean(7))
         }.groupBy { it.list }
+        val activity = if (!includeActivity) emptyMap() else c.query(
+            "SELECT id,activity FROM list WHERE id=ANY(?)", c.createArrayOf("uuid", lists.keys.map(::id).toTypedArray())) {
+            val list = it.getObject(1).toString()
+            list to decodeActivity(list, it.getBytes(2)).filter { event -> event.actor != user }
+                .map { event -> ListActivity(event.id, event.kind, event.count, event.at) }
+        }.toMap()
         return lists.mapValues { (list, value) ->
             val rows = members.getValue(list)
             val owner = rows.first { it.role == "owner" }
             val caller = rows.first { it.user == user }
             ListView(list, value.first, caller.role, Person(owner.user, owner.name, owner.email), rows.map { Member(it.user, it.name, it.role) },
                 JsonUnquotedLiteral(value.second.decodeToString()), caller.archived || caller.archivedByOwner, caller.archivedByOwner,
-                if (includeActivity) activity(c, list).filter { it.actor != user }.map { ListActivity(it.id, it.kind, it.count, it.at) } else emptyList())
+                activity[list].orEmpty())
         }
     }
     private fun activity(c: Connection, list: String): List<StoredActivity> =
         c.query("SELECT activity FROM list WHERE id=?", id(list)) { it.getBytes(1) }.singleOrNull()
-            ?.let { Wire.json.decodeFromString<List<StoredActivity>>(cipher.openActivity(list, it).decodeToString()) }.orEmpty()
+            .let { decodeActivity(list, it) }
+    private fun decodeActivity(list: String, sealed: ByteArray?): List<StoredActivity> = sealed
+        ?.let { Wire.json.decodeFromString<List<StoredActivity>>(cipher.openActivity(list, it).decodeToString()) }.orEmpty()
     // Intent ids are client-controlled; hashes keep notification metadata bounded even for an oversized id.
     private fun activityId(intent: String) = Wire.hash(intent.toByteArray())
     private class MemberRow(val list: String, val user: String, val role: String, val name: String, val email: String?, val archived: Boolean, val archivedByOwner: Boolean)

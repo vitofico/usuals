@@ -10,9 +10,11 @@ import io.theficos.usuals.parse.Normalizer
 import io.theficos.usuals.smart.Category
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNames
 
 @Serializable
 data class SavedShoppingItem(
@@ -80,6 +82,21 @@ data class PortableShoppingPreferences(
     }
 }
 
+@OptIn(ExperimentalSerializationApi::class)
+@Serializable
+enum class ListDensity(
+    val rowHeight: Int,
+    val rowPadding: Int,
+    val itemFontSize: Int,
+    val detailFontSize: Int,
+) {
+    DENSE(48, 4, itemFontSize = 14, detailFontSize = 11),
+    SNUG(56, 8, itemFontSize = 16, detailFontSize = 12),
+    STANDARD(64, 15, itemFontSize = 18, detailFontSize = 14),
+    @JsonNames("SPACIOUS")
+    ROOMY(74, 15, itemFontSize = 22, detailFontSize = 16),
+}
+
 @Serializable
 data class ShoppingPreferences(
     val version: Int = 2,
@@ -93,7 +110,17 @@ data class ShoppingPreferences(
     val emojiQuantities: Boolean = false,
     val portable: PortableShoppingPreferences = PortableShoppingPreferences(),
     val deferred: Map<String, DeferredShoppingRows> = emptyMap(),
-)
+    // Older installations stored only the Compact mode switch.
+    val compactMode: Boolean = false,
+    val listDensity: ListDensity? = null,
+) {
+    val effectiveListDensity: ListDensity
+        get() = listDensity ?: when {
+            compactMode -> ListDensity.DENSE
+            mode -> ListDensity.ROOMY
+            else -> ListDensity.SNUG
+        }
+}
 
 /** Personal view choices never alter shared facts or purchase history. */
 class ShoppingToolsStore(
@@ -131,11 +158,12 @@ class ShoppingToolsStore(
         require(owner.length <= 100)
         if (current.packOwner == owner) current else current.copy(packOwner = owner,
             portable = current.portable.copy(packs = current.otherPacks[owner].orEmpty()),
-            otherPacks = (current.otherPacks - owner) + (current.packOwner to current.portable.packs))
+            otherPacks = ((current.otherPacks - owner) + (current.packOwner to current.portable.packs)).filterValues { it.isNotEmpty() })
       } } catch (_: Exception) {
           mutable.value = mutable.value.copy(unavailable = true, portable = mutable.value.portable.copy(packs = emptyList()))
       }
     }
+    fun listDensity(density: ListDensity?) = change { it.copy(listDensity = density, compactMode = false) }
     fun mode(enabled: Boolean) = change { it.copy(mode = enabled) }
     fun keepAwake(enabled: Boolean) = change { it.copy(keepAwake = enabled) }
     fun haptics(enabled: Boolean) = change { it.copy(haptics = enabled) }
@@ -171,7 +199,10 @@ class ShoppingToolsStore(
     }
     /** Run before importing shopping facts, including limits retained for other accounts. */
     fun validateImport(value: PortableShoppingPreferences) {
-        val current = mutable.value
+        mergedPreferences(mutable.value, value)
+    }
+
+    private fun mergedPreferences(current: ShoppingPreferences, value: PortableShoppingPreferences): PortableShoppingPreferences {
         check(!current.unavailable)
         value.validate()
         val favorites = current.portable.favorites.associateBy { it.id }
@@ -185,18 +216,11 @@ class ShoppingToolsStore(
         merged.validate()
         val allPacks = current.otherPacks.values.flatten() + merged.packs
         require(allPacks.size <= 100 && allPacks.sumOf { it.items.size } <= 2000)
+        return merged
     }
-    fun importPortable(value: PortableShoppingPreferences) = change {
-        validateImport(value)
-        val existing = it.portable.favorites.associateBy { row -> row.id }
-        require(value.favorites.none { row -> existing[row.id]?.let { saved -> saved != row } == true })
-        val packs = it.portable.packs.associateBy { pack -> pack.id }
-        require(value.packs.none { pack -> packs[pack.id]?.let { saved -> saved != pack } == true })
-        it.copy(portable = PortableShoppingPreferences(
-            it.portable.favorites + value.favorites.filter { row -> row.id !in existing },
-            value.orders + it.portable.orders,
-            it.portable.packs + value.packs.filter { pack -> pack.id !in packs },
-        ))
+
+    fun importPortable(value: PortableShoppingPreferences) = change { current ->
+        current.copy(portable = mergedPreferences(current, value))
     }
 }
 

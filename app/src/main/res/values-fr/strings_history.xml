@@ -27,8 +27,7 @@
     <string name="history_purchase">%1$s %2$s</string>
     <string name="finish_shop">Terminer les courses</string>
     <string name="finish_shop_question">Terminer ces courses ?</string>
-    <string name="finish_shop_all_checked">Tout est coché. Enregistrer ces articles comme des courses terminées ?</string>
-    <string name="finish_shop_keep_open">Garder la liste ouverte</string>
+    <string name="finish_shop_count">Terminer les courses (%1$d)</string>
     <plurals name="finish_shop_saved">
         <item quantity="one">%1$d article enregistré comme courses terminées.</item>
         <item quantity="other">%1$d articles enregistrés comme courses terminées.</item>
@@ -41,11 +40,24 @@
         <item quantity="many">Enregistrer ces %1$d articles cochés précédemment comme des courses terminées ?</item>
     </plurals>
     <string name="history_not_now">Pas maintenant</string>
-    <string name="history_still_needed">Toujours nécessaire ?</string>
-    <string name="history_carry_over">Ces articles sont restés sur la liste pendant plusieurs courses : %1$s</string>
-    <string name="history_keep">Garder</string>
-    <string name="history_remove">Supprimer</string>
     <string name="share_list">Envoyer en texte</string>
     <string name="share_open_item">☐ %1$s %2$s</string>
     <string name="share_checked_item">☑ %1$s %2$s</string>
+    <string name="history_delete">Supprimer les courses</string>
+    <string name="history_delete_title">Supprimer les courses du %1$s ?</string>
+    <string name="history_delete_help">Les courses, leurs achats et la photo du ticket seront supprimés. Dans les listes partagées, les courses sont supprimées pour tout le monde. Votre liste actuelle reste inchangée. Cette action est irréversible.</string>
+    <string name="history_deleted">Courses supprimées de l’historique.</string>
+    <string name="history_delete_unsupported">Mettez à jour votre serveur Usuals pour supprimer les courses enregistrées.</string>
+    <string name="history_shop_options">Options des courses</string>
+    <string name="history_clear_selection">Effacer la sélection</string>
+    <string name="history_select_matches">Sélectionner les résultats</string>
+    <string name="history_unselect_matches">Désélectionner les résultats</string>
+    <string name="history_unselect_trip">Désélectionner ces courses</string>
+    <string name="history_clear_search">Effacer la recherche</string>
+    <string name="history_trip_contents">Courses complètes · %1$d achats dont %2$s</string>
+    <string name="history_one_purchase">Courses complètes · %1$s</string>
+    <string name="undo_not_available">Impossible d’annuler ces courses. Vérifiez l’historique et la liste avant de rajouter des articles.</string>
+    <string name="first_shop_hint">Ajoutez à nouveau ces articles depuis l’historique. Après un jour, vos achats peuvent figurer parmi vos habituels.</string>
+    <string name="first_shop_view">Voir les courses enregistrées</string>
+    <string name="finish_retention">Certains articles sont antérieurs aux 5 000 derniers achats et absents de l’historique (%1$d). Vous pouvez encore annuler ces courses.</string>
 </resources>

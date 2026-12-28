@@ -24,12 +24,12 @@ import io.theficos.usuals.model.Gtin
 import io.theficos.usuals.model.Item
 import io.theficos.usuals.model.ItemVersion
 import io.theficos.usuals.model.ItemTransferResult
+import io.theficos.usuals.model.Quantity
 import io.theficos.usuals.model.ItemId
 import io.theficos.usuals.model.ShoppingSnapshot
 import io.theficos.usuals.parse.ParsedItem
 import io.theficos.usuals.parse.Normalizer
 import io.theficos.usuals.parse.UtteranceParser
-import io.theficos.usuals.parse.toItem
 import io.theficos.usuals.ui.shopping.favoritesOnList
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -63,16 +63,13 @@ import java.util.UUID
  * state update and a coroutine, never a wait. The item appears because the
  * store's own query emits it, which is the same path a housemate's item takes.
  *
- * Nothing here reads the wall clock or formats a sentence. The clock and the id
- * generator are parameters, so a test can build a list at a fixed instant with
- * predictable ids, and every user-facing string lives in `strings.xml` and is
- * resolved by the composable.
+ * The clock is injected, storage owns capture identities, and user-facing copy
+ * is resolved by the composable from string resources.
  */
 class ListViewModel(
     private val store: ItemStore,
     private val parser: UtteranceParser,
     private val speech: SpeechSource,
-    private val newItemId: () -> ItemId = { ItemId(UUID.randomUUID().toString()) },
     private val clock: () -> Long = System::currentTimeMillis,
     private val historyStore: HistoryStore = NoHistoryStore,
     private val smartStore: SmartStore = NoSmartStore,
@@ -90,6 +87,7 @@ class ListViewModel(
     /** Where rows are worked out from the list and its history. Tests pass their main dispatcher. */
     private val compute: kotlinx.coroutines.CoroutineDispatcher = kotlinx.coroutines.Dispatchers.Default,
     private val basket: io.theficos.usuals.ui.basket.BasketSource? = null,
+    reviewAccountChanges: kotlinx.coroutines.flow.Flow<Unit> = kotlinx.coroutines.flow.emptyFlow(),
 ) : ViewModel() {
 
     /** State the screen owns rather than the database: what is open, what is being said. */
@@ -98,6 +96,7 @@ class ListViewModel(
         val committingRemovals: List<SwipeRemoval> = emptyList(),
         val checkedExpanded: Boolean = false,
         val capture: CaptureState = CaptureState.Idle,
+        val captureScope: String = "",
         val productInfo: io.theficos.usuals.ui.product.ProductInfoState? = null,
         val editingId: ItemId? = null,
         val editingSnapshot: ListRow? = null,
@@ -106,6 +105,8 @@ class ListViewModel(
         val transferResult: ItemTransferResult? = null,
         val finishedTrip: FinishedTrip? = null,
         val finishedInShoppingMode: Boolean = false,
+        val firstShop: Boolean = false,
+        val listProblem: ListProblem? = null,
         val finishedScope: String? = null,
         val prompt: ListPrompt? = null,
         val busy: Boolean = false,
@@ -116,6 +117,7 @@ class ListViewModel(
         val repeatOffer: RepeatOffer? = null,
         val recipe: RecipeUiState? = null,
         val review: ReviewSession? = null,
+        val pausedReview: Pair<String, Set<String>>? = null,
         val scanNames: List<ScanNameOffer> = emptyList(),
         /** Scanned barcodes whose lookup has not answered yet. */
         val scanLookups: Set<Gtin> = emptySet(),
@@ -130,12 +132,15 @@ class ListViewModel(
          * the screen and the band goes straight to the keyboard.
          */
         val speechBlocked: Boolean = false,
+        val speechRoute: SpeechRoute = SpeechRoute.UNAVAILABLE,
     )
 
-    private val screen = MutableStateFlow(ScreenState(basketAvailable = basket?.enabled() == true))
+    private val screen = MutableStateFlow(ScreenState(basketAvailable = basket?.enabled() == true, speechRoute = speech.route()))
     private val captureLock = kotlinx.coroutines.sync.Mutex()
+    private val hiddenDrafts = mutableMapOf<String, CaptureState.Typing>()
     private var removalToken = 0L
     private var productJob: Job? = null
+    private var openingReview: Job? = null
     private var scanNameGeneration = 0
 
     /**
@@ -196,10 +201,38 @@ class ListViewModel(
 
     init {
         viewModelScope.launch {
+            reviewAccountChanges.collect {
+                openingReview?.cancel()
+                screen.update { it.copy(review = null, pausedReview = null) }
+            }
+        }
+        viewModelScope.launch {
             combine(shopping, directory) { snapshot, lists -> snapshot to lists }.collect { (snapshot, lists) ->
-                screen.update { state -> state.copy(review = state.review?.takeIf {
-                    it.scope == snapshot.listId && (directoryStore === NoListDirectory || it.scope == lists.selected)
-                }) }
+                fun selected(scope: String) = scope == snapshot.listId &&
+                    (directoryStore === NoListDirectory || scope == lists.selected)
+                // Selection may move without changeList(), for example when another member archives a list.
+                val open = screen.value
+                if (open.recipe?.let { !selected(it.scope) } == true) recipeJob?.cancel()
+                if (open.capture != CaptureState.Idle && !selected(open.captureScope)) {
+                    if (open.capture is CaptureState.Listening) {
+                        listening?.cancel()
+                        listening = null
+                        speech.stop()
+                    }
+                    val draft = when (val input = open.capture) {
+                        is CaptureState.Typing -> input.takeUnless { it.saving }
+                        is CaptureState.Listening -> CaptureState.Typing(input.partial)
+                        else -> null
+                    }
+                    if (draft != null && draft.draft.isNotBlank()) hiddenDrafts[open.captureScope] = draft
+                }
+                screen.update { state -> state.copy(
+                    recipe = state.recipe?.takeIf { selected(it.scope) },
+                    capture = if (selected(state.captureScope)) state.capture else CaptureState.Idle,
+                    captureMatches = if (selected(state.captureScope)) state.captureMatches else emptyList(),
+                    review = state.review?.takeIf { selected(it.scope) },
+                    pausedReview = state.pausedReview?.takeIf { selected(it.first) },
+                ) }
                 if (snapshot.listId.isNotEmpty() && snapshot.listId != lists.selected) return@collect
                 refreshReview(snapshot)
                 if (snapshot.listId in shoppingTools.state.value.deferred) updateShoppingTools {
@@ -212,7 +245,9 @@ class ListViewModel(
         }
     }
 
-    fun onDismissConflict(id: String) { viewModelScope.launch { directoryStore.dismissConflict(id) } }
+    fun onDismissRemovalNotice() = directoryStore.dismissRemovalNotice()
+    fun onDismissConflict(id: String) = writeRows { directoryStore.dismissConflict(id) }
+    fun onAddVariant(scope: String, id: String, name: String) = writeRows { directoryStore.addVariant(scope, id, name) }
     fun onReviewConflict(conflict: ListConflict) {
         conflict.itemId?.let { target -> screen.update { it.copy(editingId = ItemId(target), editingSnapshot = null, editingConflictId = conflict.id, prompt = null) } }
     }
@@ -240,7 +275,7 @@ class ListViewModel(
             recipeJob?.cancel()
             basketJob?.cancel()
             scanNameGeneration++
-            screen.value = ScreenState(speechBlocked = screen.value.speechBlocked, basketAvailable = screen.value.basketAvailable, busy = true)
+            screen.value = ScreenState(speechBlocked = screen.value.speechBlocked, basketAvailable = screen.value.basketAvailable, speechRoute = speech.route(), busy = true)
             try { change() }
             catch (_: Exception) { screen.update { it.copy(historyError = true) } }
             finally { screen.update { it.copy(busy = false) } }
@@ -257,7 +292,7 @@ class ListViewModel(
         // Returning tomorrow can make recent purchases eligible without any database write.
         listingTime.value = clock()
         val available = basket?.enabled() == true
-        screen.update { it.copy(basketAvailable = available, basket = it.basket.takeIf { available }) }
+        screen.update { it.copy(basketAvailable = available, basket = it.basket.takeIf { available }, speechRoute = speech.route()) }
         refreshPrompts(shopping.value.items, shopping.value.history)
         refreshOffers(shopping.value.items, shopping.value.history)
         viewModelScope.launch { maintainRepeats(shopping.value.items, shopping.value.history) }
@@ -269,7 +304,15 @@ class ListViewModel(
         catch (_: Exception) { screen.update { it.copy(historyError = true) } }
     }
 
-    fun onEditItem(id: ItemId) { val item = shopping.value.items.firstOrNull { it.id == id } ?: return; onEditRow(toRow(item, smartStore.present(listOf(item), shopping.value.history)[id], BarcodeMemory(shopping.value.history))) }
+    fun onEditItem(id: ItemId) {
+        val snapshot = shopping.value
+        val request = screen.value
+        val item = snapshot.items.firstOrNull { it.id == id } ?: return
+        viewModelScope.launch {
+            val row = withContext(compute) { toRow(item, smartStore.present(listOf(item), snapshot.history)[id], BarcodeMemory(snapshot.history)) }
+            if (screen.value == request && shopping.value.listId == snapshot.listId && shopping.value.items.any { it.id == id && it.version == item.version }) onEditRow(row)
+        }
+    }
     fun onEditRow(row: ListRow) { screen.update { it.copy(editingId = row.id, editingSnapshot = row, editingConflictId = null, prompt = null) } }
     fun onDismissEdit() {
         screen.update { it.copy(editingId = null, editingConflictId = null) }
@@ -405,19 +448,19 @@ class ListViewModel(
         screen.update { state -> state.copy(scanNames = emptyList(), scanLookups = emptySet(),
             lastScan = state.scanNames.firstOrNull()?.let { ScanResult(it.gtin, null) } ?: state.lastScan) }
     }
-    fun onRetryScanName(gtin: Gtin) {
+    fun onRetryScanName(gtin: Gtin, draft: io.theficos.usuals.ui.scan.ScanNameDraft? = null) {
         if (screen.value.scanNames.none { it.gtin == gtin }) return
         screen.update { it.copy(scanNames = it.scanNames.filterNot { offer -> offer.gtin == gtin }) }
-        queueScanName(gtin, scanNameGeneration)
+        queueScanName(gtin, scanNameGeneration, draft)
     }
-    fun onConfirmScanName(gtin: Gtin, name: String) {
+    fun onConfirmScanName(gtin: Gtin, name: String, quantity: Quantity? = null) {
         val offer = screen.value.scanNames.firstOrNull { it.gtin == gtin } ?: return
         val scans = scanStore ?: return
         if (screen.value.busy || !name.any(Char::isLetter)) return
         screen.update { it.copy(busy = true) }
         viewModelScope.launch {
             try {
-                scans.add(offer, name)
+                scans.add(offer, name, quantity)
                 screen.update { it.copy(busy = false, scanNames = it.scanNames.filterNot { pending -> pending.gtin == gtin },
                     lastScan = ScanResult(gtin, name.trim())) }
             } catch (cancelled: CancellationException) { throw cancelled }
@@ -427,9 +470,17 @@ class ListViewModel(
 
     private var recipeJob: Job? = null
 
+    fun hasActiveImportOrEdit(): Boolean = screen.value.let { it.recipe != null || it.editingId != null }
+
+    private fun captureDestination(): String? = shopping.value.listId.takeIf {
+        directoryStore === NoListDirectory || it.isNotBlank() && it == directory.value.selected
+    }
+    fun hasCaptureDestination() = captureDestination() != null
+
     fun onOpenRecipe(url: String = "") {
+        val scope = captureDestination() ?: return
         recipeJob?.cancel()
-        screen.update { it.copy(recipe = RecipeUiState(url), prompt = null, editingId = null, repeatOffer = null) }
+        screen.update { it.copy(recipe = RecipeUiState(url, disclosure = recipeStore.disclosure(), scope = scope), prompt = null, editingId = null, repeatOffer = null) }
         if (url.isNotBlank()) onReadRecipe()
     }
     fun onDismissRecipe() { recipeJob?.cancel(); screen.update { it.copy(recipe = null) } }
@@ -474,16 +525,38 @@ class ListViewModel(
         val state = screen.value.recipe ?: return
         runRecipe { recipeStore.read(state.url.trim()) }
     }
+    fun onRecipeExcerpt(text: String) {
+        screen.update { current ->
+            val recipe = current.recipe ?: return@update current
+            val excerpt = recipe.result as? RecipeLoad.Unstructured ?: return@update current
+            if (recipe.busy || text.length > io.theficos.usuals.recipe.MarkdownIngredients.MAX_TEXT) current
+            else current.copy(recipe = recipe.copy(result = excerpt.copy(text = text, failure = null)))
+        }
+    }
+
+    fun onReviewExcerpt() {
+        val excerpt = screen.value.recipe?.result as? RecipeLoad.Unstructured ?: return
+        if (excerpt.text.isNotBlank()) runRecipe(excerpt) { recipeStore.markdown(excerpt.text, false) }
+    }
+
     fun onRecipeModel() {
+        val current = screen.value.recipe ?: return
+        val disclosure = recipeStore.disclosure()
+        if (current.disclosure != disclosure) {
+            screen.update { it.copy(recipe = current.copy(disclosure = disclosure)) }
+            return
+        }
         when (val source = screen.value.recipe?.result) {
-            is RecipeLoad.Unstructured -> runRecipe { recipeStore.model(source.url, source.text) }
+            is RecipeLoad.Unstructured -> if (source.text.isNotBlank()) runRecipe(source) { recipeStore.model(source.url, source.text) }
             is RecipeLoad.Photo -> runRecipe { recipeStore.photo(source.image) }
             else -> Unit
         }
     }
-    private fun runRecipe(read: suspend () -> RecipeLoad) {
-        if (screen.value.recipe?.busy != false) return
-        screen.update { it.copy(recipe = it.recipe?.copy(busy = true)) }
+    private fun runRecipe(excerpt: RecipeLoad.Unstructured? = null, read: suspend () -> RecipeLoad) {
+        val current = screen.value.recipe ?: return
+        if (current.busy || current.scope != captureDestination()) return
+        val pending = current.copy(busy = true)
+        screen.update { it.copy(recipe = pending) }
         recipeJob = viewModelScope.launch {
             val result = try { read() }
                 catch (cancelled: CancellationException) { throw cancelled }
@@ -491,7 +564,46 @@ class ListViewModel(
             val selected = (result as? RecipeLoad.Review)?.rows?.mapIndexedNotNull { i, row ->
                 i.takeIf { row.reason == IngredientReason.NONE }
             }?.toSet().orEmpty()
-            screen.update { it.copy(recipe = it.recipe?.copy(busy = false, result = result, selected = selected)) }
+            val next = if (result is RecipeLoad.Failed && excerpt != null) excerpt.copy(failure = result) else result
+            screen.update { if (it.recipe === pending) it.copy(recipe = pending.copy(busy = false, result = next, selected = selected)) else it }
+        }
+    }
+    fun onRecipeChoose(index: Int) {
+        val choices = screen.value.recipe?.result as? RecipeLoad.Choices ?: return
+        val document = choices.documents.getOrNull(index) ?: return
+        runRecipe { recipeStore.choose(choices.url, document) }
+    }
+    fun onRecipeEdit(index: Int, item: io.theficos.usuals.parse.ParsedItem) = changeRecipe { review -> recipeStore.revise(review, index, item) }
+    fun onRecipeSetTotal(row: io.theficos.usuals.recipe.IngredientReview) = changeRecipe { review ->
+        try { recipeStore.setTotal(review, row) }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { review.copy(totalFailed = true) }
+    }
+    fun onRecipePantry(key: String, keep: Boolean) = changeRecipe { review -> recipeStore.pantry(review, key, keep) }
+    fun onRecipeScale(target: Double) = changeRecipe { review ->
+        val original = io.theficos.usuals.recipe.RecipeScaling.servings(review.servings) ?: return@changeRecipe review
+        review.copy(rows = io.theficos.usuals.recipe.RecipeScaling.scale(review.rows, original, target), servings = target.toString())
+    }
+    private fun changeRecipe(change: suspend (RecipeLoad.Review) -> RecipeLoad.Review) {
+        val current = screen.value.recipe ?: return
+        val review = current.result as? RecipeLoad.Review ?: return
+        if (current.busy || current.scope != captureDestination()) return
+        val originals = current.selected.flatMap { index ->
+            review.rows[index].sourceIndexes.ifEmpty { setOf(index) }
+        }.toSet()
+        val pending = current.copy(busy = true)
+        screen.update { it.copy(recipe = pending) }
+        recipeJob = viewModelScope.launch {
+            try {
+                val changed = change(review.copy(changeFailed = false))
+                val selected = changed.rows.mapIndexedNotNull { index, row -> index.takeIf {
+                    row.reason != IngredientReason.ON_LIST && row.sourceIndexes.ifEmpty { setOf(index) }.any { it in originals }
+                } }.toSet()
+                screen.update { if (it.recipe === pending) it.copy(recipe = current.copy(result = changed, selected = selected)) else it }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) {
+                screen.update { if (it.recipe === pending) it.copy(recipe = current.copy(result = review.copy(changeFailed = true))) else it }
+            }
         }
     }
     fun onRecipeToggle(index: Int) {
@@ -501,32 +613,57 @@ class ListViewModel(
         val selection = if (index in current.selected) current.selected - index else current.selected + index
         screen.update { it.copy(recipe = current.copy(selected = selection)) }
     }
+    data class ImportProgress(val scope: String, val rows: List<io.theficos.usuals.recipe.IngredientReview>,
+        val done: Int = 0, val failed: Boolean = false)
+    private val pendingImports = MutableStateFlow<List<ImportProgress>>(emptyList())
+    val imports: StateFlow<List<ImportProgress>> = pendingImports
+    private var importing = false
+
+    fun resolveImport(retry: Boolean) {
+        if (imports.value.firstOrNull()?.failed != true) return
+        pendingImports.update { if (retry) listOf(it.first().copy(failed = false)) + it.drop(1) else it.drop(1) }
+        drainImports()
+    }
+
+    private fun drainImports() {
+        if (importing || imports.value.firstOrNull()?.failed != false) return
+        importing = true
+        viewModelScope.launch {
+            try {
+                while (true) {
+                    val current = imports.value.firstOrNull() ?: break
+                    val end = minOf(current.rows.size, current.done + recipeStore.batchSize)
+                    recipeStore.add(current.rows.subList(current.done, end), current.scope)
+                    pendingImports.update { queue ->
+                        if (end == current.rows.size) queue.drop(1) else listOf(current.copy(done = end)) + queue.drop(1)
+                    }
+                }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) {
+                pendingImports.update { listOf(it.first().copy(failed = true)) + it.drop(1) }
+            } finally { importing = false }
+        }
+    }
+
     fun onAddRecipe() {
         val current = screen.value.recipe ?: return
         val review = current.result as? RecipeLoad.Review ?: return
         if (current.busy || current.selected.isEmpty()) return
         val rows = review.rows.filterIndexed { index, _ -> index in current.selected }
-        val scope = shopping.value.listId
+        val scope = current.scope
+        if (scope != captureDestination()) { onDismissRecipe(); return }
         // The sheet closes at once and rows appear batch by batch; closing or reopening the sheet does not stop it.
         screen.update { it.copy(recipe = null) }
-        viewModelScope.launch {
-            try { recipeStore.add(rows, scope) }
-            catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { screen.update { it.copy(historyError = true) } }
-        }
+        pendingImports.update { it + ImportProgress(scope, rows) }
+        drainImports()
     }
 
-    fun onQuantityHint(id: ItemId) {
-        viewModelScope.launch {
-            try { smartStore.applyQuantityHint(id) }
-            catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { screen.update { it.copy(historyError = true) } }
-        }
-    }
+    private fun ScreenState.hasActiveSheet(): Boolean = editingId != null || productInfo != null || basket != null ||
+        transfer != null || transferResult != null || captureMatches.isNotEmpty() || recipe != null || review != null || scanNames.isNotEmpty()
 
     private fun refreshOffers(rows: List<Item>, facts: HistorySnapshot) {
         val current = screen.value
-        if (current.busy || current.prompt != null || current.editingId != null || current.transfer != null || current.transferResult != null || current.captureMatches.isNotEmpty() || current.repeatOffer != null || current.recipe != null || current.review != null || current.scanNames.isNotEmpty()) return
+        if (current.busy || current.capture != CaptureState.Idle || current.prompt != null || current.repeatOffer != null || current.hasActiveSheet()) return
         val offer = smartStore.repeatOffers(rows, facts).firstOrNull { claimPrompt("repeat_offer:${it.key}", "v1") }
         if (offer != null) screen.update { it.copy(repeatOffer = offer) }
     }
@@ -545,20 +682,29 @@ class ListViewModel(
         }
     }
 
-    private suspend fun addCaptured(additions: List<Item>) = captureLock.withLock {
+    private suspend fun addCaptured(additions: List<CapturedDraft>) = captureLock.withLock {
         val snapshot = shopping.value
         val aliases = snapshot.history.aliases.associate { it.fromKey to it.toKey }
         val scope = snapshot.listId
-        val named = additions.map { incoming ->
-            val usual = smartStore.confirmedName(incoming.name, snapshot.history, snapshot.items)
-            if (usual == null) incoming else incoming.copy(name = usual, normalizedName = Normalizer.normalize(usual))
+        check(scope == captureDestination() && additions.all { it.expectedScope == null || scope == it.expectedScope })
+        val matcher = smartStore.prepareNames(snapshot.history, snapshot.items)
+        val named = if (matcher == null) additions else withContext(compute) {
+            additions.map { incoming ->
+                val usual = matcher.confirmedName(incoming.parsed.name)
+                incoming.copy(parsed = if (usual == null) incoming.parsed else incoming.parsed.copy(name = usual),
+                    expectedScope = scope.takeIf { it.isNotEmpty() })
+            }
         }
-        // Persist originals first, even if matching, navigation, or the process is interrupted.
+        // Persist originals before proposing corrections, even if navigation interrupts the review.
         val captured = store.capture(named)
-        val proposed = named.map { incoming ->
-            smartStore.nameMatches(incoming.name, snapshot.history, snapshot.items)
-                .filterNot { captureMatchMemory.declined(scope, incoming.normalizedName, it.item.key) }
+        if (matcher == null) return@withLock
+        val proposed = withContext(compute) {
+            named.map { incoming ->
+                matcher.candidates(incoming.parsed.name)
+                    .filterNot { captureMatchMemory.declined(scope, Normalizer.normalize(incoming.parsed.name), it.item.key) }
+            }
         }
+        if (shopping.value.listId != scope) return@withLock
         val reviews = captured.zip(proposed).mapNotNull { (incoming, matches) ->
             if (matches.isEmpty()) null else CaptureMatchReview(incoming, matches)
         }.distinctBy { it.incoming.id }
@@ -575,6 +721,7 @@ class ListViewModel(
                 review.copy(matched = matched)
             } else review
         }
+        if (scope != captureDestination()) return@withLock
         screen.update { current -> current.copy(captureMatches = current.captureMatches + ready,
             matchingError = false, prompt = null, repeatOffer = null) }
     }
@@ -643,18 +790,22 @@ class ListViewModel(
 
     fun onOpenReview() {
         val current = screen.value
-        if (current.busy || current.review != null || current.capture != CaptureState.Idle ||
-            current.editingId != null || current.recipe != null || current.scanNames.isNotEmpty()) return
+        if (current.busy || current.capture != CaptureState.Idle || current.hasActiveSheet()) return
         val snapshot = shopping.value
         if (directoryStore !== NoListDirectory && directory.value.selected != snapshot.listId) return
         val startedAt = clock()
         screen.update { it.copy(busy = true, prompt = null, repeatOffer = null) }
-        viewModelScope.launch {
+        openingReview = viewModelScope.launch {
             try {
                 val candidates = withContext(compute) { smartStore.review(startedAt, snapshot.history, snapshot.items) }
                 if (shopping.value.listId == snapshot.listId &&
                     (directoryStore === NoListDirectory || directory.value.selected == snapshot.listId)) {
-                    screen.update { it.copy(review = ReviewSession(snapshot.listId, candidates, startedAt = startedAt)) }
+                    screen.update { state ->
+                        val seen = state.pausedReview?.takeIf { it.first == snapshot.listId }?.second.orEmpty()
+                        val resume = candidates.any { it.key in seen } && candidates.any { it.key !in seen }
+                        state.copy(review = ReviewSession(snapshot.listId, candidates, startedAt = startedAt,
+                            seen = if (resume) seen else emptySet(), awaitingResume = resume))
+                    }
                     refreshReview(shopping.value)
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
@@ -663,11 +814,28 @@ class ListViewModel(
         }
     }
 
-    fun onCloseReview() { screen.update { it.copy(review = null) } }
+    fun onCloseReview() {
+        screen.update { state ->
+            val review = state.review ?: return@update state
+            val progress = review.consumedKeys().takeIf { it.isNotEmpty() && review.cursor < review.queue.size }
+            state.copy(review = null, pausedReview = progress?.let { review.scope to it })
+        }
+    }
+
+    fun onResumeReview(restart: Boolean) {
+        val review = screen.value.review?.takeIf { it.awaitingResume } ?: return
+        val snapshot = shopping.value
+        if (snapshot.listId != review.scope) return
+        val seen = if (restart) emptySet() else review.seen
+        val now = clock()
+        val queue = smartStore.review(now, snapshot.history, snapshot.items).filterNot { it.key in seen }
+        screen.update { if (it.review !== review) it else it.copy(
+            review = ReviewSession(review.scope, queue, startedAt = now, seen = seen), pausedReview = null) }
+    }
 
     fun onSkipReview() {
         val review = screen.value.review ?: return
-        if (review.busy || review.current == null) return
+        if (review.busy || review.awaitingResume || review.current == null) return
         screen.update { it.copy(review = review.advance()) }
         refreshReview(shopping.value)
     }
@@ -679,9 +847,12 @@ class ListViewModel(
         refreshReview(shopping.value)
     }
 
-    fun onAddReview() = reviewAction { review ->
+    fun onAddReview() = addReview(null)
+    fun onAddReviewQuantity() = screen.value.review?.current?.quantityHint?.let { addReview(it) } ?: Unit
+
+    private fun addReview(quantity: Quantity?) = reviewAction { review ->
         val candidate = review.current ?: return@reviewAction review.copy(busy = false)
-        when (val result = smartStore.addReviewed(candidate.key, review.scope, clock())) {
+        when (val result = smartStore.addReviewed(candidate.key, review.scope, clock(), quantity)) {
             is ReviewAddResult.Added -> review.advance(result.version)
             ReviewAddResult.AlreadyPresent, ReviewAddResult.Unavailable -> review.advance(undoable = false)
         }
@@ -705,7 +876,7 @@ class ListViewModel(
 
     private fun reviewAction(action: suspend (ReviewSession) -> ReviewSession) {
         val review = screen.value.review ?: return
-        if (review.busy) return
+        if (review.busy || review.awaitingResume) return
         val pending = review.copy(busy = true, problem = null)
         screen.update { it.copy(review = pending) }
         viewModelScope.launch {
@@ -722,24 +893,28 @@ class ListViewModel(
 
     private fun refreshReview(snapshot: ShoppingSnapshot) {
         val review = screen.value.review ?: return
-        if (review.busy || review.scope != snapshot.listId) return
+        if (review.busy || review.awaitingResume || review.scope != snapshot.listId) return
         val eligible = smartStore.review(clock(), snapshot.history, snapshot.items).map { it.key }.toSet()
         screen.update { if (it.review === review) it.copy(review = review.reconcile(eligible)) else it }
     }
 
     fun onAutocomplete(memory: ItemMemory) {
         val typing = screen.value.capture as? CaptureState.Typing ?: return
-        val parsed = parser.parse(typing.draft)
+        val scope = screen.value.captureScope
+        if (typing.saving || scope != captureDestination()) return
+        val saving = typing.copy(saving = true)
+        screen.update { it.copy(capture = saving) }
+        val result = parser.parseCapture(typing.draft)
+        val parsed = result.items
+        val remainder = result.remainder.takeIf { parsed.isNotEmpty() }.orEmpty()
         val selected = ParsedItem(memory.name, parsed.lastOrNull()?.quantity, parsed.lastOrNull()?.note)
         val drafts = parsed.dropLast(1) + selected
-        screen.update { it.copy(capture = typing.copy(draft = "")) }
         viewModelScope.launch {
-            val now = clock()
-            val start = nextPosition()
-            store.add(drafts.mapIndexed { index, draft -> draft.toItem(
-                id = newItemId(), rawText = typing.draft,
-                position = start + index, clock = { now },
-            ) })
+            try {
+                store.capture(drafts.map { CapturedDraft(it, typing.draft, expectedScope = scope.takeIf(String::isNotEmpty)) })
+                screen.update { if (it.capture === saving) it.copy(capture = typing.copy(draft = remainder, unrecognized = false, incomplete = remainder.isNotEmpty(), saving = false)) else it }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { screen.update { if (it.capture === saving) it.copy(capture = typing, historyError = true) else it } }
         }
     }
 
@@ -754,46 +929,35 @@ class ListViewModel(
     }
 
     private fun refreshPrompts(rows: List<Item>, history: HistorySnapshot) {
-        if (screen.value.busy || screen.value.prompt != null || screen.value.editingId != null || screen.value.transfer != null || screen.value.transferResult != null ||
-            screen.value.captureMatches.isNotEmpty() || screen.value.repeatOffer != null || screen.value.recipe != null || screen.value.review != null || screen.value.scanNames.isNotEmpty()) return
+        if (screen.value.busy || screen.value.capture != CaptureState.Idle || screen.value.prompt != null || screen.value.repeatOffer != null || screen.value.hasActiveSheet()) return
+        val cutoff = clock() - 12 * 60 * 60 * 1000L
+        val oldChecks = rows.filter { it.checked && it.checkedAt?.let { at -> at <= cutoff } == true }
+        if (oldChecks.isEmpty()) return
         val purchasedIds = history.purchases.map { it.id }.toSet()
-        val current = rows.filterNot { it.id in purchasedIds }
-        val stale = current.filter { it.checked && it.checkedAt?.let { at -> at <= clock() - 12 * 60 * 60 * 1000L } == true }
-        val batch = current.filter { it.checked }.sortedBy { it.id.value }
-            .joinToString("|") { "${it.id.value}:${it.checkedAt}" }
+        val stale = oldChecks.filterNot { it.id in purchasedIds }
         val staleBatch = stale.sortedBy { it.id.value }.joinToString("|") { "${it.id.value}:${it.checkedAt}" }
-        val next = when {
-            stale.isNotEmpty() && claimPrompt("stale", staleBatch) -> ListPrompt.Stale(stale.map { it.id }.toSet())
-            stale.isNotEmpty() -> null
-            current.isNotEmpty() && current.all { it.checked } && claimPrompt("all_checked", batch) -> ListPrompt.AllChecked
-            else -> {
-                val carried = current.filter { !it.checked }.filter { item ->
-                    val count = history.trips.count { it.closedAt >= item.createdAt }
-                    count >= 3 && count % 3 == 0
-                }
-                val signature = carried.sortedBy { it.id.value }.joinToString("|") { it.id.value } + "::" +
-                    history.trips.map { it.id }.sorted().joinToString("|")
-                if (carried.isNotEmpty() && claimPrompt("carry_over", signature)) {
-                    ListPrompt.CarryOver(carried.map { it.id }.toSet(), carried.map { it.name })
-                } else null
-            }
+        if (stale.isNotEmpty() && claimPrompt("stale", staleBatch)) {
+            screen.update { it.copy(prompt = ListPrompt(stale.map { row -> row.id }.toSet())) }
         }
-        if (next != null) screen.update { it.copy(prompt = next) }
     }
 
     fun onDismissPrompt() { screen.update { it.copy(prompt = null) } }
     fun onDismissFinished() { screen.update { it.copy(finishedTrip = null) } }
-    fun onDismissHistoryError() { screen.update { it.copy(historyError = false) } }
+    fun onDismissHistoryError() { screen.update { it.copy(historyError = false, listProblem = null) } }
 
     fun onFinishShop(onlyIds: Set<ItemId>? = null, versions: List<ItemVersion>? = null) {
         if (screen.value.busy) return
         val finishedScope = shopping.value.listId
+        val first = shopping.value.history.trips.isEmpty()
         val inShoppingMode = shoppingTools.state.value.mode
         screen.update { it.copy(busy = true, prompt = null) }
         viewModelScope.launch {
             try {
                 val finished = if (versions == null) historyStore.finish(onlyIds) else historyStore.finishVersions(versions, onlyIds)
-                screen.update { it.copy(busy = false, finishedTrip = finished ?: it.finishedTrip, finishedScope = if (finished != null) finishedScope else it.finishedScope, finishedInShoppingMode = if (finished != null) inShoppingMode else it.finishedInShoppingMode, checkedExpanded = false) }
+                val showHint = finished != null && first && finishedScope == shopping.value.listId &&
+                    runCatching { claimPrompt("first_finish", "v1") }.getOrDefault(false)
+                screen.update { it.copy(busy = false, firstShop = if (finished == null) it.firstShop else showHint,
+                    pausedReview = if (finished != null) null else it.pausedReview, finishedTrip = finished ?: it.finishedTrip, finishedScope = if (finished != null) finishedScope else it.finishedScope, finishedInShoppingMode = if (finished != null) inShoppingMode else it.finishedInShoppingMode, checkedExpanded = false) }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { screen.update { it.copy(busy = false, historyError = true) } }
             refreshPrompts(shopping.value.items, shopping.value.history)
@@ -807,23 +971,27 @@ class ListViewModel(
         viewModelScope.launch {
             try {
                 val undone = historyStore.undo(finished.trip.id)
-                screen.update { it.copy(busy = false, finishedTrip = null, historyError = !undone) }
+                screen.update { it.copy(busy = false, finishedTrip = null, firstShop = false, listProblem = if (undone) null else ListProblem.UNDO) }
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { screen.update { it.copy(busy = false, historyError = true) } }
+            catch (_: Exception) { screen.update { it.copy(busy = false, listProblem = ListProblem.UNDO) } }
             refreshPrompts(shopping.value.items, shopping.value.history)
         }
     }
 
-    fun onRemoveItems(ids: Set<ItemId>) {
-        onDismissPrompt()
-        viewModelScope.launch { store.removeAll(ids.map { it to null }) }
+    /** Empties the list. Purchase history stays, so the usuals are still suggested. */
+    fun onClearItems(target: ClearTarget = state.value.header.clearTarget) {
+        if (target.scope != shopping.value.listId || (directoryStore !== NoListDirectory &&
+            (target.scope != directory.value.selected || target.rows.any { it.second?.list != target.scope }))) return
+        writeRows { store.removeAll(target.rows) }
     }
 
-    /** Empties the list. Purchase history stays, so the usuals are still suggested. */
-    fun onClearItems() {
-        val rows = shopping.value.items
+    private fun writeRows(write: suspend () -> Unit) {
         screen.update { it.copy(editingId = null) }
-        viewModelScope.launch { store.removeAll(rows.map { it.id to it.version }) }
+        viewModelScope.launch {
+            try { write() }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { screen.update { it.copy(historyError = true) } }
+        }
     }
 
     private var listening: Job? = null
@@ -831,22 +999,34 @@ class ListViewModel(
     // Capture ------------------------------------------------------------
 
     fun onType() {
+        val scope = captureDestination() ?: return
         if (screen.value.capture is CaptureState.Typing) return
         listening?.cancel()
         listening = null
         speech.stop()
-        screen.update { it.copy(capture = CaptureState.Typing(), editingId = null) }
+        screen.update { it.copy(captureScope = scope, capture = hiddenDrafts.remove(scope) ?: CaptureState.Typing(), editingId = null) }
     }
 
     /** The band has been pressed. */
+    fun onMicrophoneGranted() {
+        if (permissionRefused) {
+            permissionRefused = false
+            screen.update { it.copy(speechBlocked = false, speechRoute = speech.route()) }
+        }
+        onCaptureStart()
+    }
+
+    private var permissionRefused = false
     fun onCaptureStart() {
+        val scope = captureDestination() ?: return
         val current = screen.value
-        if (current.capture is CaptureState.Typing) return
+        if (current.capture is CaptureState.Typing || captureLock.isLocked) return
         if (!current.speechBlocked && speech.isAvailable()) {
-            startListening()
+            startListening(scope)
         } else {
             screen.update {
                 it.copy(
+                    captureScope = scope,
                     capture = CaptureState.Typing(becauseSpeechIsUnavailable = true),
                     editingId = null,
                 )
@@ -863,18 +1043,29 @@ class ListViewModel(
         if (screen.value.capture is CaptureState.Listening) speech.stop()
     }
 
+    fun onCaptureCancel() {
+        val capture = screen.value.capture as? CaptureState.Listening ?: return
+        listening?.cancel()
+        listening = null
+        speech.stop()
+        screen.update { it.copy(capture = if (capture.partial.isBlank()) CaptureState.Idle else CaptureState.Typing(capture.partial)) }
+    }
+
     /**
      * The microphone was refused. Latch it, and open the keyboard now rather
      * than at the next press, so the gesture the person just made still ends in
      * a place they can type.
      */
     fun onSpeechUnavailable() {
+        permissionRefused = true
+        val scope = captureDestination() ?: return
         listening?.cancel()
         listening = null
         speech.stop()
         screen.update {
             it.copy(
                 speechBlocked = true,
+                captureScope = scope,
                 capture = CaptureState.Typing(becauseSpeechIsUnavailable = true),
             )
         }
@@ -882,22 +1073,32 @@ class ListViewModel(
 
     fun onDraftChange(text: String) {
         screen.update {
-            if (it.capture is CaptureState.Typing) it.copy(capture = it.capture.copy(draft = text)) else it
+            if (it.capture is CaptureState.Typing && !it.capture.saving) it.copy(capture = it.capture.copy(draft = text, unrecognized = false, incomplete = false)) else it
         }
     }
 
     fun onDraftSubmit() {
         val capture = screen.value.capture
-        if (capture !is CaptureState.Typing) return
-        if (capture.draft.isBlank()) return
+        if (capture !is CaptureState.Typing || capture.saving) return
+        val scope = screen.value.captureScope
+        if (capture.draft.isBlank() || scope != captureDestination()) return
+        screen.update { it.copy(capture = capture.copy(saving = true)) }
         // The field stays open with an empty draft: on a phone with no
         // recogniser this is the only way to add anything, and three items
         // should not cost three round trips to the band.
         val next = CaptureState.Typing(becauseSpeechIsUnavailable = capture.becauseSpeechIsUnavailable)
-        viewModelScope.launch { commit(capture.draft, next) }
+        viewModelScope.launch { commit(capture.draft, next, scope) }
     }
 
     fun onDraftDismiss() {
+        if ((screen.value.capture as? CaptureState.Typing)?.saving == true) return
+        (screen.value.capture as? CaptureState.Typing)?.let { draft ->
+            if (draft.draft.isNotBlank()) {
+                val id = screen.value.captureScope
+                val texts = listOfNotNull(hiddenDrafts[id]?.draft, draft.draft)
+                hiddenDrafts[id] = draft.copy(draft = texts.joinToString(", "))
+            }
+        }
         screen.update { it.copy(capture = CaptureState.Idle) }
     }
 
@@ -913,14 +1114,16 @@ class ListViewModel(
         }
     }
 
-    private fun startListening() {
+    private fun startListening(scope: String) {
         listening?.cancel()
-        screen.update { it.copy(capture = CaptureState.Listening(), editingId = null) }
+        screen.update { it.copy(captureScope = scope, capture = CaptureState.Listening(), editingId = null) }
         listening = viewModelScope.launch {
             var heard = ""
+            var blankFinal = false
             try {
                 speech.listen().collect { transcript ->
-                    heard = transcript.text
+                    blankFinal = transcript.isFinal && transcript.text.isBlank()
+                    if (transcript.text.isNotBlank()) heard = transcript.text
                     if (!transcript.isFinal) {
                         screen.update {
                             if (it.capture is CaptureState.Listening) {
@@ -944,34 +1147,31 @@ class ListViewModel(
                 }
                 return@launch
             }
-            commit(heard, CaptureState.Idle)
+            if (blankFinal && heard.isNotBlank()) {
+                screen.update { it.copy(capture = CaptureState.Typing(heard)) }
+            } else commit(heard, CaptureState.Idle, scope)
         }
     }
 
-    /**
-     * Parse an utterance and append what it produced.
-     *
-     * The band is released before the write is awaited, so the surface is ready
-     * for the next thing the person says while the row is still being written.
-     * All items from one utterance carry one timestamp, taken once: they were
-     * said in one breath and ordering them by a millisecond of drift would be
-     * an invention.
-     */
-    private suspend fun commit(utterance: String, next: CaptureState) {
-        screen.update { it.copy(capture = next) }
-        val parsed = parser.parse(utterance)
-        if (parsed.isEmpty()) return
-        val now = clock()
-        val start = nextPosition()
-        val additions = parsed.mapIndexed { index, draft ->
-            draft.toItem(
-                id = newItemId(),
-                rawText = utterance,
-                position = start + index,
-                clock = { now },
-            )
+    /** A capture remains editable until storage has accepted its parsed drafts. */
+    private suspend fun commit(utterance: String, next: CaptureState, scope: String) {
+        if (scope != captureDestination()) return
+        val pending = screen.value.capture
+        val result = parser.parseCapture(utterance)
+        val parsed = result.items
+        if (parsed.isEmpty()) {
+            screen.update { it.copy(capture = if (utterance.isBlank()) next else
+                CaptureState.Typing(utterance, (next as? CaptureState.Typing)?.becauseSpeechIsUnavailable ?: false, unrecognized = true)) }
+            return
         }
-        addCaptured(additions)
+        try {
+            addCaptured(parsed.map { CapturedDraft(it, utterance, expectedScope = scope.takeIf(String::isNotEmpty)) })
+            val capture = if (result.remainder.isBlank()) next else CaptureState.Typing(result.remainder, incomplete = true)
+            screen.update { if (it.capture === pending) it.copy(capture = capture) else it }
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) {
+            screen.update { if (it.capture === pending) it.copy(capture = CaptureState.Typing(utterance), historyError = true) else it }
+        }
     }
 
     /**
@@ -987,7 +1187,7 @@ class ListViewModel(
         queueScanName(gtin, scanNameGeneration)
     }
 
-    private fun queueScanName(gtin: Gtin, generation: Int) {
+    private fun queueScanName(gtin: Gtin, generation: Int, draft: io.theficos.usuals.ui.scan.ScanNameDraft? = null) {
         val scans = scanStore ?: return
         screen.update { it.copy(scanLookups = it.scanLookups + gtin) }
         viewModelScope.launch {
@@ -996,13 +1196,12 @@ class ListViewModel(
                 catch (_: Exception) { ScanNameOffer(gtin, null, null, false, ScanNameProblem.UNAVAILABLE) }
             if (generation != scanNameGeneration) return@launch
             screen.update { state -> state.copy(scanLookups = state.scanLookups - gtin,
-                scanNames = if (state.scanNames.any { it.gtin == gtin }) state.scanNames else state.scanNames + offer,
+                scanNames = if (state.scanNames.any { it.gtin == gtin }) state.scanNames else state.scanNames + offer.copy(draft = draft),
                 prompt = null, repeatOffer = null) }
         }
     }
 
     /** New items go to the end of the list, which is where they were said. */
-    private fun nextPosition(): Double = (shopping.value.items.maxOfOrNull { it.position } ?: 0.0) + 1.0
 
     // The list -----------------------------------------------------------
 
@@ -1010,7 +1209,7 @@ class ListViewModel(
         viewModelScope.launch(background) {
             try { update(shoppingTools) }
             catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { screen.update { it.copy(historyError = true) } }
+            catch (_: Exception) { screen.update { it.copy(listProblem = ListProblem.PREFERENCES) } }
         }
     }
     fun onPin(row: ListRow) {
@@ -1060,8 +1259,7 @@ class ListViewModel(
     }
 
     fun onCheckedRow(row: ListRow, checked: Boolean) {
-        screen.update { it.copy(editingId = null) }
-        viewModelScope.launch { store.setChecked(row.id, checked, row.version) }
+        writeRows { store.setChecked(row.id, checked, row.version) }
     }
     fun onSwipeRemoveRow(row: ListRow) {
         val snapshot = shopping.value
@@ -1096,21 +1294,26 @@ class ListViewModel(
                     }
                     shown.first { it.snapshot == shopping.value }
                 }
-                if (projected == null) screen.update { it.copy(historyError = true) }
+                if (projected == null) screen.update { it.copy(listProblem = ListProblem.REMOVAL) }
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { screen.update { it.copy(historyError = true) } }
+            catch (_: Exception) { screen.update { it.copy(listProblem = ListProblem.REMOVAL) } }
             finally { screen.update { it.copy(committingRemovals = it.committingRemovals.filterNot { batch -> batch.token == token }) } }
         }
     }
 
     fun onRemoveRow(row: ListRow) {
-        screen.update { it.copy(editingId = null) }
-        viewModelScope.launch { store.remove(row.id, row.version) }
+        writeRows { store.remove(row.id, row.version) }
     }
-    fun onHintRow(row: ListRow) { val quantity = row.quantityHint ?: return; viewModelScope.launch { smartStore.acceptQuantityHint(row.id, quantity, row.version) } }
+    fun onHintRow(row: ListRow) {
+        val quantity = row.quantityHint ?: return
+        viewModelScope.launch {
+            try { smartStore.acceptQuantityHint(row.id, quantity, row.version) }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { screen.update { it.copy(historyError = true) } }
+        }
+    }
     fun onCheckedChange(id: ItemId, checked: Boolean) {
-        screen.update { it.copy(editingId = null) }
-        viewModelScope.launch { store.setChecked(id, checked) }
+        writeRows { store.setChecked(id, checked, shopping.value.items.firstOrNull { it.id == id }?.version) }
     }
 
     fun onToggleCheckedSection() {
@@ -1118,8 +1321,7 @@ class ListViewModel(
     }
 
     fun onConfirmRemove(id: ItemId) {
-        screen.update { it.copy(editingId = null) }
-        viewModelScope.launch { store.remove(id) }
+        writeRows { store.remove(id, shopping.value.items.firstOrNull { it.id == id }?.version) }
     }
 
     override fun onCleared() {
@@ -1162,25 +1364,25 @@ class ListViewModel(
             compareBy({ it.position }, { it.createdAt }, { it.id.value }),
         )
         val stores = ordered.mapNotNull { it.store }.distinct().sorted()
-        val filter = selectedStore?.takeIf { it in stores }
+        val filter = selectedStore
         val visible = if (filter == null) ordered else ordered.filter { it.store == filter }
         val presentation = smartStore.present(ordered, facts)
         val memory = BarcodeMemory(facts)
         val saved = personal.deferred[snapshot.listId]
-        val deferred = saved?.rows.orEmpty().takeUnless { saved != null && facts.trips.any { it.id !in saved.trips } }.orEmpty()
-        fun isDeferred(item: Item) = !item.checked && deferred[item.id.value] == (item.version?.lifecycle ?: item.createdAt.toString())
+        val isDeferred = io.theficos.usuals.ui.shopping.deferredItems(saved, facts.trips.map { it.id })
         return Listed(snapshot, ordered, presentation, memory, ListUiState(
             personal = personal,
             packRows = ordered.map { toRow(it, presentation[it.id], memory) },
             favoritesOnList = personal.portable.favoritesOnList(ordered, facts),
             repeatSuggestionKeys = io.theficos.usuals.parse.ItemIdentity.preferences(facts.preferences,
                 facts.aliases.associate { it.fromKey to it.toKey }).filterValues { it.repeatEveryDays != null && !it.muted }.keys,
-            deferred = visible.filter(::isDeferred).map { toRow(it, presentation[it.id], memory) },
+            deferred = visible.filter(isDeferred).map { toRow(it, presentation[it.id], memory) },
             reviewCandidates = smartStore.review(clock(), facts, ordered),
             stores = stores, selectedStore = filter,
             // Everything on the list, bought or not. It is the size of the
             // shop, which is what the number is being read for.
-            header = ListHeader(itemCount = visible.size),
+            header = ListHeader(itemCount = visible.size, clearTarget = ClearTarget(
+                snapshot.listId, snapshot.items.map { it.id to it.version })),
             pending = visible.filterNot { it.checked || isDeferred(it) }.map { toRow(it, presentation[it.id], memory) },
             checked = visible.filter { it.checked }.map { toRow(it, presentation[it.id], memory) },
         ))
@@ -1203,18 +1405,21 @@ class ListViewModel(
             matchingBusy = screen.matchingBusy,
             matchingError = screen.matchingError,
             repeatOffer = screen.repeatOffer,
-            recipe = screen.recipe,
+            recipe = screen.recipe?.takeIf { it.scope == listed.snapshot.listId },
             review = screen.review?.takeIf { it.scope == listed.snapshot.listId },
             scanNames = screen.scanNames,
             scanPending = screen.scanLookups + screen.scanNames.map { it.gtin },
             lastScan = screen.lastScan,
             checkedExpanded = screen.checkedExpanded,
             finishedInShoppingMode = screen.finishedInShoppingMode,
+            firstShop = screen.firstShop && screen.finishedTrip != null,
+            listProblem = screen.listProblem,
             finishedTrip = screen.finishedTrip?.takeIf { screen.finishedScope == listed.snapshot.listId }?.takeIf { historyStore !is io.theficos.usuals.ui.history.ScopedHistoryStore || listed.snapshot.history.trips.any { trip -> trip.id == it.trip.id } },
             prompt = screen.prompt,
             busy = screen.busy,
-            historyError = screen.historyError,
-            capture = screen.capture,
+            historyError = screen.historyError || screen.listProblem != null,
+            capture = if (screen.captureScope == listed.snapshot.listId) screen.capture else CaptureState.Idle,
+            speechRoute = screen.speechRoute,
             editing = if (screen.editingId == null) null else screen.editingSnapshot ?: listed.ordered.firstOrNull { it.id == screen.editingId }?.let { toRow(it, listed.presentation[it.id], listed.memory) },
             transfer = screen.transfer?.takeIf { it.source.id == listed.snapshot.listId },
             transferResult = screen.transferResult,
@@ -1236,7 +1441,9 @@ class ListViewModel(
             gtin = item.gtin,
             category = presentation?.category ?: Category.OTHER,
             categoryOverride = presentation?.override,
+            categoryHint = presentation?.categoryHint,
             repeatEveryDays = presentation?.repeatEveryDays,
+            useRepeatDetails = presentation?.useRepeatDetails ?: false,
             fromSuggestion = item.fromSuggestion,
             quantityHint = presentation?.quantityHint,
             store = item.store,

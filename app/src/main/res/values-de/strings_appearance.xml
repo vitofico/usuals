@@ -2,16 +2,21 @@
 <resources>
     <string name="appearance_title">Darstellung</string>
     <string name="appearance_hint">Wähle deine Farbpalette. Hell und Dunkel folgen deinem Gerät.</string>
-    <string name="appearance_plum">Pflaume</string>
-    <string name="appearance_plum_description">Aubergine, Champagner und warmes Papier.</string>
+    <string name="appearance_aubergine">Aubergine</string>
+    <string name="appearance_aubergine_description">Pflaume und Rosé auf warmem Papier.</string>
+    <string name="appearance_plum_current">Derzeit ist Pflaume ausgewählt.</string>
     <string name="appearance_grove">Hain</string>
     <string name="appearance_grove_description">Botanisches Grün und sanfte Hafertöne.</string>
+    <string name="appearance_aegean">Ägäis</string>
+    <string name="appearance_aegean_description">Meeresblau und Terrakotta auf warmem Papier.</string>
     <string name="appearance_tide">Gezeiten</string>
     <string name="appearance_tide_description">Tintenblau, Meerglas und kühles Papier.</string>
     <string name="appearance_background">Hintergrundstil</string>
     <string name="appearance_background_hint">Wähle den Hintergrund unabhängig von der Farbpalette.</string>
     <string name="appearance_plain">Schlicht</string>
     <string name="appearance_plain_description">Ruhige Flächen ohne Hintergrundgrafik.</string>
-    <string name="appearance_artwork">Grafik</string>
+    <string name="appearance_artwork">Papiercollage</string>
     <string name="appearance_artwork_description">Papierschichten an den Rändern deiner Listen.</string>
+    <string name="appearance_cut_letter">Lettern-Druck</string>
+    <string name="appearance_cut_letter_description">Überlagerte Formen in Pflaume und Rosé.</string>
 </resources>

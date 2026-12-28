@@ -13,4 +13,6 @@
     <string name="reminder_channel">Shopping reminders</string>
     <string name="reminder_notification_title">Time to check your lists</string>
     <string name="reminder_notification_body">Review what you need before your next shop.</string>
+    <string name="reminder_skip_one">Skip next reminder</string>
+    <string name="reminder_next_date">Next reminder · %1$s</string>
 </resources>

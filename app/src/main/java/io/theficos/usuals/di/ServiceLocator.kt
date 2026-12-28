@@ -35,6 +35,8 @@ import io.theficos.usuals.ui.list.SpeechSource
 import io.theficos.usuals.ui.settings.AppInfo
 import io.theficos.usuals.ui.settings.ModelProbe
 import io.theficos.usuals.ui.settings.SecretStorePort
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.properties.ReadOnlyProperty
 import kotlin.reflect.KProperty
 
@@ -121,10 +123,41 @@ object ServiceLocator {
     val relayTransport by resettable { OkHttpRelayTransport(context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) }
     val connectionClient by resettable { io.theficos.usuals.sync.ConnectionClient(syncState, relayTransport) }
 
-    /** The account's lists on the server; see [ListSync]. */
-    val listSync by resettable { ListSync(listRepository, replica, HttpListsService(relayTransport, connectionClient::current), connectionClient, syncState, context.getString(R.string.household_fallback_name), onForgotten = { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { receiptFiles.clear() } },
-        onActivity = { account, page, baseline -> sharedNotifications.receive(requireNotNull(notificationAccount(account)), page, baseline) },
-        onAccountChanged = { sharedNotifications.bind(notificationAccount(it)); shoppingTools.bindPacks(notificationAccount(it)) }) }
+    private val recipeChoices by resettable { PreferenceRecipeChoices(context) }
+    private val archiveRestoreJournal by resettable {
+        ArchiveRestoreJournal(java.io.File(context.noBackupFilesDir, "archive-restore"))
+    }
+
+    val listSync by resettable {
+        ListSync(
+            listRepository, replica, HttpListsService(relayTransport, connectionClient::current),
+            connectionClient, syncState, context.getString(R.string.household_fallback_name),
+            onForgotten = {
+                withContext(Dispatchers.IO) {
+                    archiveRestoreJournal.clear()
+                    receiptFiles.clear()
+                    recipeChoices.clear()
+                }
+            },
+            onListRemapped = { source, dest ->
+                withContext(Dispatchers.IO) {
+                    receiptFiles.remap(source, dest)
+                    recipeChoices.remap(source, dest)
+                }
+            },
+            onListRemapCommitted = { source, _ ->
+                withContext(Dispatchers.IO) { recipeChoices.finishRemap(source) }
+            },
+            receiptCount = { scopes -> withContext(Dispatchers.IO) { receiptFiles.count(scopes) } },
+            onActivity = { account, page, baseline ->
+                sharedNotifications.receive(requireNotNull(notificationAccount(account)), page, baseline)
+            },
+            onAccountChanged = {
+                sharedNotifications.bind(notificationAccount(it))
+                shoppingTools.bindPacks(notificationAccount(it))
+            },
+        )
+    }
     private val listSyncSchedulerField = resettable { ListSyncScheduler(context, listSync, database.syncDao().observeOutgoing()) }
     val listSyncScheduler by listSyncSchedulerField
     val shareStore by resettable { AccountShareStore(listRepository, listSync) }
@@ -134,7 +167,10 @@ object ServiceLocator {
     val sharedNotifications by resettable { preferenceSharedNotifications(context).also { it.bind(notificationAccount(connectionClient.current())) } }
     val reminders by resettable { preferenceReminders(context) }
     val shoppingTools by resettable { preferenceShoppingTools(context).also { it.bindPacks(notificationAccount(connectionClient.current())) } }
-    val historyStore: HistoryStore by resettable { ReceiptHistoryStore(RepositoryHistoryStore(historyRepository, parser, smartStore, shoppingTools), receiptStore, database, receiptImportFiles) }
+    val historyStore: HistoryStore by resettable { ReceiptHistoryStore(RepositoryHistoryStore(historyRepository, parser, smartStore, shoppingTools,
+        deletionSupported = { scope -> database.listDao().find(scope)?.synced != true || connectionClient.supportsHistoryDeletion() }), receiptStore, database, receiptImportFiles,
+        journal = archiveRestoreJournal, commit = listSync::accountMutation,
+        binding = ::archiveBinding) }
     val promptMemory: PreferencePromptMemory by resettable { PreferencePromptMemory(context) }
     val captureMatchMemory: PreferenceCaptureMatchMemory by resettable { PreferenceCaptureMatchMemory(context) }
 
@@ -181,9 +217,14 @@ object ServiceLocator {
     val quantityHints: QuantityHints by resettable { QuantityHints() }
     val repeatOffers: RepeatOffers by resettable { RepeatOffers() }
     val similarItems: SimilarItems by resettable { SimilarItems(historyRanker) }
+    private suspend fun packSupported(scope: String) =
+        database.listDao().find(scope)?.synced != true || connectionClient.supportsOccasionPacks()
+
     val smartStore: SmartStore by resettable {
-        RepositorySmartStore(itemRepository, historyRepository, categoryClassifier, historyRanker, repeatPlanner, quantityHints, repeatOffers, similarItems, io.theficos.usuals.smart.ReviewRanker(),
-            packSupported = { scope -> database.listDao().find(scope)?.synced != true || connectionClient.supportsOccasionPacks() })
+        RepositorySmartStore(itemRepository, historyRepository, categoryClassifier, historyRanker, repeatPlanner, quantityHints, repeatOffers, similarItems, io.theficos.usuals.smart.ReviewRanker(quantityHints),
+            repeatDetails = recipeChoices::repeat, saveRepeatDetails = recipeChoices::repeat, packSupported = ::packSupported,
+            corrections = io.theficos.usuals.smart.CategoryCorrections(),
+            correctionScope = { list -> "${notificationAccount(listSync.account.value)}|$list" })
     }
 
     val productRateLimiter: OffRateLimiter by resettable { OffRateLimiter(OffRateLimiter.PRODUCT_READS_PER_MINUTE, OffRateLimiter.ONE_MINUTE_MILLIS) }
@@ -213,7 +254,7 @@ object ServiceLocator {
     val themePreferences: ThemePreferences by resettable { ThemePreferences(context) }
     val wallet by resettable { AndroidWallet(context) }
     val tutorialPreferences: TutorialPreferences by resettable { TutorialPreferences(context) }
-    private val widgetUpdaterField = resettable { WidgetUpdater(context, itemRepository, themePreferences) }
+    private val widgetUpdaterField = resettable { WidgetUpdater(context, itemRepository, themePreferences, listDirectory, database.historyDao(), shoppingTools) }
     val widgetUpdater: WidgetUpdater by widgetUpdaterField
 
     val ingredientParser: IngredientLineParser by resettable { IngredientLineParser() }
@@ -223,16 +264,23 @@ object ServiceLocator {
         IngredientReviewPlanner(ingredientParser, InputLanguages.available.flatMap { it.pantryStaples })
     }
     val recipeStore: RecipeStore by resettable {
-        RepositoryRecipeStore(recipeFetcher, recipePlanner, itemRepository, historyRepository, { modelAccess()?.client }, modelBudget,
-            markdown = markdownIngredients, files = recipeImportFiles, access = ::modelAccess)
+        RepositoryRecipeStore(recipeFetcher, recipePlanner, itemRepository, historyRepository, ::modelAccess, modelBudget,
+            markdown = markdownIngredients, files = recipeImportFiles,
+            pantryLoad = recipeChoices::pantry, pantrySave = recipeChoices::pantry, packSupported = ::packSupported)
     }
     val markdownIngredients by resettable { io.theficos.usuals.recipe.MarkdownIngredients() }
     internal val receiptImportFiles by resettable { AndroidRecipeImportFiles(context, maxImageEdge = 4096) }
     val receiptFiles by resettable { ReceiptFiles(java.io.File(context.filesDir, "receipts")) }
-    internal val receiptStore by resettable { RepositoryReceiptStore(database, historyRepository, receiptFiles, receiptImportFiles, ingredientParser, modelBudget, ::modelAccess) }
+    private fun archiveBinding() = connectionClient.current()?.let { "${it.origin}|${it.userId}" } ?: "local"
+
+    internal val receiptStore by resettable {
+        RepositoryReceiptStore(database, historyRepository, receiptFiles, receiptImportFiles, ingredientParser,
+            modelBudget, ::modelAccess, commit = listSync::accountMutation, binding = ::archiveBinding)
+    }
     val recipeImportFiles by resettable { AndroidRecipeImportFiles(context) }
 
-    val speechSource: SpeechSource by resettable { AndroidSpeechSource(context) }
+    val speechPreferences by resettable { SpeechPreferences(context) }
+    val speechSource: SpeechSource by resettable { AndroidSpeechSource(context, speechPreferences) }
 
     // The model ----------------------------------------------------------
 
@@ -245,21 +293,22 @@ object ServiceLocator {
      * Saved provider settings plus the stored key, as a client or as nothing.
      *
      * Both halves are functions so that neither is read until a client is
-     * actually being built. A keystore that refuses reads as "no key" rather
-     * than as a throw: null is already a supported answer, and every feature
-     * that can use a model works without one.
+     * actually being built. An unreadable keystore disables the client until
+     * its credential state can be checked.
      */
     val modelClients: ModelClients by resettable {
         ModelClients(
             settings = { providerSettingsStore.load() },
-            apiKey = { runCatching { secretStore.modelKey() }.getOrNull() },
+            apiKey = { secretStore.modelKey() },
         )
     }
 
     /** The configured model, or null when no provider is configured. */
-    private fun modelAccess(): RecipeModelAccess? = connectedModelAccess(connectionClient::current, modelClients::current) { saved ->
-        io.theficos.usuals.llm.ServerLlmClient(connectionClient, saved)
-    }
+    private fun modelAccess(): RecipeModelAccess? = connectedModelAccess(
+        connectionClient::current, modelClients::current,
+        gateway = { io.theficos.usuals.llm.ServerLlmClient(connectionClient, it) },
+        providerLabel = { providerSettingsStore.load()?.label },
+    )
 
     /** *Test connection*, against the endpoint currently on the settings screen. */
     val modelProbe: ModelProbe by resettable {

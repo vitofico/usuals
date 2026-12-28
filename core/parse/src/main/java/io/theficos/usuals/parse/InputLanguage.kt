@@ -57,9 +57,34 @@ internal class InputGrammar(private val packs: List<InputLanguage>) {
     val filler = words("filler")
     val pluralExceptions = words("plural-exceptions")
     val pluralRules = packs.flatMap { it.pluralRules }
-    val segmentSeparator = Regex(
-        "\\s*[\\r\\n]+\\s*|\\s*(?<![0-9])[,;](?![0-9])\\s*|\\s+(?:" +
-            conjunctions.sorted().joinToString("|", transform = Regex::escape) + ")\\s+",
-        RegexOption.IGNORE_CASE,
-    )
+    private val conjunction = Regex("\\s+(?:" + conjunctions.sorted().joinToString("|", transform = Regex::escape) + ")\\s+", RegexOption.IGNORE_CASE)
+
+    /** Incomplete parentheses keep their remaining text together for review. */
+    fun segments(text: String): List<String> {
+        val result = mutableListOf<String>()
+        var depth = 0
+        var inNote = false
+        var start = 0
+        var index = 0
+        while (index < text.length) {
+            val ch = text[index]
+            if (ch == '(') depth++
+            if (ch == ')' && depth > 0) depth--
+            if (depth == 0) {
+                val decimal = ch == ',' && text.getOrNull(index - 1)?.isDigit() == true && text.getOrNull(index + 1)?.isDigit() == true
+                if (noteMarkers.any { text.regionMatches(index, it, 0, it.length, ignoreCase = true) }) inNote = true
+                val join = if (!inNote && ch.isWhitespace()) conjunction.matchAt(text, index) else null
+                if (ch == ';' || ch == ',' && !decimal || ch == '\n' || ch == '\r' || join != null) {
+                    result += text.substring(start, index)
+                    index = join?.range?.last?.plus(1) ?: (index + 1)
+                    start = index
+                    inNote = false
+                    continue
+                }
+            }
+            index++
+        }
+        result += text.substring(start)
+        return result
+    }
 }

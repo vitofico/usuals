@@ -26,8 +26,7 @@
     <string name="history_purchase">%1$s %2$s</string>
     <string name="finish_shop">Einkauf abschließen</string>
     <string name="finish_shop_question">Diesen Einkauf abschließen?</string>
-    <string name="finish_shop_all_checked">Alles ist abgehakt. Diese Artikel als Einkauf speichern?</string>
-    <string name="finish_shop_keep_open">Liste offen lassen</string>
+    <string name="finish_shop_count">Einkauf abschließen (%1$d)</string>
     <plurals name="finish_shop_saved">
         <item quantity="one">%1$d Artikel als Einkauf gespeichert.</item>
         <item quantity="other">%1$d Artikel als Einkauf gespeichert.</item>
@@ -38,11 +37,24 @@
         <item quantity="other">Diese %1$d früher abgehakten Artikel als Einkauf speichern?</item>
     </plurals>
     <string name="history_not_now">Jetzt nicht</string>
-    <string name="history_still_needed">Noch benötigt?</string>
-    <string name="history_carry_over">Diese Artikel sind seit mehreren Einkäufen offen: %1$s</string>
-    <string name="history_keep">Behalten</string>
-    <string name="history_remove">Entfernen</string>
     <string name="share_list">Als Text senden</string>
     <string name="share_open_item">☐ %1$s %2$s</string>
     <string name="share_checked_item">☑ %1$s %2$s</string>
+    <string name="history_delete">Einkauf löschen</string>
+    <string name="history_delete_title">Einkauf vom %1$s löschen?</string>
+    <string name="history_delete_help">Der Einkauf, seine Käufe und das gespeicherte Belegfoto werden gelöscht. Bei geteilten Listen wird der Einkauf für alle gelöscht. Deine aktuelle Liste bleibt unverändert. Dies kann nicht rückgängig gemacht werden.</string>
+    <string name="history_deleted">Einkauf aus dem Verlauf gelöscht.</string>
+    <string name="history_delete_unsupported">Aktualisiere deinen Usuals-Server, um gespeicherte Einkäufe zu löschen.</string>
+    <string name="history_shop_options">Einkaufsoptionen</string>
+    <string name="history_clear_selection">Auswahl aufheben</string>
+    <string name="history_select_matches">Treffer auswählen</string>
+    <string name="history_unselect_matches">Trefferauswahl aufheben</string>
+    <string name="history_unselect_trip">Diesen Einkauf abwählen</string>
+    <string name="history_clear_search">Suche löschen</string>
+    <string name="history_trip_contents">Gesamter Einkauf · %1$d Artikel, darunter %2$s</string>
+    <string name="history_one_purchase">Gesamter Einkauf · %1$s</string>
+    <string name="undo_not_available">Einkauf konnte nicht rückgängig gemacht werden. Prüfe Verlauf und Liste, bevor du Artikel erneut hinzufügst.</string>
+    <string name="first_shop_hint">Du kannst diese Artikel aus dem Verlauf erneut hinzufügen. Nach einem Tag können sie in deinen üblichen Einkäufen erscheinen.</string>
+    <string name="first_shop_view">Gespeicherten Einkauf ansehen</string>
+    <string name="finish_retention">Einige Artikel liegen vor den letzten 5.000 Käufen und fehlen im Verlauf (%1$d). Du kannst den Einkauf noch rückgängig machen.</string>
 </resources>

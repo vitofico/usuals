@@ -11,7 +11,7 @@
     <string name="tutorial_welcome_body">La tua lista della spesa funziona offline, senza account né server. Inizia dalle cose che ti servono e rendila tua.</string>
     <string name="tutorial_welcome_hint">Puoi riaprire questo tour dalle Impostazioni in qualsiasi momento.</string>
     <string name="tutorial_capture_title">Aggiungilo al volo.</string>
-    <string name="tutorial_capture_body">Tocca la tastiera per scrivere o tieni premuto il microfono per parlare. Puoi aggiungere più prodotti insieme.</string>
+    <string name="tutorial_capture_body">Tocca %1$s per scrivere o tieni premuto il microfono per parlare. Puoi aggiungere più prodotti insieme.</string>
     <string name="tutorial_capture_hint">Tieni premuto un prodotto per cambiarne nome, quantità, categoria o negozio, oppure impostare una ripetizione.</string>
     <string name="tutorial_scan_title">Importa una lista o ricetta.</string>
     <string name="tutorial_scan_body">Apri il menu della lista per importare una nota di testo o una ricetta. Usa il pulsante del codice a barre per i prodotti confezionati. Rivedi tutto prima di aggiungere.</string>
@@ -22,6 +22,6 @@
     <string name="tutorial_review_body">Dopo le prime spese, trovi questa scorciatoia sopra la lista. I prodotti che compri spesso vengono prima: scegli Aggiungi o Salta, uno alla volta.</string>
     <string name="tutorial_review_hint">Fino a 10 per giro. Chiudi quando vuoi: le aggiunte restano. Annulla ultima scelta ripristina la tua ultima azione.</string>
     <string name="tutorial_share_title">Il quotidiano, insieme.</string>
-    <string name="tutorial_share_body">Apri Account nelle Impostazioni e accedi dal browser. Lì puoi creare un account. Poi usa l’icona di condivisione di una lista per aggiungere persone per nome o email.</string>
+    <string name="tutorial_share_body">Apri Account nelle Impostazioni e accedi dal browser. Lì puoi creare un account. Nella lista scegli %1$s → %2$s per aggiungere persone per nome o email.</string>
     <string name="tutorial_share_hint">Per condividere servono account sullo stesso server Usuals. Le liste funzionano offline e si sincronizzano quando sei connesso.</string>
 </resources>

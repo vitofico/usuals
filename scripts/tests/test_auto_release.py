@@ -242,14 +242,34 @@ class GitReleaseTest(unittest.TestCase):
             self.prepare()
         self.assertEqual(self.git("status", "--porcelain"), "")
 
-    def test_documentation_only_push_does_not_publish_but_build_changes_do(self):
+    def test_docs_and_pilots_skip_publication_but_build_changes_do(self):
         self.git("checkout", "--quiet", self.baseline, "--", "app/source.kt")
         self.write("README.md", "Documentation update\n")
         self.source = self.commit("documentation only")
         self.git("push", "--quiet", "origin", "main")
         self.assertEqual(self.prepare(), {"status": "unchanged"})
+        for path in ["web/README.md", "scripts/browser/README.md", "distribution/fdroid/README.md",
+                     "web/pilots/aisles/model.mjs"]:
+            with self.subTest(path=path):
+                self.write(path, "Updated content\n")
+                self.source = self.commit("documentation or pilot")
+                self.git("push", "--quiet", "origin", "main")
+                self.assertEqual(self.prepare(), {"status": "unchanged"})
         self.write(".github/workflows/android-ci.yaml", "changed build workflow\n")
         self.source = self.commit("build change")
+        self.git("push", "--quiet", "origin", "main")
+        self.assertEqual(self.prepare()["status"], "prepared")
+
+    def test_docs_do_not_hide_runtime_changes(self):
+        for path in ["app/src/main/assets/help.md", "server/src/main/resources/reference.md",
+                     "web/src/app.mjs", "web/pilots-next/app.mjs", "web/assets/mark.svg",
+                     "distribution/obtainium.json", "fastlane/metadata/android/en-US/title.txt"]:
+            self.assertTrue(AUTO.release_input(path), path)
+        self.git("checkout", "--quiet", self.baseline, "--", "app/source.kt")
+        self.write("web/README.md", "New guide\n")
+        self.write("web/pilots/aisles/model.mjs", "export const pilot = true;\n")
+        self.write("web/src/app.mjs", "export const example = true;\n")
+        self.source = self.commit("web implementation and docs")
         self.git("push", "--quiet", "origin", "main")
         self.assertEqual(self.prepare()["status"], "prepared")
 

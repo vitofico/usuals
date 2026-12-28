@@ -3,20 +3,42 @@
 # Runs only after a fresh base has been verified; older bases and WAL are removed only once every kept base verifies.
 set -eu
 umask 077
-keep="${USUALS_KEEP_BASES:-}"
+# Keep shell arithmetic and tail's decimal count consistent for values such as 010.
+keep="$(printf '%s' "${USUALS_KEEP_BASES:-}" | sed 's/^0*//')"
 case "$keep" in ''|*[!0-9]*|0) echo 'USUALS_KEEP_BASES must be a positive integer' >&2; exit 1;; esac
 base="${USUALS_BASE_DIRECTORY:-/backup/base}"
 wal="${USUALS_WAL_DIRECTORY:-/backup/wal}"
 # Completed bases only: staging folders and the lock start with a dot.
 bases="$(ls "$base" | grep -E '^[0-9]{8}T[0-9]{6}Z$' | sort || true)"
 count="$(printf '%s\n' "$bases" | grep -c . || true)"
-[ "$count" -gt "$keep" ] || exit 0
+case "${1:-}" in
+  --retry-wal|--preview-wal)
+    [ "$count" -eq "$keep" ] || { echo "retry requires exactly $keep retained bases" >&2; exit 1; }
+    mkdir "$base/.running"
+    trap 'rmdir "$base/.running"' EXIT
+    # Recheck the set after taking the same lock as the scheduled backup.
+    [ "$bases" = "$(ls "$base" | grep -E '^[0-9]{8}T[0-9]{6}Z$' | sort)" ] || exit 1;;
+  '') [ "$count" -gt "$keep" ] || exit 0;;
+  *) echo 'usage: prune-backups [--preview-wal|--retry-wal]' >&2; exit 1;;
+esac
 kept="$(printf '%s\n' "$bases" | tail -n "$keep")"
 oldest="$(printf '%s\n' "$kept" | head -n 1)"
 start="$(sed -n 's/^START WAL LOCATION: .*(file \([0-9A-F]\{24\}\))$/\1/p' "$base/$oldest/backup_label")"
 [ -n "$start" ]
 for name in $kept; do pg_verifybackup --quiet "$base/$name"; done
-for name in $(printf '%s\n' "$bases" | head -n "$((count - keep))"); do rm -rf "${base:?}/$name"; done
+echo "retained bases verified, oldest=$oldest wal_start=$start"
+if [ "${1:-}" = --preview-wal ]; then
+    pg_archivecleanup -n -x .gz "$wal" "$start"
+    exit 0
+fi
+pg_archivecleanup -n -x .gz "$wal" "$start" >/dev/null
+if [ "$count" -gt "$keep" ]; then
+    for name in $(printf '%s\n' "$bases" | head -n "$((count - keep))"); do
+        rm -rf "${base:?}/$name"
+        echo "removed base $name"
+    done
+fi
+echo "base retention complete, starting archived WAL cleanup"
 pg_archivecleanup -x .gz "$wal" "$start"
 sync
 echo "kept $keep base backups from $oldest; archived WAL from $start"

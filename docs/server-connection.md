@@ -11,9 +11,9 @@ keeps an offline copy and sends its changes when it can reach the server again.
 2. On the phone, open **Settings > Account** and choose **Scan the QR from the web
    app**, or scan the code with the phone's camera: the server's `/connect` page
    offers **Open in Usuals**.
-3. The phone asks once, showing the server address: **Connect** or **Not now**.
-4. The phone connects straight away, with no code to compare, and the web app
-   shows **Phone connected**.
+3. Check the server address and choose **Connect** or **Not now**.
+4. There is no code to compare for this route. When the browser says **Phone
+   connected**, [review the first upload](#review-the-first-upload) on the phone.
 
 Because scanning is enough, keep the QR to yourself while it is shown. It works
 for one phone and expires after 10 minutes; **Create a new code** replaces it.
@@ -25,11 +25,25 @@ choose **Sign in in your browser**. Sign in on the server's page, check that the
 phone and the browser show the same six-digit code, and approve. The browser page
 ends with **Return to Usuals**, and the app notices the approval on its own.
 
-## What happens to the lists on the phone
+Continue to the same review as for a QR connection.
 
-When the phone connects, every list on it is saved to your account and stays in
-sync from then on. Lists already in your account appear on the phone. Signed out,
-the lists never leave the phone.
+## Review the first upload
+
+Check the account and server shown under **Review the first upload**. Review
+the number of lists, including archived ones. **Upload these lists and connect**
+sends your lists and saved history to this account. Existing account lists appear
+on the phone. New lists sync while signed in. Receipt photos remain local.
+
+Use **Open History to export** if you want a backup first. To cancel, choose
+**Back** on the review screen. The phone disconnects and keeps your local lists.
+
+## Before signing out
+
+Save [a backup including receipt photos](transfer.md) before signing out.
+Photos are removed from the phone and signing back in cannot restore them.
+Finish an interrupted restore first. Under **Changes that need attention**,
+retry rejected changes or discard them if you no longer want them. Signing
+out also removes rejected changes and any staged restore.
 
 **Sign out** on the Account screen first sends what is pending. If some changes
 could not reach the server yet, the app says how many and asks before signing out
@@ -51,9 +65,11 @@ Choose **Share** on a list, on the phone or in the web app. One sheet shows:
 
 Only the owner can remove people or delete the list. The list menu also holds
 **Send as text**, **Rename** and either **Delete list** (owner) or **Leave list**.
-There are no invitations, codes or links to send. Sharing works between accounts
-on the same server; signed out, the Share sheet explains that sharing needs an
-account and opens **Account**.
+The browser's **Share** sheet explains whether search covers all accounts
+or only existing collaborators. If enabled, [email invitations](sync/email-invitations.md)
+can bring in a new collaborator. Both accounts must be on the same server.
+Signed out, the Share sheet explains that sharing needs an account and opens
+**Account**.
 
 Everyone with access sees changes within seconds. When two people change the same
 thing at once, the server keeps one answer. The web app shows a short notice when

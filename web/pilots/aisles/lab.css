@@ -1,0 +1,22 @@
+* { box-sizing: border-box }
+body { margin: auto; max-width: 38rem; padding: 1.2rem 1rem calc(14rem + env(safe-area-inset-bottom)) }
+header, .toolbar, .order, .actions { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap }
+header { font-size: 1.25rem; font-weight: 800 }
+h1 { margin-top: .2rem; font-size: clamp(2rem, 9vw, 3rem) }
+label, summary { min-height: 48px; align-content: center; cursor: pointer; font-weight: 650 }
+select, .toolbar button, .order span { margin-inline-start: auto }
+.order span { flex: 1 }
+select, button { background: var(--paper); color: var(--ink); border: 1px solid var(--outline); border-radius: 1rem; padding: .6rem .8rem; font: inherit; min-height: 48px; min-width: 48px; cursor: pointer }
+button:disabled { opacity: .5 }
+#apply, #check { background: var(--primary); color: var(--on-action); font-weight: bold }
+details { border: 1px solid var(--line); padding: .5rem 1rem; border-radius: var(--radius); margin-bottom: 1rem }
+.order { margin: .4rem 0 }
+#list button { width: 100%; text-align: left; border: 0; border-radius: 0; border-bottom: 1px solid var(--line); min-height: 56px }
+#list button[aria-pressed=true] { color: var(--muted); text-decoration: line-through }
+h2 { font-size: 1rem; margin-top: 1.5rem; color: var(--primary) }
+#intro, #evidence, #progress { font-size: .92rem; color: var(--muted) }
+#reorder { margin-top: 1rem }
+footer { position: fixed; inset: auto 0 0; margin: auto; background: var(--paper); border-top: 2px solid var(--line); max-width: 38rem; padding: 1rem 1rem calc(.75rem + env(safe-area-inset-bottom)) }
+#next { display: block; margin-bottom: .75rem; font-size: 1.1rem }
+.actions button { flex: 1 }
+#check { flex: 2 }

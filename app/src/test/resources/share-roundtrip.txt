@@ -1,0 +1,15 @@
+en|PIECE|Eggs|☐ 2 Pieces Eggs|☐ 2 pieces Eggs
+en|PACK|Rice|☐ 2 Packs Rice|☐ 2 packs Rice
+en|LITRE|Milk|☐ 1.5 l Milk|☐ 1.5 l Milk
+es|PIECE|Eggs|☐ 2 Unidades Eggs|☐ 2 unidades Eggs
+es|PACK|Rice|☐ 2 Paquetes Rice|☐ 2 paquetes Rice
+es|LITRE|Milk|☐ 1,5 l Milk|☐ 1,5 l Milk
+it|PIECE|Eggs|☐ 2 Pezzi Eggs|☐ 2 pezzi Eggs
+it|PACK|Rice|☐ 2 Confezioni Rice|☐ 2 confezioni Rice
+it|LITRE|Milk|☐ 1,5 l Milk|☐ 1,5 l Milk
+fr|PIECE|Eggs|☐ 2 Pièces Eggs|☐ 2 pièces Eggs
+fr|PACK|Rice|☐ 2 Paquets Rice|☐ 2 paquets Rice
+fr|LITRE|Milk|☐ 1,5 l Milk|☐ 1,5 l Milk
+de|PIECE|Eggs|☐ 2 Stück Eggs|☐ 2 Stück Eggs
+de|PACK|Rice|☐ 2 Packungen Rice|☐ 2 Packungen Rice
+de|LITRE|Milk|☐ 1,5 l Milk|☐ 1,5 l Milk

@@ -17,19 +17,20 @@ object SnapshotCodec {
     }
     private fun validate(p: Projection, replay: Boolean) {
         ListAppearance.validate(p)
+        HistoryDeletion.validate(p)
         require(p.rows.size <= 20000 && p.purchases.size <= 20000 && p.trips.size <= 20000 && p.aliases.size <= 20000 && p.name.length <= 100)
         fun validId(value: String) = value.isNotBlank() && value.length <= 500
         require(p.rows.all { (id,row) -> validId(id) && row.id == id })
         require(p.purchases.all { (id,facts) -> validId(id) && facts["id"]?.jsonPrimitive?.content == id })
         require(p.trips.all { (id,facts) -> validId(id) && facts["closedAt"]?.jsonPrimitive?.longOrNull != null })
-        fun acyclic(edges: Map<String,String>) {
+        fun acyclic(edges: Map<String,String>, limit: Int) {
             for (start in edges.keys) {
-                require(validId(start) && validId(edges.getValue(start)))
+                require(start.isNotBlank() && start.length <= limit && edges.getValue(start).let { it.isNotBlank() && it.length <= limit })
                 val visited = mutableSetOf<String>(); var key = start
                 while (edges[key] != null) { require(visited.add(key)); key = edges.getValue(key) }
             }
         }
-        acyclic(p.aliases); acyclic(p.redirects)
+        acyclic(p.aliases, 1000); acyclic(p.redirects, 500)
         if (replay) replay(p)
         require(p.preferences.size <= 20000 && p.rules.size <= 20000)
         p.rules.values.forEach { require(it["everyDays"]?.jsonPrimitive?.intOrNull?.let { n -> n > 0 } == true) }

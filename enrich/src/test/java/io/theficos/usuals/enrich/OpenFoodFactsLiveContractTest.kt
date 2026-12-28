@@ -21,7 +21,7 @@ import org.junit.Test
  * So this exists to be run deliberately, by a person, when they want to know
  * whether the parser still matches reality:
  *
- *     USUALS_OFF_LIVE=1 scripts/dgradle :enrich:test
+ *     USUALS_OFF_LIVE=1 scripts/dgradle :enrich:test --tests "*OpenFoodFactsLiveContractTest" --rerun --no-build-cache
  *
  * Without that variable it is skipped, not failed. It spends at most five
  * requests (one of them at a sister database) against a documented budget of fifteen a minute, uses a real contact

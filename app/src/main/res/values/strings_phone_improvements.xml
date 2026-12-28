@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="capture_cancel_voice">Cancel dictation</string>
+    <string name="capture_start_voice">Start dictation</string>
+    <string name="capture_stop_voice">Stop dictation</string>
+    <string name="capture_field_label">Items to add</string>
+    <string name="capture_unrecognized">No items recognized. Edit the text and try again.</string>
+    <string name="repeat_use_details">Use this quantity, store and note when this item repeats</string>
+    <string name="draft_discard_title">Discard changes?</string>
+    <string name="draft_discard_help">Your unsaved changes will be lost.</string>
+    <string name="draft_discard">Discard changes</string>
+    <string name="draft_keep_editing">Keep editing</string>
+    <string name="speech_settings_title">Dictation</string>
+    <string name="speech_local_only">Use device-only recognition</string>
+    <string name="speech_local_help">If device recognition is unavailable, use the keyboard. This choice never switches to a system recognition service.</string>
+    <string name="speech_language">Shopping language: %1$s</string>
+    <string name="speech_device_language">Device default</string>
+    <string name="speech_route_device">Dictation stays on this device.</string>
+    <string name="speech_route_system">System dictation may send audio to its provider.</string>
+    <string name="speech_route_unavailable">Device dictation unavailable. You can type instead.</string>
+    <string name="pack_delete_confirm">Delete “%1$s”?</string>
+    <string name="pack_delete_help">This removes the saved pack from this device. Your shopping list stays unchanged.</string>
+    <string name="reminder_blocked">Reminder is enabled, but notifications are blocked</string>
+    <string name="widget_unavailable">List unavailable. Open Usuals to try again.</string>
+</resources>

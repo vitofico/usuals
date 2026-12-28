@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Resolve the local image without preparing it or starting Docker.
+set -euo pipefail
+root="$(cd "$(dirname "$0")/.." && pwd -P)"
+if command -v shasum >/dev/null 2>&1; then
+  digest=$(shasum -a 256 "$root/Dockerfile")
+elif command -v sha256sum >/dev/null 2>&1; then
+  digest=$(sha256sum "$root/Dockerfile")
+else
+  echo "Install shasum or sha256sum to identify the build image." >&2
+  exit 2
+fi
+printf 'usuals-build:%s\n' "${digest:0:12}"

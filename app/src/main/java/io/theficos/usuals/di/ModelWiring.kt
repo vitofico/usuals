@@ -2,6 +2,7 @@ package io.theficos.usuals.di
 
 import io.theficos.usuals.llm.LlmClient
 import io.theficos.usuals.llm.ModelBudget
+import io.theficos.usuals.llm.ModelEndpoint
 import io.theficos.usuals.llm.ModelCapabilities
 import io.theficos.usuals.llm.ModelProblem
 import io.theficos.usuals.llm.OpenAiCompatibleClient
@@ -119,10 +120,12 @@ class ModelClients(
     private val build: (ProviderConfig) -> LlmClient = { OpenAiCompatibleClient.forConfig(it) },
 ) {
 
-    fun current(): LlmClient? {
-        val configured = settings() ?: return null
-        val config = wireConfigOf(configured, apiKey) ?: return null
-        return build(config)
+    private var cached: Pair<ProviderConfig, LlmClient>? = null
+
+    @Synchronized fun current(): LlmClient? {
+        val configured = settings() ?: run { cached = null; return null }
+        val config = wireConfigOf(configured, apiKey) ?: run { cached = null; return null }
+        return cached?.takeIf { it.first == config }?.second ?: build(config).also { cached = config to it }
     }
 }
 
@@ -153,6 +156,9 @@ internal fun wireConfigOf(settings: ProviderSettings, apiKey: () -> String?): Pr
     val model = settings.model.trim()
     if (baseUrl.isEmpty() || model.isEmpty()) return null
 
+    val key = try { apiKey()?.trim()?.takeIf { it.isNotEmpty() } } catch (_: Exception) { return null }
+    val consented = settings.consentedHttpUrl == baseUrl
+    if (!ModelEndpoint.permits(baseUrl, consented, key != null)) return null
     return ProviderConfig(
         kind = kind,
         label = settings.label,
@@ -161,7 +167,8 @@ internal fun wireConfigOf(settings: ProviderSettings, apiKey: () -> String?): Pr
         isLocal = settings.isLocal,
         // A key is optional and blank is not a key. Ollama on the LAN has none,
         // and sending an empty bearer token would be a lie about the request.
-        apiKey = apiKey()?.takeIf { it.isNotBlank() }?.trim(),
+        apiKey = key,
+        allowLocalHttp = consented,
     )
 }
 
@@ -178,15 +185,20 @@ internal fun unusableProblem(settings: ProviderSettings): ModelProblem = ModelPr
 })
 
 /** Binds the selected route and its budget for the entire import, including a vision probe. */
-internal class RecipeModelAccess(val client: LlmClient, val serverManaged: Boolean = false, val isCurrent: () -> Boolean = { true }) {
+internal class RecipeModelAccess(val client: LlmClient, val serverManaged: Boolean = false, val isCurrent: () -> Boolean = { true }, val serverLabel: String? = null, val providerLabel: String? = null) {
     override fun toString() = "RecipeModelAccess([redacted])"
 }
 
 /** A connected server owns AI routing, including the user's choice to keep AI off. */
 internal fun connectedModelAccess(current: () -> io.theficos.usuals.sync.ServerConnection?, legacy: () -> LlmClient?,
-    gateway: (io.theficos.usuals.sync.ServerConnection) -> LlmClient): RecipeModelAccess? {
+    gateway: (io.theficos.usuals.sync.ServerConnection) -> LlmClient, providerLabel: () -> String? = { null }): RecipeModelAccess? {
     val saved = current()
-    if (saved == null) return legacy()?.let { RecipeModelAccess(it, isCurrent = { current() == null }) }
+    if (saved == null) return legacy()?.let { client ->
+        val label = providerLabel()?.takeIf(String::isNotBlank)
+        RecipeModelAccess(client, isCurrent = {
+            current() == null && legacy() === client && providerLabel()?.takeIf(String::isNotBlank) == label
+        }, providerLabel = label)
+    }
     if (!saved.aiEnabled) return null
-    return RecipeModelAccess(gateway(saved), serverManaged = true, isCurrent = { current() == saved })
+    return RecipeModelAccess(gateway(saved), serverManaged = true, isCurrent = { current() == saved }, serverLabel = saved.origin)
 }

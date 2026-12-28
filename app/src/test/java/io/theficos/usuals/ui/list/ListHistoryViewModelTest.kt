@@ -45,7 +45,7 @@ class ListHistoryViewModelTest {
         val history = FakeHistoryStore()
         val memory = InMemoryPromptMemory()
         val first = vm(items, history, memory)
-        assertThat((first.state.value.prompt as ListPrompt.Stale).ids).containsExactly(old.id)
+        assertThat(first.state.value.prompt!!.ids).containsExactly(old.id)
         first.onDismissPrompt()
         first.onOpened()
         assertThat(first.state.value.prompt).isNull()
@@ -55,31 +55,32 @@ class ListHistoryViewModelTest {
         assertThat(reopened.state.value.prompt).isNull()
     }
 
-    @Test fun `checking every row offers Finish shop`() = runTest(main.dispatcher) {
+    @Test fun `checking every row leaves the checked batch available without a dialog`() = runTest(main.dispatcher) {
         val items = FakeItemStore(listOf(item("milk", "milk")))
         val viewModel = vm(items, FakeHistoryStore())
         viewModel.onCheckedChange(ItemId("milk"), true)
-        assertThat(viewModel.state.value.prompt).isEqualTo(ListPrompt.AllChecked)
+        assertThat(viewModel.state.value.prompt).isNull()
+        assertThat(viewModel.state.value.checked.map { it.id }).containsExactly(ItemId("milk"))
     }
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    @Test fun `three shops since an item was added trigger a carry-over question`() = runTest(main.dispatcher) {
-        val items = FakeItemStore(listOf(item("milk", "milk", createdAt = 1000)))
+    @Test fun `items carried across completed shops stay on the list without a dialog`() = runTest(main.dispatcher) {
+        val pending = item("milk", "milk", createdAt = 1000)
+        val items = FakeItemStore(listOf(pending))
         val history = FakeHistoryStore()
         val viewModel = vm(items, history)
-        history.data.value = HistorySnapshot(trips = listOf(Trip("old", 900), Trip("a", 1100), Trip("b", 1200)))
-        runCurrent()
-        assertThat(viewModel.state.value.prompt).isNull()
-        history.data.value = history.data.value.copy(trips = history.data.value.trips + Trip("c", 1300))
-        runCurrent()
-        val prompt = viewModel.state.value.prompt as ListPrompt.CarryOver
-        assertThat(prompt.names).containsExactly("milk")
-        viewModel.onDismissPrompt()
-        viewModel.onOpened()
-        assertThat(viewModel.state.value.prompt).isNull()
-        history.data.value = history.data.value.copy(trips = history.data.value.trips + Trip("d", 1400))
-        runCurrent()
-        assertThat(viewModel.state.value.prompt).isNull()
+        for (count in listOf(3, 6)) {
+            val trips = (1..count).map { Trip("shop-$it", pending.createdAt + it * 100L) }
+            history.data.value = HistorySnapshot(trips = trips)
+            runCurrent()
+            assertThat(viewModel.state.value.prompt).isNull()
+            assertThat(viewModel.state.value.pending.map { it.id }).containsExactly(pending.id)
+        }
+
+        val reopened = vm(items, history)
+        reopened.onOpened()
+        assertThat(reopened.state.value.prompt).isNull()
+        assertThat(reopened.state.value.pending.map { it.id }).containsExactly(pending.id)
     }
 
     @Test fun `double finish is serialized and Undo targets the returned trip`() = runTest(main.dispatcher) {
@@ -151,4 +152,39 @@ class ListHistoryViewModelTest {
         assertThat(vm.state.value.finishedTrip).isNull()
     }
 
+
+    @Test fun `first successful completion offers History only once even after undo`() = runTest(main.dispatcher) {
+        val store = FakeItemStore(listOf(item("milk", "milk", checked = true)))
+        val history = FakeHistoryStore().apply { fail = true }
+        val prompts = InMemoryPromptMemory()
+        val first = vm(store, history, prompts)
+        first.onFinishShop()
+        assertThat(first.state.value.firstShop).isFalse()
+        history.fail = false
+        first.onDismissHistoryError()
+        first.onFinishShop()
+        assertThat(first.state.value.firstShop).isTrue()
+        first.onUndoFinish()
+        assertThat(first.state.value.firstShop).isFalse()
+        val next = vm(store, history, prompts)
+        next.onFinishShop()
+        assertThat(next.state.value.firstShop).isFalse()
+        assertThat(next.state.value.finishedTrip).isNotNull()
+    }
+
+    @Test fun `undo refusal and preferences errors have distinct notices`() = runTest(main.dispatcher) {
+        val backing = FakeHistoryStore()
+        val refusing = object : HistoryStore by backing {
+            override suspend fun undo(tripId: String): Boolean = false
+        }
+        val vm = ListViewModel(FakeItemStore(), LocalUtteranceParser(), FakeSpeechSource(), historyStore = refusing,
+            background = main.dispatcher, compute = main.dispatcher)
+        vm.onFinishShop()
+        vm.onUndoFinish()
+        assertThat(vm.state.value.listProblem).isEqualTo(ListProblem.UNDO)
+        vm.onDismissHistoryError()
+        assertThat(vm.state.value.historyError).isFalse()
+        vm.updateShoppingTools { error("disk full") }
+        assertThat(vm.state.value.listProblem).isEqualTo(ListProblem.PREFERENCES)
+    }
 }

@@ -7,6 +7,45 @@ import io.theficos.usuals.smart.Category
 import io.theficos.usuals.model.*
 
 class ShoppingToolsTest {
+    @Test fun emptyNamespacesAreNotKeptWhenAccountsChange() {
+        var disk: String? = null
+        val store = ShoppingToolsStore(read = { disk }, write = { disk = it })
+        repeat(75) { store.bindPacks("account-$it") }
+        assertThat(store.state.value.unavailable).isFalse()
+        assertThat(store.state.value.otherPacks).isEmpty()
+    }
+
+    @Test fun `density uses tighter defaults and preserves legacy compact mode until a choice is saved`() {
+        var disk = """{"version":2,"mode":true}"""
+        assertThat(ShoppingToolsStore().state.value.effectiveListDensity).isEqualTo(ListDensity.SNUG)
+        assertThat(ShoppingToolsStore(read = { disk }).state.value.effectiveListDensity).isEqualTo(ListDensity.ROOMY)
+
+        disk = """{"version":2,"mode":true,"compactMode":true}"""
+        val store = ShoppingToolsStore(read = { disk }, write = { disk = it })
+        assertThat(store.state.value.effectiveListDensity).isEqualTo(ListDensity.DENSE)
+        store.listDensity(ListDensity.STANDARD)
+        val restored = ShoppingToolsStore(read = { disk }, write = { disk = it })
+        assertThat(restored.state.value.effectiveListDensity).isEqualTo(ListDensity.STANDARD)
+        assertThat(restored.state.value.mode).isTrue()
+        restored.mode(false)
+        assertThat(restored.state.value.effectiveListDensity).isEqualTo(ListDensity.STANDARD)
+        restored.listDensity(null)
+        val automatic = ShoppingToolsStore(read = { disk }, write = { disk = it })
+        assertThat(automatic.state.value.effectiveListDensity).isEqualTo(ListDensity.SNUG)
+        automatic.mode(true)
+        assertThat(automatic.state.value.effectiveListDensity).isEqualTo(ListDensity.ROOMY)
+    }
+
+    @Test fun `removed spacious density loads as roomy without losing other preferences`() {
+        var disk = """{"version":2,"listDensity":"SPACIOUS","keepAwake":true}"""
+        val store = ShoppingToolsStore(read = { disk }, write = { disk = it })
+        assertThat(store.state.value.effectiveListDensity).isEqualTo(ListDensity.ROOMY)
+        assertThat(store.state.value.keepAwake).isTrue()
+        store.haptics(true)
+        assertThat(disk).contains(""""listDensity":"ROOMY"""")
+        assertThat(disk).doesNotContain("SPACIOUS")
+    }
+
     @Test fun `favourites already open follow canonical identity while checked items can be added again`() {
         val gtin = requireNotNull(Gtin.parse("4006381333931"))
         val preferences = PortableShoppingPreferences(favorites = listOf(
@@ -97,6 +136,21 @@ class ShoppingToolsTest {
         assertThat(restored.state.value.portable.favorites.single().name).isEqualTo("Milk")
         assertThat(restored.state.value.version).isEqualTo(2)
     }
+    @Test fun `portable merge previews without a write and keeps the existing store order`() {
+        var writes = 0
+        val tools = ShoppingToolsStore(write = { writes++ })
+        val local = PortableShoppingPreferences(orders = mapOf("Corner" to listOf("DAIRY")))
+        tools.importPortable(local)
+        val incoming = PortableShoppingPreferences(orders = mapOf("Corner" to listOf("BAKERY")),
+            packs = listOf(OccasionPack("a", "Picnic")))
+        tools.validateImport(incoming)
+        assertThat(writes).isEqualTo(1)
+        repeat(2) { tools.importPortable(incoming) }
+        assertThat(writes).isEqualTo(2)
+        assertThat(tools.state.value.portable.orders).isEqualTo(local.orders)
+        assertThat(tools.state.value.portable.packs).isEqualTo(incoming.packs)
+    }
+
     @Test fun `pack failures preserve saved templates and invalid imports never replace them`() {
         val pack = OccasionPack("picnic", "Picnic", listOf(SavedShoppingItem("bread", "Bread")))
         val store = ShoppingToolsStore()

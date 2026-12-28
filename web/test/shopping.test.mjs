@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { DAY, reviewCandidates, historyTrips, addAgain, unchangedRow, guardedRemoval, ShoppingChoices } from "../src/shopping.mjs";
+import { DAY, preferenceKey, reviewCandidates, historyTrips, addAgain, unchangedRow, guardedRemoval, ShoppingChoices } from "../src/shopping.mjs";
 
 const now = 100 * DAY;
 const projection = (extra = {}) => ({ rows: {}, tombstones: {}, aliases: {}, trips: {}, purchases: {}, preferences: {}, ...extra });
@@ -74,4 +74,20 @@ test("personal choices stay scoped, survive reload and fail visibly if browser s
   assert.equal(new ShoppingChoices(storage, "alice:list").read().favorites[0].name, "Bread");
   assert.deepEqual(new ShoppingChoices(storage, "bob:list").read(), { favorites: [], muted: [] });
   assert.throws(() => new ShoppingChoices(null, "alice:list").write((value) => value), { code: "shoppingStorageUnavailable" });
+});
+
+test("a trip with no retained purchases remains accessible until deleted", () => {
+  const p = tripHistory();
+  delete p.purchases.one;
+  assert.deepEqual(historyTrips(p).map(trip => [trip.id, trip.items.length]), [["recent", 2], ["old", 0]]);
+  assert.deepEqual(historyTrips(p, "milk").map(trip => trip.id), ["recent"]);
+});
+
+test("preference lookup favors the canonical row and otherwise resolves aliases deterministically", () => {
+  const p = projection({ aliases: { leche: "milk", lait: "leche" }, preferences: {
+    leche: { category: "FROZEN" }, lait: { category: "OTHER" },
+  } });
+  assert.equal(preferenceKey(p, "milk"), "lait");
+  p.preferences.milk = { category: "DAIRY" };
+  assert.equal(preferenceKey(p, "milk"), "milk");
 });

@@ -101,7 +101,7 @@ class LocalReplicaTest {
         db.listDao().insert(blank)
         assertThat(replica.unused(blank)).isTrue()
         // Unreadable text proves the answer comes from the stored parts existing.
-        db.syncDao().insertProjection(listOf(ProjectionPartEntity("blank", true, 0, "not json")))
+        db.writeTestProjection("blank", true, listOf("not json"))
         assertThat(replica.unused(blank)).isFalse()
         db.close()
     }

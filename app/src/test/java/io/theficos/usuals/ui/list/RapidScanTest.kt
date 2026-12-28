@@ -25,13 +25,15 @@ class RapidScanTest {
                 return ScanNameOffer(gtin, if (enabled) "milk" else null, null, enabled,
                     if (enabled) null else ScanNameProblem.LOOKUP_DISABLED)
             }
-            override suspend fun add(offer: ScanNameOffer, name: String): ItemId = error("nothing is confirmed here")
+            override suspend fun add(offer: ScanNameOffer, name: String, quantity: io.theficos.usuals.model.Quantity?): ItemId = error("nothing is confirmed here")
         }
         val vm = ListViewModel(store, LocalUtteranceParser(), FakeSpeechSource(false), scanStore = scans, compute = main.dispatcher)
         vm.onScanned(milk)
         assertThat(vm.state.value.scanNames.single().problem).isEqualTo(ScanNameProblem.LOOKUP_DISABLED)
         enabled = true
-        vm.onRetryScanName(milk)
+        val draft = ScanNameDraft("custom", "2", MeasureUnit.PACK)
+        vm.onRetryScanName(milk, draft)
+        assertThat(vm.state.value.scanNames.single().draft).isEqualTo(draft)
         assertThat(vm.state.value.scanNames.single().name).isEqualTo("milk")
         delayed = true
         vm.onRetryScanName(milk)
@@ -50,7 +52,7 @@ class RapidScanTest {
         val confirmed = mutableListOf<Pair<Gtin, String>>()
         val scans = object : ScanStore {
             override suspend fun lookup(gtin: Gtin): ScanNameOffer { lookups++; return ScanNameOffer(gtin, null, null, false) }
-            override suspend fun add(offer: ScanNameOffer, name: String): ItemId {
+            override suspend fun add(offer: ScanNameOffer, name: String, quantity: io.theficos.usuals.model.Quantity?): ItemId {
                 confirmed += offer.gtin to name
                 return ItemId("scan")
             }

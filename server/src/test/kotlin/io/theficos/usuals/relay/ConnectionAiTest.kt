@@ -53,6 +53,24 @@ class ConnectionAiTest {
         val device = SyncCrypto.device(); val verifier = randomToken()
         return Triple(connections.start(ConnectStart(device.publicKeys, Wire.hash(Wire.decode(verifier, 32))), "test"), verifier, device)
     }
+    @Test fun nativeAccountIdentityIsPrivateFreshAndIndependentOfLists() = testApplication {
+        val (ticket, verifier) = ticket(); connections.approve(caller, ticket.id)
+        connections.complete(ticket.id, ConnectFinish(ticket.pollToken, verifier), "test")
+        val token = connectionToken(ticket.id, verifier, ticket.pollToken)
+        db.transaction { it.execute("UPDATE web_user SET local_username='synthetic-user' WHERE id=?", id(user)) }
+        application { relayModule(f.relay, webIdentity = web) }
+        assertThat(client.get("/v1/connection/account").status.value).isEqualTo(401)
+        assertThat(client.get("/v1/connection/account") { header(HttpHeaders.Cookie, "__Host-usuals-session=$cookieToken") }.status.value).isEqualTo(401)
+        val response = client.get("/v1/connection/account") { bearerAuth(token) }
+        assertThat(response.status.value).isEqualTo(200)
+        assertThat(response.headers[HttpHeaders.CacheControl]).contains("no-store")
+        val account = Wire.json.decodeFromString(ConnectionAccount.serializer(), response.bodyAsText())
+        assertThat(account).isEqualTo(ConnectionAccount(user, "Synthetic", "synthetic-user"))
+        db.transaction { it.execute("UPDATE web_user SET display_name='Updated name' WHERE id=?", id(user)) }
+        assertThat(connections.account(token).label).isEqualTo("Updated name")
+        connections.logout(token)
+        assertThat(client.get("/v1/connection/account") { bearerAuth(token) }.status.value).isEqualTo(401)
+    }
     @Test fun handoffIsBoundToVerifierAndExactKeysAndRetriesDoNotCreateMoreSessions() {
         val (ticket, verifier, device) = ticket()
         assertThat(connections.view(caller, ticket.id).fingerprint).isEqualTo(connectionFingerprint(f.identity.serverId, ticket.id, device.publicKeys))
@@ -182,8 +200,12 @@ class ConnectionAiTest {
     @Test fun configuredProviderKindsReachTheGatewayClientFactory() = runBlocking {
         for (kind in listOf(ProviderKind.ANTHROPIC, ProviderKind.OLLAMA, ProviderKind.OPENAI_COMPATIBLE)) {
             val built = mutableListOf<ProviderConfig>()
-            val profile = AiProvider("configured", "Configured", "https://models.example/v1", "text", "vision", kind = kind.name, keyEnv = "MODEL_KEY")
-            val configuration = AiConfiguration(listOf(profile), environment = mapOf("MODEL_KEY" to "synthetic-provider-key"))
+            val configuration = AiConfiguration.fromEnvironment(mapOf("MODEL_KEY" to "synthetic-provider-key", "USUALS_AI_PROFILES" to """
+                [{"id":"configured","label":"Configured","baseUrl":"https://models.example/v1","model":"text",
+                  "imageModel":"vision","kind":"${kind.name}","keyEnv":"MODEL_KEY"}]
+            """.trimIndent()))
+            val profile = configuration.profiles.single()
+            assertThat(profile.imageModel).isEqualTo("vision")
             val gateway = AiGateway(db, configuration, { now }) { config ->
                 built += config
                 object : LlmClient {
@@ -195,10 +217,52 @@ class ConnectionAiTest {
             gateway.execute(user, "probe", AiRequest(revision = settings.revision))
             assertThat(built).containsExactly(ProviderConfig(kind, "Configured", profile.baseUrl, "text", false, "synthetic-provider-key"))
         }
+        val cloud = AiProvider("cloud", "Cloud", "http://models.example/v1", "model")
+        for ((profile, valid) in listOf(
+            cloud.copy(kind = "UNKNOWN", baseUrl = "https://models.example/v1") to false,
+            cloud to false,
+            cloud.copy(baseUrl = "https://models.example/v1") to true,
+            cloud.copy(isLocal = true) to false,
+            cloud.copy(allowHttp = true) to false,
+            cloud.copy(baseUrl = "http://ollama.local/v1", allowHttp = true) to true,
+            cloud.copy(baseUrl = "http://ollama.local/v1", allowHttp = true, keyEnv = "KEY") to false,
+            cloud.copy(baseUrl = "ftp://models.example/v1", allowHttp = true) to false,
+        )) {
+            if (valid) AiConfiguration(listOf(profile))
+            else assertThrows(IllegalArgumentException::class.java) { AiConfiguration(listOf(profile)) }
+        }
+        val proxy = AiConfiguration.fromEnvironment(mapOf("USUALS_AI_PROFILES" to """
+            [{"id":"cluster","label":"Ollama cloud","baseUrl":"http://ollama.ollama.svc.cluster.local:11434/v1",
+              "model":"cloud-model","kind":"OLLAMA","isLocal":false,"allowHttp":true}]
+        """.trimIndent())).profiles.single().view()
+        assertThat(proxy.isLocal).isFalse()
+        assertThat(proxy.baseUrl).isEqualTo("http://ollama.ollama.svc.cluster.local:11434/v1")
+
+    }
+
+    @Test fun httpProfileRejectsPersonalKeyBeforeSaving() {
+        val provider = AiProvider("private", "Private", "http://ollama.local/v1", "model", allowHttp = true)
+        val gateway = AiGateway(db, AiConfiguration(listOf(provider), wrappingKey = ByteArray(32) { 42 }))
+        assertThrows(RelayError::class.java) { gateway.select(user, AiSelection("private", key = "synthetic")) }
+        assertThat(gateway.settings(user).hasKey).isFalse()
+    }
+
+    @Test fun switchingAnExistingKeyedProfileToHttpBlocksCallsBeforeCharging() = runBlocking {
+        val https = gateway()
+        https.select(user, AiSelection("private", key = "synthetic"))
+        val local = AiProvider("private", "Private", "http://ollama.local/v1", "model", allowHttp = true)
+        val http = AiGateway(db, AiConfiguration(listOf(local), wrappingKey = ByteArray(32) { 42 }), { now }) {
+            error("HTTP client must not be built with a stored key")
+        }
+        val settings = http.settings(user)
+        assertThrows(RelayError::class.java) {
+            runBlocking { http.execute(user, "probe", AiRequest(revision = settings.revision)) }
+        }
+        assertThat(http.settings(user).used).isEqualTo(settings.used)
     }
 
     private fun gateway(limit: Int = 20, keys: MutableList<String?> = mutableListOf()) = AiGateway(db,
-        AiConfiguration(listOf(AiProvider("private", "Private", "http://ollama:11434/v1", "text", "vision", true)), wrappingKey = ByteArray(32) { 42 }, dailyLimit = limit), { now }) { config ->
+        AiConfiguration(listOf(AiProvider("private", "Private", "https://ollama.local/v1", "text", "vision", true)), wrappingKey = ByteArray(32) { 42 }, dailyLimit = limit), { now }) { config ->
         keys += config.apiKey
         object : LlmClient {
             override suspend fun probe() = ModelCapabilities(true, true, config.model)
@@ -262,7 +326,7 @@ class ConnectionAiTest {
         gateway.select(user, AiSelection("private", key = "synthetic-secret"))
         gateway.rewrap(ByteArray(32) { 9 })
         val keys = mutableListOf<String?>()
-        val replacement = AiGateway(db, AiConfiguration(listOf(AiProvider("private", "Private", "http://ollama:11434/v1", "text", "vision", true)), wrappingKey = ByteArray(32) { 9 }), { now }) { config ->
+        val replacement = AiGateway(db, AiConfiguration(listOf(AiProvider("private", "Private", "https://ollama.local/v1", "text", "vision", true)), wrappingKey = ByteArray(32) { 9 }), { now }) { config ->
             keys += config.apiKey
             object : LlmClient {
                 override suspend fun probe() = ModelCapabilities(true, true, "text")

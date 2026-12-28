@@ -23,4 +23,7 @@
         <item quantity="many">%1$d articoli aggiunti</item>
         <item quantity="other">%1$d articoli aggiunti</item>
     </plurals>
+    <string name="review_resume">Riprendi da dove ero</string>
+    <string name="review_restart">Ricomincia</string>
+    <string name="review_add_quantity">Aggiungi %1$s</string>
 </resources>

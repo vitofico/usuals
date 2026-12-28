@@ -46,11 +46,38 @@ class AccountLifecycleTest {
         assertThat(db.transaction { c -> c.query("SELECT count(*) FROM account_closure") { it.getInt(1) }.single() }).isEqualTo(0)
     }
 
+    private fun addActivity(lists: Lists, list: String) {
+        val capture = Intent(uuid(), list, "capture", buildJsonObject {
+            put("proposedId", uuid()); put("key", "milk"); put("name", "Milk"); put("position", 1.0)
+        }, normalizer = io.theficos.usuals.model.NORMALIZER_VERSION)
+        lists.apply(access(alice), list, IntentBatch(listOf(capture)))
+        assertThat(db.transaction { c -> c.query("SELECT activity IS NOT NULL FROM list WHERE id=?", id(list)) { it.getBoolean(1) }.single() }).isTrue()
+    }
+
+    private fun assertRetired(list: String) {
+        val cleared = db.transaction { c -> c.query(
+            "SELECT l.projection IS NULL AND l.activity IS NULL AND l.seq=m.removed FROM list l JOIN list_member m ON l.id=m.list_id WHERE l.id=? AND m.user_id=?",
+            id(list), id(bob.id)) { it.getBoolean(1) }.single() }
+        assertThat(cleared).isTrue()
+    }
+
+    @Test fun deletingAnOwnedListClearsActivityAndRecordsMemberRemoval() {
+        val list = create(alice)
+        val lists = Lists(f.relay, f.web.config)
+        lists.add(access(alice), list, AddMember(bob.id))
+        addActivity(lists, list)
+        val cursor = lists.changes(access(bob), null, 10).cursor
+        lists.delete(access(alice), list)
+        assertRetired(list)
+        assertThat(lists.changes(access(bob), cursor, 10).removed.single().id).isEqualTo(list)
+    }
+
     @Test fun closureIsIdempotentRevokesBothCredentialsAndPreservesOtherOwnersLists() = testApplication {
         application { relayModule(f.relay, webIdentity = f.web, accountLifecycle = lifecycle) }
         val own = create(alice); val other = create(bob)
         val lists = Lists(f.relay, f.web.config)
         lists.add(access(alice), own, AddMember(bob.id)); lists.add(access(bob), other, AddMember(alice.id))
+        addActivity(lists, own)
         val request = request(true)
         val authorization = client.post("/api/account/closure-requests") {
             header(HttpHeaders.Cookie, "__Host-usuals-session=${alice.cookie}"); header(HttpHeaders.Origin, f.origin); header("X-CSRF-Token", alice.csrf)
@@ -62,7 +89,7 @@ class AccountLifecycleTest {
         for (repeat in 1..2) assertThat(client.post(path) { bearerAuth(Wire.encode(key)) }.status).isEqualTo(HttpStatusCode.OK)
         assertThat(client.get("/api/me") { header(HttpHeaders.Cookie, "__Host-usuals-session=${alice.cookie}") }.status).isEqualTo(HttpStatusCode.Unauthorized)
         assertThat(client.get("/api/lists/changes") { bearerAuth(alice.bearer) }.status).isEqualTo(HttpStatusCode.Unauthorized)
-        assertThat(db.transaction { c -> c.query("SELECT projection IS NULL FROM list WHERE id=?", id(own)) { it.getBoolean(1) }.single() }).isTrue()
+        assertRetired(own)
         assertThat(db.transaction { c -> c.query("SELECT projection IS NOT NULL FROM list WHERE id=?", id(other)) { it.getBoolean(1) }.single() }).isTrue()
         assertThat(lists.changes(access(bob), null, 200).lists.map { it.id }).containsExactly(other)
         assertThat(db.transaction { c -> c.query("SELECT count(*) FROM list_member WHERE user_id=?", id(alice.id)) { it.getInt(1) }.single() }).isEqualTo(0)

@@ -13,6 +13,68 @@ class ConnectionTest {
         override fun read() = ClientState.decode(Wire.json.encodeToString(ClientState.serializer(), state))
         override fun update(change: (ClientState) -> ClientState) = change(read()).also { state = it }
     }
+    @Test fun accountLabelsIgnoreBlanksAndNeverUseTheOpaqueId() {
+        assertThat(ConnectionAccount("opaque", " Vito ", "vito").label).isEqualTo("Vito")
+        assertThat(ConnectionAccount("opaque", " \t", " vito ").label).isEqualTo("vito")
+        assertThat(ConnectionAccount("opaque", "", " ", "vito@example.org").label).isEqualTo("vito@example.org")
+        assertThat(ConnectionAccount("opaque").label).isNull()
+        assertThat(ConnectionAccount("opaque", "Vito", "vito").login).isEqualTo("vito")
+    }
+    @Test fun ownIdentityNeedsNoListsAndIsCachedOnlyWithItsCredential() = runBlocking {
+        val store = Store()
+        store.state = ClientState(connection = ServerConnection("https://usuals.example", pending().info, "alice", "token", 20000))
+        val account = ConnectionAccount("alice", "Alice", "alice")
+        var status = 200
+        val transport = object : RelayTransport {
+            override suspend fun request(origin: String, method: String, path: String, body: ByteArray?, token: String?, maxResponse: Int): WireResponse {
+                assertThat(origin).isEqualTo("https://usuals.example")
+                assertThat(method).isEqualTo("GET")
+                assertThat(path).isEqualTo("/v1/connection/account")
+                assertThat(token).isEqualTo("token")
+                return WireResponse(status, if (status == 200) Wire.json.encodeToString(ConnectionAccount.serializer(), account).toByteArray() else "{\"code\":\"unavailable\"}".toByteArray())
+            }
+        }
+        val client = ConnectionClient(store, transport)
+        assertThat(client.refreshAccount()).isEqualTo(account)
+        status = 503
+        assertThat(ConnectionClient(store, transport).refreshAccount()).isEqualTo(account)
+        assertThat(client.current().toString()).doesNotContain("Alice")
+        status = 401
+        assertThat(client.refreshAccount()).isNull()
+        assertThat(client.current()?.account).isNull()
+        store.state = ClientState()
+        assertThat(client.refreshAccount()).isNull()
+    }
+    @Test fun olderServersKeepWorkingWithoutAccountMetadata() = runBlocking {
+        val store = Store()
+        store.state = ClientState(connection = ServerConnection("https://usuals.example", pending().info, "alice", "token", 20000))
+        val client = ConnectionClient(store, object : RelayTransport {
+            override suspend fun request(origin: String, method: String, path: String, body: ByteArray?, token: String?, maxResponse: Int) =
+                WireResponse(404, "{\"code\":\"not_found\"}".toByteArray())
+        })
+        assertThat(client.refreshAccount()).isNull()
+        assertThat(client.current()?.userId).isEqualTo("alice")
+    }
+    @Test fun lateIdentityCannotRestoreNamesAfterSignOutOrAccountChanges() = runBlocking {
+        for (replacement in listOf(null,
+            ServerConnection("https://usuals.example", pending().info, "alice", "new-token", 20000),
+            ServerConnection("https://other.example", pending().info, "alice", "token", 20000))) {
+            val store = Store()
+            store.state = ClientState(connection = ServerConnection("https://usuals.example", pending().info, "alice", "token", 20000))
+            val started = CompletableDeferred<Unit>(); val answer = CompletableDeferred<WireResponse>()
+            val client = ConnectionClient(store, object : RelayTransport {
+                override suspend fun request(origin: String, method: String, path: String, body: ByteArray?, token: String?, maxResponse: Int): WireResponse {
+                    started.complete(Unit); return answer.await()
+                }
+            })
+            val response = async { client.refreshAccount() }
+            started.await()
+            store.state = ClientState(connection = replacement)
+            answer.complete(WireResponse(200, Wire.json.encodeToString(ConnectionAccount.serializer(), ConnectionAccount("alice", "Private Alice")).toByteArray()))
+            assertThat(response.await()).isNull()
+            assertThat(client.current()).isEqualTo(replacement)
+        }
+    }
     @Test fun chosenOriginIsStrictAndConnectionLinksCarryNoCredentials() {
         assertThat(serverOrigin("https://usuals.example/connect")).isEqualTo("https://usuals.example")
         assertThat(serverOrigin("usuals://connect#" + Wire.encode("https://usuals.example".toByteArray()))).isEqualTo("https://usuals.example")
@@ -49,6 +111,7 @@ class ConnectionTest {
         val connected = requireNotNull(restored.finish())
         assertThat(connected.token).isEqualTo(connectionToken(ticket.id, pending.verifier, ticket.pollToken))
         assertThat(store.state.connecting).isNull()
+        assertThat(store.read().requiresUploadApproval).isTrue()
         assertThat(connected.aiEnabled).isFalse()
         restored.enableAi(true, "accepted-revision")
         assertThat(restored.current()?.aiRevision).isEqualTo("accepted-revision")
@@ -141,6 +204,7 @@ class ConnectionTest {
             Wire.json.encodeToString(ServerConnection.serializer(), connection) + "}"
         val state = ClientState.decode(saved)
         assertThat(state.connection).isEqualTo(connection)
+        assertThat(state.requiresUploadApproval).isFalse()
         assertThat(Wire.json.encodeToString(ClientState.serializer(), state)).doesNotContain("households")
     }
 
@@ -157,6 +221,54 @@ class ConnectionTest {
         ConnectionClient(store, transport) { 30000 }.requestBytes("GET", "/v1/ai/settings")
         assertThat(sent).isEqualTo("synthetic-token")
     }
+    @Test fun historyDeletionIsUnavailableOnOldServersAndCachedOnlyForTheSameConnection() = runBlocking {
+        val store = Store(); val pending = pending()
+        store.state = ClientState(connection = ServerConnection(pending.origin, pending.info, "alice", "token", 20000))
+        var supported = false; var missing = true
+        val transport = object : RelayTransport {
+            override suspend fun request(origin: String, method: String, path: String, body: ByteArray?, token: String?, maxResponse: Int): WireResponse {
+                if (path == "/v1/capabilities/2") return WireResponse(404, "{}".toByteArray())
+                assertThat(path).isEqualTo("/v1/capabilities")
+                if (missing) return WireResponse(404, "{}".toByteArray())
+                return WireResponse(200, Wire.json.encodeToString(InstanceCapabilities.serializer(), InstanceCapabilities(pending.info.server.serverId, supported)).toByteArray())
+            }
+        }
+        val client = ConnectionClient(store, transport)
+        assertThat(client.supportsHistoryDeletion()).isFalse()
+        missing = false
+        assertThat(client.supportsHistoryDeletion()).isFalse()
+        supported = true
+        assertThat(client.supportsHistoryDeletion()).isTrue()
+        assertThat(ConnectionClient(store, object : RelayTransport {
+            override suspend fun request(origin: String, method: String, path: String, body: ByteArray?, token: String?, maxResponse: Int): WireResponse = error("offline")
+        }).supportsHistoryDeletion()).isTrue()
+        store.state = ClientState()
+        assertThat(client.supportsHistoryDeletion()).isFalse()
+    }
+
+    @Test fun featureCatalogChecksIdentityAndIgnoresUnknownNames() = runBlocking {
+        val store = Store()
+        val pending = pending()
+        val server = pending.info.server.serverId
+        store.state = ClientState(connection = ServerConnection(pending.origin, pending.info, "alice", "token", 20000))
+        var reply = """{"serverId":"$server","features":["future"]}"""
+        val client = ConnectionClient(store, object : RelayTransport {
+            override suspend fun request(origin: String, method: String, path: String, body: ByteArray?, token: String?, maxResponse: Int): WireResponse {
+                assertThat(path).isEqualTo("/v1/capabilities/2")
+                return WireResponse(200, reply.toByteArray())
+            }
+        })
+        assertThat(client.supportsHistoryDeletion()).isFalse()
+        reply = """{"serverId":"other","features":["historyDeletion"]}"""
+        assertThat(runCatching { client.supportsHistoryDeletion() }.isFailure).isTrue()
+        reply = """{"serverId":"$server","features":true}"""
+        assertThat(runCatching { client.supportsHistoryDeletion() }.isFailure).isTrue()
+        reply = """{"serverId":"$server","features":["future","historyDeletion"]}"""
+        assertThat(client.supportsHistoryDeletion()).isTrue()
+        assertThat(Wire.json.encodeToString(InstanceCapabilities.serializer(), InstanceCapabilities(server, true)))
+            .isEqualTo("""{"serverId":"$server","historyDeletion":true}""")
+    }
+
     @Test fun occasionPackCapabilityDefaultsOffRefreshesTheSameServerAndWorksOfflineOnceKnown() = runBlocking {
         val store = Store(); val pending = pending()
         val connection = ServerConnection(pending.origin, pending.info, "alice", "token", 20000)

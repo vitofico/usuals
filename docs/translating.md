@@ -74,8 +74,9 @@ fallback for unsupported languages.
 The browser follows the same resource-only approach: copy `web/locales/en.json`
 to `web/locales/xx.json`, translate all values and retain each `{placeholder}`.
 Set `nativeName` to the language's own name. Packaging discovers catalogs and the
-picker automatically. `node --test web/test/*.test.mjs` checks catalog parity
-with the other browser tests, and `server/scripts/test-local` runs them too.
+picker automatically. `scripts/dgradle -p server webTest` checks catalog parity
+and other browser tests in Docker without PostgreSQL or host Node.
+`scripts/check-ci server` also runs the integrated database checks.
 Android translations still require only their `values-xx/` files; browser
 translations require only their locale JSON file. See [web development](../web/README.md).
 

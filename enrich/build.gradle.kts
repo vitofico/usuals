@@ -35,3 +35,13 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.okhttp.mockwebserver)
 }
+
+// A deliberate live request needs fresh evidence. Keep offline test results reusable.
+tasks.test {
+    val live = providers.environmentVariable("USUALS_OFF_LIVE").orNull == "1"
+    inputs.property("openFoodFactsLive", live)
+    if (live) {
+        outputs.upToDateWhen { false }
+        outputs.doNotCacheIf("Explicit live catalog check") { true }
+    }
+}

@@ -8,7 +8,7 @@ Die optionale Open-Food-Facts-Abfrage erkennt Verpackungen und zeigt Marke, Pack
 
 Melde dich optional bei deinem eigenen Usuals-Server an: Deine Listen bleiben dann zwischen Telefon und Web-App synchron, und du kannst jede Liste mit Personen teilen, die ein Konto auf diesem Server haben. Das Telefon verbindest du, indem du einen QR-Code aus der Web-App scannst. Der Server kann die gespeicherten Listen lesen, wähle also einen, dem du vertraust. Die Web-App unterstützt lokale Konten oder eingerichtetes SSO. Listen auf einem nicht angemeldeten Telefon verlassen es nie.
 
-Drei Designs mit Dunkelmodus, Einführung, Widget sowie Export und Import des Verlaufs. Oberfläche auf Deutsch, Englisch, Spanisch, Italienisch und Französisch.
+Wählbare Designs mit Dunkelmodus, Einführung, Widget sowie Export und Import des Verlaufs. Oberfläche auf Deutsch, Englisch, Spanisch, Italienisch und Französisch.
 
 Keine Werbung, Nutzungsanalyse, automatischen Fehlerberichte oder Google Play Services. Produktsuche und Modelle sind zunächst deaktiviert. Sprache nutzt den gewählten Android-Dienst, der Audio online verarbeiten kann; die Tastatur funktioniert offline. Anfragen gehen direkt vom Gerät aus. Cloud-Backups sind ausgeschlossen; Zugangsdaten sind nicht Teil der Exporte.
 

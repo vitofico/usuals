@@ -137,7 +137,7 @@ def check_notices(root, apk):
         for name, source in sources.items():
             path = "assets/licenses/" + name
             if not source.is_file() or path not in archive.namelist() or archive.read(path) != source.read_bytes():
-                raise ValueError("Packaged license/notice differs from source: " + name)
+                raise ValueError(f"{path} differs from {source.relative_to(root)}")
 
 
 def write_records(current, commit, apk, fingerprint):
@@ -164,11 +164,22 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--tag", help="verify this existing CalVer tag and its checked-out source")
+    parser.add_argument("--check-notices", type=Path, metavar="APK", help="compare packaged notices without signing or writing records")
     parser.add_argument("--newest-tag", action="store_true", help="print the numerically newest valid CalVer tag")
     parser.add_argument("--apk", type=Path, help="verify a signed APK and write checksum/source identity beside it")
     parser.add_argument("--build-tools", type=Path, help="Android build-tools directory, e.g. $ANDROID_HOME/build-tools/34.0.0")
     parser.add_argument("--certificate-sha256", type=Path, help="file containing the expected certificate fingerprint")
     args = parser.parse_args()
+    if args.check_notices:
+        if args.apk or args.tag or args.newest_tag or args.build_tools or args.certificate_sha256:
+            parser.error("--check-notices is a standalone check.")
+        try:
+            check_notices(args.root, args.check_notices)
+        except (OSError, ValueError, zipfile.BadZipFile) as error:
+            print(str(error), file=sys.stderr)
+            return 1
+        print("Packaged notices match the source.")
+        return 0
     if args.apk and not (args.tag and args.build_tools and args.certificate_sha256):
         parser.error("--apk requires --tag, --build-tools and --certificate-sha256.")
     try:

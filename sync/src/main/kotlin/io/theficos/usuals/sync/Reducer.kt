@@ -66,7 +66,7 @@ data class Reduction(val projection: Projection, val outcome: Outcome)
 /** Pure reducer for one ordered, authenticated list stream. The caller commits it with its cursor. */
 class Reducer(private val normalizer: Int = 1) {
     fun apply(before: Projection, intent: Intent): Reduction {
-        if (intent.schema != 1 || intent.normalizer != normalizer || incompatibleVersion(intent.payload)) return Reduction(before, Outcome.UPGRADE_REQUIRED)
+        if (intent.schema != 1 || intent.normalizer != normalizer || incompatiblePayload(intent)) return Reduction(before, Outcome.UPGRADE_REQUIRED)
         val previous = before.seen[intent.id]
         if (previous != null) {
             return if (previous == intent) Reduction(before, Outcome.NO_OP)
@@ -99,6 +99,16 @@ class Reducer(private val normalizer: Int = 1) {
         return p.copy(rows = p.rows - gone.toSet(), purchases = purchases, closes = p.closes.filterKeys { it in p.seen },
             cancelledCloses = p.cancelledCloses.filterTo(mutableSetOf()) { it in p.seen },
             conflicts = p.conflicts.filterKeys { it in p.seen }, rejected = p.rejected.filterKeys { it in p.seen })
+    }
+
+    // Alias source names are user data, including words such as "schema".
+    private fun incompatiblePayload(intent: Intent): Boolean {
+        val aliases = when (intent.kind) {
+            "alias" -> "delta"
+            "edit", "merge" -> "aliasDelta"
+            else -> return incompatibleVersion(intent.payload)
+        }
+        return incompatibleVersion(JsonObject(intent.payload - aliases))
     }
 
     private fun incompatibleVersion(value: JsonElement): Boolean = when (value) {
@@ -146,6 +156,7 @@ class Reducer(private val normalizer: Int = 1) {
                 "delete" -> delete()
                 "finish" -> finish()
                 "undo" -> undo()
+                "delete_trip" -> deleteTrip()
                 "alias" -> alias()
                 "preference" -> preference()
                 "list_name" -> renameList()
@@ -178,6 +189,12 @@ class Reducer(private val normalizer: Int = 1) {
                 put(Row(proposed, facts, facts.keys.filter { it in REVISION_FIELDS && facts[it] != JsonNull }.associate { revisionField(it) to id }, id))
                 return Outcome.APPLIED
             }
+            for (field in listOf("note", "gtin", "store")) {
+                val current = existing.facts[field].stringOrNull()?.trim()
+                val incoming = p[field].stringOrNull()?.trim()
+                if (!current.isNullOrEmpty() && !incoming.isNullOrEmpty() && current != incoming)
+                    return conflict(p, existing.facts, "variant")
+            }
             val changes = existing.facts.toMutableMap()
             val incoming = p["quantity"]?.stringOrNull()?.toDouble()
             val amount = changes["quantity"]?.stringOrNull()?.toDouble()
@@ -193,7 +210,8 @@ class Reducer(private val normalizer: Int = 1) {
             for (field in listOf("note", "gtin", "store")) if (changes[field].stringOrNull() == null && p[field].stringOrNull() != null) changes[field] = p.getValue(field)
             val changed = changes.filter { (k, v) -> v != existing.facts[k] && k in REVISION_FIELDS }.keys.map(::revisionField)
             if (changed.isNotEmpty()) p["updatedAt"]?.let { changes["updatedAt"] = it }
-            put(existing.copy(facts = JsonObject(changes), revisions = existing.revisions + changed.associateWith { id }))
+            put(existing.copy(facts = JsonObject(changes), revisions = existing.revisions + changed.associateWith { id },
+                automaticUnchanged = existing.automaticUnchanged && changed.isEmpty()))
             state = state.copy(redirects = state.redirects + (proposed to existing.id))
             return Outcome.MERGED
         }
@@ -211,6 +229,7 @@ class Reducer(private val normalizer: Int = 1) {
             validateQuantity(facts)
             validateFacts(facts)
             require(facts.text("name").isNotBlank())
+            if ("key" in changes) require(!facts["key"].stringOrNull().isNullOrBlank())
             val aliasDelta = (p["aliasDelta"] as? JsonObject).orEmpty().mapValues { it.value.jsonPrimitive.content }
             if (aliasDelta.isNotEmpty()) {
                 if (p["expectedAliasRevision"].stringOrNull() != state.aliasRevision) return conflict(changes, row.facts, "alias_stale")
@@ -270,9 +289,10 @@ class Reducer(private val normalizer: Int = 1) {
         }
         private fun finish(): Outcome {
             val trip = p.text("tripId")
+            if (HistoryDeletion.contains(state, trip)) return Outcome.NO_OP
             require(trip !in state.trips && state.closes.values.none { it.tripId == trip })
             val accepted = mutableListOf<String>()
-            var stale = false
+            val stale = mutableListOf<Pair<JsonObject, JsonObject>>()
             for (candidate in p.getValue("rows").jsonArray.map { it.jsonObject }) {
                 val requested = candidate.text("id")
                 val target = if (requested in state.tombstones) requested else resolve(requested)
@@ -282,8 +302,7 @@ class Reducer(private val normalizer: Int = 1) {
                 if (!alive(row) || !row!!.facts.bool("checked") || row.lifecycle != candidate["expectedLifecycle"].stringOrNull() ||
                     !guard(row, candidate.obj("expectedFields")) || row.revisions.keys.any { it !in candidate.obj("expectedFields") } ||
                     facts.any { (field, value) -> row.facts[field] != value }) {
-                    stale = true
-                    conflict(candidate, row?.facts ?: JsonObject(emptyMap()))
+                    stale += candidate to (row?.facts ?: JsonObject(emptyMap()))
                     continue
                 }
                 require(facts.keys.containsAll(setOf("key", "name", "checkedAt")))
@@ -295,7 +314,13 @@ class Reducer(private val normalizer: Int = 1) {
                 put(row.copy(archived = true, lifecycle = id, facts = JsonObject(row.facts + ("deletedAt" to p.getValue("closedAt")))))
                 accepted += target
             }
-            if (accepted.isEmpty()) return if (stale) Outcome.CONFLICT else Outcome.NO_OP
+            // Keep one conflict per intent for bounded replay, including every rejected row.
+            if (stale.size == 1) conflict(stale.single().first, stale.single().second)
+            else if (stale.isNotEmpty()) conflict(
+                jsonObject("rows" to JsonArray(stale.map { it.first })),
+                jsonObject("rows" to JsonArray(stale.map { it.second })),
+            )
+            if (accepted.isEmpty()) return if (stale.isNotEmpty()) Outcome.CONFLICT else Outcome.NO_OP
             state = state.copy(trips = state.trips + (trip to jsonObject("closedAt" to p.getValue("closedAt"))), closes = state.closes + (id to Close(trip, accepted)))
             return Outcome.APPLIED
         }
@@ -304,10 +329,12 @@ class Reducer(private val normalizer: Int = 1) {
             if (finish in state.cancelledCloses) return Outcome.NO_OP
             val close = state.closes[finish] ?: return Outcome.NO_OP
             require(close.tripId == p.text("tripId"))
-            val remove = close.itemIds.filter { state.purchases[it]?.get("tripId").stringOrNull() == close.tripId }.toSet()
+            // A checked row can predate all 5,000 retained purchases even at the moment it closes.
+            val closed = close.itemIds.toSet()
+            val remove = closed.filter { state.purchases[it]?.get("tripId").stringOrNull() == close.tripId }.toSet()
             state = state.copy(purchases = state.purchases - remove, trips = state.trips - close.tripId, cancelledCloses = state.cancelledCloses + finish)
             for (row in state.rows.values.toList()) {
-                if (row.id in remove && row.lifecycle == finish) put(row.copy(archived = false, lifecycle = id))
+                if (row.id in closed && row.archived && row.lifecycle == finish) put(row.copy(archived = false, lifecycle = id))
                 else if (row.enabledBy == finish && row.automaticUnchanged && alive(row)) {
                     put(row.copy(lifecycle = id))
                     state = state.copy(tombstones = state.tombstones + (row.id to id))
@@ -317,6 +344,19 @@ class Reducer(private val normalizer: Int = 1) {
                     }
                 }
             }
+            return Outcome.APPLIED
+        }
+        private fun deleteTrip(): Outcome {
+            require(p.keys == setOf("tripId"))
+            val trip = p.text("tripId")
+            require(trip.isNotBlank() && trip.length <= 500)
+            if (trip !in state.trips) return Outcome.NO_OP
+            val closes = state.closes.filterValues { it.tripId == trip }.keys
+            state = HistoryDeletion.record(state.copy(
+                trips = state.trips - trip,
+                purchases = state.purchases.filterValues { it.text("tripId") != trip },
+                cancelledCloses = state.cancelledCloses + closes,
+            ), trip, id)
             return Outcome.APPLIED
         }
         private fun repeat(): Outcome {
@@ -334,15 +374,13 @@ class Reducer(private val normalizer: Int = 1) {
                 if (winner != proposed) state = state.copy(redirects = state.redirects + (proposed to winner))
                 return Outcome.NO_OP
             }
-            val rule = state.rules[key] ?: return Outcome.REJECTED
+            val rule = state.repeatRuleFor(key) ?: return Outcome.REJECTED
             require(rule.text("revision") == ruleRevision)
             val purchase = state.purchases[enabling]
             require(purchase != null || enabling == ruleRevision)
-            val latest = state.purchases.values.filter { canonical(it.text("key")) == key }
-                .sortedWith(compareByDescending<JsonObject> { it.long("boughtAt") }.thenBy { it.text("id") }).firstOrNull()
+            val latest = state.latestRepeatPurchase(key)
             require(latest?.text("id") == purchase?.text("id"))
             if (purchase != null) {
-                require(canonical(purchase.text("key")) == key)
                 val now = p.long("asOf")
                 val boughtAt = purchase.long("boughtAt")
                 val days = rule.long("everyDays")
@@ -358,19 +396,26 @@ class Reducer(private val normalizer: Int = 1) {
                 require(firstEffectiveFinishAfter(state, cycle.deletion) == cycle.finish)
             }
             val enabledBy = cycle?.finish ?: state.closes.entries.firstOrNull { enabling in it.value.itemIds && it.key !in state.cancelledCloses }?.key
-            put(Row(proposed, jsonObject("key" to JsonPrimitive(key), "name" to JsonPrimitive(p["name"].stringOrNull() ?: purchase?.get("name").stringOrNull() ?: key), "quantity" to JsonNull, "unit" to JsonNull, "checked" to JsonPrimitive(false), "fromSuggestion" to JsonPrimitive(true)) .let { JsonObject(it + p.filterKeys { field -> field in setOf("position", "createdAt", "updatedAt") }) }, mapOf("name" to id, "quantity" to id, "check" to id), id, enabledBy = enabledBy, automaticUnchanged = true, repeatOccurrence = occurrence, repeatRule = ruleRevision, repeatPurchase = enabling, repeatBase = base, repeatPrevious = cycle?.previous))
+            val facts = buildJsonObject {
+                put("key", key)
+                put("name", p["name"].stringOrNull() ?: purchase?.get("name").stringOrNull() ?: key)
+                put("quantity", p["quantity"] ?: JsonNull)
+                put("unit", p["unit"] ?: JsonNull)
+                put("checked", false)
+                put("fromSuggestion", true)
+                for (field in listOf("position", "createdAt", "updatedAt", "store", "note")) p[field]?.let { put(field, it) }
+            }
+            validateFacts(facts)
+            validateQuantity(facts)
+            val revisions = mutableMapOf("name" to id, "quantity" to id, "check" to id)
+            for (field in listOf("store", "note")) if (field in facts) revisions[field] = id
+            put(Row(proposed, facts, revisions, id, enabledBy = enabledBy, automaticUnchanged = true,
+                repeatOccurrence = occurrence, repeatRule = ruleRevision, repeatPurchase = enabling,
+                repeatBase = base, repeatPrevious = cycle?.previous))
             state = state.copy(occurrences = state.occurrences + (occurrence to proposed), repeatHeads = state.repeatHeads + (base to occurrence))
             return Outcome.APPLIED
         }
-        private fun canonical(key: String, aliases: Map<String, String> = state.aliases): String {
-            var value = key
-            val visited = mutableSetOf<String>()
-            while (aliases.containsKey(value)) {
-                require(visited.add(value))
-                value = aliases.getValue(value)
-            }
-            return value
-        }
+        private fun canonical(key: String, aliases: Map<String, String> = state.aliases) = resolveKey(key, aliases)
         private fun alias(): Outcome {
             val delta = p.obj("delta").mapValues { it.value.jsonPrimitive.content }
             if (p["expected"].stringOrNull() != state.aliasRevision) {
@@ -386,7 +431,7 @@ class Reducer(private val normalizer: Int = 1) {
         }
         private fun preference(): Outcome {
             val key = p.text("key")
-            require(key != ListAppearance.KEY)
+            require(key !in setOf(ListAppearance.KEY, HistoryDeletion.KEY))
             val current = state.preferences[key] ?: JsonObject(emptyMap())
             if (current["revision"].stringOrNull() != p["expected"].stringOrNull()) return conflict(p.obj("changes"), current)
             val changes = p.obj("changes")
@@ -417,9 +462,11 @@ class Reducer(private val normalizer: Int = 1) {
         private fun import(): Outcome {
             require(p.keys.all { it in setOf("rows", "purchases", "trips") })
             val patches = (p["rows"] as? JsonArray).orEmpty().map { it.jsonObject }
-            val purchases = (p["purchases"] as? JsonArray).orEmpty().map { it.jsonObject }
-            val trips = (p["trips"] as? JsonArray).orEmpty().map { it.jsonObject }
-            require(patches.size + purchases.size + trips.size <= 100)
+            val allPurchases = (p["purchases"] as? JsonArray).orEmpty().map { it.jsonObject }
+            val allTrips = (p["trips"] as? JsonArray).orEmpty().map { it.jsonObject }
+            require(patches.size + allPurchases.size + allTrips.size <= 100)
+            val purchases = allPurchases.filterNot { HistoryDeletion.contains(state, it.text("tripId")) }
+            val trips = allTrips.filterNot { HistoryDeletion.contains(state, it.text("id")) }
             require(purchases.map { it.text("id") }.distinct().size == purchases.size)
             require(patches.map { it.text("id") }.distinct().size == patches.size)
             for (patch in patches) {
@@ -504,3 +551,25 @@ internal fun JsonObject.long(key: String): Long = getValue(key).jsonPrimitive.lo
 internal fun JsonObject.bool(key: String): Boolean = (get(key) as? JsonPrimitive)?.booleanOrNull ?: false
 internal fun JsonObject.obj(key: String): JsonObject = getValue(key).jsonObject
 internal fun jsonObject(vararg values: Pair<String, JsonElement>) = JsonObject(mapOf(*values))
+
+private fun resolveKey(key: String, aliases: Map<String, String>): String {
+    var value = key
+    val visited = mutableSetOf<String>()
+    while (aliases.containsKey(value)) {
+        require(visited.add(value))
+        value = aliases.getValue(value)
+    }
+    return value
+}
+/** Match the planner's canonical-first ordering, including an explicit cleared rule. */
+fun Projection.repeatRuleFor(key: String): JsonObject? {
+    if (key in preferences || key in rules) return rules[key]
+    val alias = (preferences.keys + rules.keys).filter { resolveKey(it, aliases) == key }.minOrNull()
+    return alias?.let { rules[it] }
+}
+
+fun Projection.latestRepeatPurchase(key: String): JsonObject? =
+    purchases.values.filter { purchase ->
+        val barcode = purchase["gtin"].stringOrNull()?.let { "gtin:$it" }
+        resolveKey(barcode?.takeIf { it in aliases } ?: purchase.text("key"), aliases) == key
+    }.minWithOrNull(compareByDescending<JsonObject> { it.long("boughtAt") }.thenBy { it.text("id") })

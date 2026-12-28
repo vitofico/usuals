@@ -1,0 +1,53 @@
+{
+  "formatVersion": 1,
+  "occasionPacks": [
+    {
+      "name": "Bread",
+      "id": "pack-1",
+      "items": [
+        {
+          "id": "item-0",
+          "name": "Item 0",
+          "unit": "PIECE",
+          "amount": 1,
+          "note": null
+        },
+        {
+          "id": "item-1",
+          "name": "Item 1",
+          "unit": "PACK",
+          "amount": 1,
+          "note": null
+        },
+        {
+          "id": "item-2",
+          "name": "Item 2",
+          "unit": "GRAM",
+          "amount": 1,
+          "note": null
+        },
+        {
+          "id": "item-3",
+          "name": "Item 3",
+          "unit": "KILOGRAM",
+          "amount": 1,
+          "note": null
+        },
+        {
+          "id": "item-4",
+          "name": "Item 4",
+          "unit": "MILLILITRE",
+          "amount": 1,
+          "note": null
+        },
+        {
+          "id": "item-5",
+          "name": "Item 5",
+          "unit": "LITRE",
+          "amount": 1,
+          "note": null
+        }
+      ]
+    }
+  ]
+}

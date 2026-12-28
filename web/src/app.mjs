@@ -1,14 +1,23 @@
+import { aisleOrder, downloadPurchases, ShoppingBaseline } from "./shopping-tools.mjs";
+import { CaptureRequests, CheckQueue, checkoutScope, completion } from "./shopping-actions.mjs";
+import { collectVariants, saveVariant } from "./capture-variants.mjs";
+import { units } from "./units.mjs";
+import { importSender } from "./import-session.mjs";
+import { accountDialogs } from "./account-dialogs.mjs";
 import { occasionPacksDialog } from "./occasion-packs-dialog.mjs";
 import { requireThat, hash } from "./wire.mjs";
 import { RunScope, request } from "./client.mjs";
 import { ListStore, ListFeed, ListsApi, access, archivedAction, arrange, problem } from "./lists.mjs";
-import { rows as listRows, isChecked, intent, captures, check, edit, remove, rename, finish, undo, decimal } from "./intents.mjs";
+import { rows as listRows, isChecked, intent, canonical, check, edit, rename, finish, undo, decimal } from "./intents.mjs";
 import { normalize } from "./identity.mjs";
 import { listColors, listColor, colorChange } from "./list-colors.mjs";
-import { DAY, itemKey, historyTrips, reviewCandidates, addAgain, unchangedRow, guardedRemoval, ShoppingChoices } from "./shopping.mjs";
-import { palettes, readPalette, writePalette, backgroundStyles, readBackgroundStyle, writeBackgroundStyle } from "./appearance.mjs";
+import { DAY, itemKey, preferenceKey, preferenceKeys, historyTrips, reviewCandidates, addAgain, unchangedRow, guardedRemoval, ShoppingChoices, localShoppingRecords } from "./shopping.mjs";
+import { deleteShopDialog } from "./history-delete.mjs";
+import { shoppingStatsSection } from "./shopping-stats.mjs";
+import { palettes, readPalette, writePalette, backgroundStyles, readBackgroundStyle, writeBackgroundStyle, readCompactMode, writeCompactMode } from "./appearance.mjs";
 import { BrowserActivity, NotificationChoices } from "./notifications.mjs";
 import { tutorialCompleted, completeTutorial } from "./tutorial.mjs";
+import { WhatsNewStatus, compactModeUpdate, latestUpdate } from "./whats-new.mjs";
 import { qrMatrix } from "./qr.mjs";
 import { connectLink, connectAppLink, parseConnectLink, connectionCode } from "./connect.mjs";
 import { importDialog } from "./import-dialog.mjs";
@@ -17,7 +26,9 @@ import { DialogFocus, DialogCancellation } from "./dialog-focus.mjs";
 import { invitationToken, InvitationsApi } from "./invitations.mjs";
 import { icon } from "./icons.mjs";
 import { categories, categoryClassifier, groupByCategory } from "./categories.mjs";
+import { sharedLine } from "./import.mjs";
 import { utteranceParser } from "./utterance.mjs";
+import { accountName, accountLogin } from "./account-identity.mjs";
 
 forgetLegacyVault();
 let pendingInvitationToken = invitationToken(location), invitation = null;
@@ -42,6 +53,10 @@ function localStore() {
 }
 let palette = readPalette(localStore());
 let backgroundStyle = readBackgroundStyle(localStore());
+let compactMode = readCompactMode(localStore());
+const whatsNewStatus = new WhatsNewStatus(localStore());
+let whatsNewReturnView = "list";
+document.documentElement.dataset.compactList = String(compactMode);
 let tutorialSeen = tutorialCompleted(localStore()), tutorialActive = false;
 function applyAppearance() {
   document.documentElement.dataset.palette = palette;
@@ -53,13 +68,16 @@ applyAppearance();
 window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyAppearance);
 let uiScope = new RunScope();
 const api = (path, options = {}) => request(path, { ...options, scope: uiScope });
-let importResources = null;
+let importResources = null, instanceRequest = null;
+function instanceInfo() {
+  return instanceRequest ??= api("/v1/instance").catch(() => { instanceRequest = null; return { ai: false }; });
+}
 function loadImportResources() {
-  if (!importResources) importResources = Promise.all([languagePacks(), api("/model-origins.json"), api("/v1/instance").catch(() => ({ ai: false }))])
+  if (!importResources) importResources = Promise.all([languagePacks(), api("/model-origins.json"), instanceInfo()])
     .catch(error => { importResources = null; throw error; });
   return importResources;
 }
-let availableLocales = ["en"],
+let localeNames = {}, availableLocales = ["en"],
   dictionary = {},
   locale = "en",
   account = null,
@@ -91,7 +109,7 @@ const invitations = new InvitationsApi({ transport: api, csrf: () => account?.cs
 const t = (key, values = {}) => {
   let value = dictionary[key] ?? dictionary.invalid ?? key;
   for (const [name, replacement] of Object.entries(values))
-    value = value.replaceAll(`{${name}}`, String(replacement));
+    value = value.replaceAll(`{${name}}`, () => String(replacement));
   return value;
 };
 function el(tag, attributes = {}, ...children) {
@@ -112,7 +130,9 @@ const button = (label, action, kind = "secondary", attributes = {}) =>
   el("button", { type: "button", class: kind, onclick: action, ...attributes }, label);
 const replace = (node, ...children) => node.replaceChildren(...children.flat().filter((child) => child != null));
 const paragraph = (key, kind = "lede", values = {}) => el("p", { class: kind }, t(key, values));
-const brandCollage = (kind = "") => el("div", { class: `brand-collage ${kind}`, "aria-hidden": "true" },
+const brandCollage = (kind = "", artwork = null) => el("div", {
+  class: `brand-collage ${kind}`, "data-artwork": artwork, "aria-hidden": "true",
+},
   ...["secondary", "tertiary", "paper", "primary"].map((role) => el("span", { class: `collage-${role}` })));
 const loadingAppearance = () => el("div", { class: "loading-appearance", role: "status" },
   brandCollage("loading-collage"), paragraph("loading", "helper"));
@@ -170,12 +190,13 @@ function startLists() {
     onUpdate: () => {
       dialogRefresh?.();
       if (screen === "lists") renderLists();
+      if (screen === "whats-new") updateWhatsNewCompactAction();
     },
     onPage: (page, { live }) => {
       const summary = activity.consume(page, { lists: store.lists, live, selected: screen === "lists" ? selected : null, visible: !document.hidden });
       if (summary.items || summary.shops) showActivity(summary);
     },
-    onStatus: setSync,
+    onStatus: setSync, onDisplayError: () => notice("displayError", true),
     onSignedOut: () => signedOut(),
   });
   feed.start();
@@ -188,7 +209,9 @@ async function leaveAccount(message = null) {
   uiScope = new RunScope();
   store = lists = feed = selected = notificationChoices = activity = null;
   clearActivity();
-  shoppingModes.clear(); storeFilters.clear();
+  lastFinish = null; checks = new CheckQueue(); captureRequests.clear(); variants.clear();
+  captureInput.value = ""; captureScope = null; pickedOpen.clear();
+  shoppingModes.clear(); storeFilters.clear(); reviewProgress = null;
   account = null;
   if (invitation && invitation.state !== "none") invitation = { state: "signin" };
   busy = false;
@@ -204,7 +227,7 @@ function title(main, subtitle, extra = null) {
 }
 const dialogFocus = new DialogFocus(), dialogCancellation = new DialogCancellation();
 function openDialog(content, cleanup = null, refresh = null, cancel = null) {
-  dialogFocus.remember({ nested: $("dialog").open, activeElement: document.activeElement });
+  dialogFocus.remember({ nested: $("dialog").open, activeElement: document.activeElement, scope: selected });
   closeDialog(false);
   dialogCleanup = cleanup;
   dialogRefresh = refresh;
@@ -233,7 +256,7 @@ function closeDialog(restoreFocus = true) {
   $("dialog-content").replaceChildren();
   if (restoreFocus) {
     const fallback = screen === "lists" && captureInput.isConnected ? captureInput : document.querySelector(".nav-button.active");
-    dialogFocus.restore(fallback);
+    dialogFocus.restore(fallback, selected);
   }
 }
 function finishTutorial() {
@@ -289,10 +312,12 @@ function messageDialog(head, description, confirm, values = {}, cancel = closeDi
     button(t("cancel"), cancel),
     el("button", { type: "submit", class: "primary" }, t("confirm")))), null, null, cancel);
 }
-async function localeLoad(language) {
+async function localeLoad(language, active = () => true) {
   const response = await fetch(`/locales/${language}.json`, { credentials: "same-origin", cache: "no-store", redirect: "error" });
   requireThat(response.ok);
-  dictionary = await response.json();
+  const next = await response.json();
+  if (!active()) return;
+  dictionary = next;
   locale = language;
   document.documentElement.lang = language;
   document.title = "Usuals";
@@ -300,15 +325,73 @@ async function localeLoad(language) {
   for (const n of document.querySelectorAll("[data-i18n-label]")) n.setAttribute("aria-label", t(n.dataset.i18nLabel));
   $("navigation").setAttribute("aria-label", t("navigation"));
 }
+function forgetDialog() {
+  const user = account.user.id;
+  try {
+    const counts = localShoppingRecords(localStore(), user);
+    messageDialog("forgetChoices", "forgetChoicesHelp", () => {
+      if (account?.user.id !== user) return;
+      localShoppingRecords(localStore(), user, true);
+      reviewProgress = null;
+      notice("choicesForgotten");
+    }, counts, preferencesDialog);
+  } catch (error) { closeDialog(); failure(error); }
+}
 function preferencesDialog() {
+  const unread = whatsNewStatus.isUnread(latestUpdate);
+  const canOpenWhatsNew = !connectionDone && !pendingConnect && (!invitation || invitation.state === "none") && !connectionApprovalPending();
   openDialog(el("div", {}, el("h2", {}, t("quietPreferences")),
     el("div", { class: "menu-actions" },
       button(t("appearance"), appearanceDialog),
-      ...(account ? [button(t("notificationsTitle"), notificationsDialog)] : []),
+      ...(account ? [button(t("notificationsTitle"), notificationsDialog), button(t("forgetChoices"), forgetDialog)] : []),
       button(`${t("language")} · ${locale.toUpperCase()}`, languageDialog),
-      button(t("tutorialReplay"), tutorialDialog)),
+      button(t("tutorialReplay"), tutorialDialog),
+      canOpenWhatsNew ? button([t("whatsNewTitle"), unread ? el("span", { class: "whats-new-dot", "aria-hidden": "true" }) : null], () => {
+        if (view !== "whats-new") whatsNewReturnView = view;
+        view = "whats-new";
+        closeDialog(false);
+        clearNotice();
+        render().then(() => $("whats-new-heading")?.focus()).catch(failure);
+      }, "secondary", { "aria-label": unread ? t("whatsNewUnreadLabel") : null }) : null),
     paragraph("serverHeld", "helper"),
     el("div", { class: "button-row" }, button(t("close"), closeDialog))));
+}
+function updateWhatsNewCompactAction() {
+  const action = $("whats-new-compact-action");
+  const hadFocus = action === document.activeElement;
+  action.hidden = !(account && store?.cursor && [...store.lists.values()].some((list) => !list.archived));
+  if (action.hidden && hadFocus) $("whats-new-heading").focus();
+}
+function renderWhatsNew() {
+  screen = "whats-new";
+  whatsNewStatus.markSeen(latestUpdate);
+  const back = button(`← ${t("quietPreferences")}`, () => {
+    view = whatsNewReturnView;
+    render().then(() => { $("preferences").focus(); preferencesDialog(); }).catch(failure);
+  }, "text-button");
+  const findCompact = button(t("whatsNewCompactAction"), () => {
+    view = "list";
+    render().then(() => {
+      const menuButton = $("list-menu-button");
+      if (menuButton) {
+        menuButton.focus();
+        listMenu(selected, { focusCompact: true });
+      } else $("main").focus();
+    }).catch(failure);
+  }, "text-button", { id: "whats-new-compact-action" });
+  const entry = (group, titleKey, body, action) => el("section", { class: "whats-new-entry" },
+    group ? el("h2", { class: "eyebrow" }, t(group)) : null, el("h3", {}, t(titleKey)), paragraph(body, "helper"), action);
+  $("content").replaceChildren(el("div", { class: "whats-new-page" },
+    back, el("h1", { id: "whats-new-heading", tabindex: "-1" }, t("whatsNewTitle")),
+    entry("whatsNewLatest", "whatsNewStoreTitle", "whatsNewStoreBody"),
+    entry(null, "whatsNewAmountTitle", "whatsNewAmountBody"),
+    entry(null, "whatsNewVariantsTitle", "whatsNewVariantsBody"),
+    entry("whatsNewEarlier", "whatsNewAegeanTitle", "whatsNewAegeanBody"),
+    entry(null, "whatsNewArtworkTitle", "whatsNewArtworkBody"),
+    entry(null, "whatsNewAubergineTitle", "whatsNewAubergineBody"),
+    entry(null, "whatsNewCompactTitle", "whatsNewCompactBody", findCompact),
+    entry(null, "whatsNewNotificationsTitle", "whatsNewNotificationsBody")));
+  updateWhatsNewCompactAction();
 }
 function clearActivity() {
   $("activity-notice").hidden = true;
@@ -347,22 +430,22 @@ function notificationsDialog() {
     ...choices, error, el("div", { class: "button-row" }, button(t("close"), closeDialog))));
 }
 async function languageDialog() {
+  let request = 0;
   const own = generation;
   try {
-    const catalogs = await Promise.all(availableLocales.map(async (code) => {
-      const response = await fetch(`/locales/${code}.json`, { credentials: "same-origin", cache: "no-store", redirect: "error" });
-      requireThat(response.ok);
-      return [code, (await response.json()).nativeName];
-    }));
+    const catalogs = availableLocales.map(code => [code, localeNames[code] ?? new Intl.DisplayNames([code], { type: "language" }).of(code)]);
     if (own !== generation) return;
     openDialog(el("div", {}, el("h2", {}, t("language")),
-      el("div", { class: "locale-options" }, catalogs.map(([code, name]) => button(name, async () => {
+      el("div", { class: "locale-options" }, catalogs.map(([code, name]) => button(name, async event => {
+        const node = event.currentTarget, token = ++request;
+        const active = () => node.isConnected && own === generation && request === token;
         try {
-          await localeLoad(code);
+          await localeLoad(code, active);
+          if (!active()) return;
           try { localStorage.setItem("usuals-language", code); } catch {}
           closeDialog();
           await render();
-        } catch (e) { failure(e); }
+        } catch (e) { if (active()) failure(e); }
       }, code === locale ? "primary" : "secondary"))),
       el("div", { class: "button-row" }, button(t("close"), closeDialog))));
   } catch (error) {
@@ -370,10 +453,13 @@ async function languageDialog() {
   }
 }
 function appearanceDialog() {
+  const legacy = paragraph("palette_plum_current", "helper");
+  legacy.hidden = palette !== "plum";
   const choices = palettes.map((id) => el("label", { class: "theme-choice" },
     el("input", { type: "radio", name: "palette", value: id, checked: id === palette,
       onchange: () => {
         palette = writePalette(id, localStore());
+        legacy.hidden = true;
         applyAppearance();
       },
     }),
@@ -382,22 +468,25 @@ function appearanceDialog() {
     el("span", { class: "theme-swatches", "data-preview-palette": id, "aria-hidden": "true" },
       el("i"), el("i"), el("i")),
   ));
-  const backgrounds = backgroundStyles.map((id) => el("label", { class: "theme-choice" },
-    el("input", { type: "radio", name: "background-style", value: id, checked: id === backgroundStyle,
-      onchange: () => {
-        backgroundStyle = writeBackgroundStyle(id, localStore());
-        applyAppearance();
-      },
-    }),
-    el("span", { class: "theme-copy" }, el("strong", {}, t(`background_${id}`)),
-      el("span", {}, t(`background_${id}_description`))),
-    el("span", { class: "background-preview", "data-preview-background": id, "aria-hidden": "true" },
-      id === "artwork" ? brandCollage() : null, el("i"), el("i"), el("i")),
-  ));
+  const backgrounds = backgroundStyles.map((id) => {
+    const key = `background_${id.replace("-", "_")}`;
+    return el("label", { class: "theme-choice" },
+      el("input", { type: "radio", name: "background-style", value: id, checked: id === backgroundStyle,
+        onchange: () => {
+          backgroundStyle = writeBackgroundStyle(id, localStore());
+          applyAppearance();
+        },
+      }),
+      el("span", { class: "theme-copy" }, el("strong", {}, t(key)),
+        el("span", {}, t(`${key}_description`))),
+      el("span", { class: "background-preview", "data-preview-background": id, "aria-hidden": "true" },
+        id === "plain" ? null : brandCollage("", id), el("i"), el("i"), el("i")),
+    );
+  });
   openDialog(el("div", {},
     el("h2", {}, t("appearance")),
     el("fieldset", { class: "theme-options" },
-      el("legend", { class: "helper" }, t("appearanceHint")), ...choices),
+      el("legend", { class: "helper" }, t("appearanceHint")), legacy, ...choices),
     el("fieldset", { class: "theme-options" },
       el("legend", {}, t("backgroundStyle")), paragraph("backgroundStyleHint", "helper"), ...backgrounds),
     el("div", { class: "button-row" }, button(t("close"), closeDialog)),
@@ -438,15 +527,27 @@ function welcome() {
       el("h1", {}, t("welcomeTitle")),
       paragraph("welcomeText"),
       el("div", { class: "welcome-actions" }, ...welcomeActions()),
-      paragraph(config?.emailInvitations ? "emailSignInText" : config?.localEnabled ? "localSignInText" : "signInText", "helper")),
+      paragraph(config?.emailInvitations ? "emailSignInText" : config?.localEnabled ? "localSignInText" : "signInText", "helper"),
+      paragraph(config?.directoryVisibility === "collaborators" ? "directoryCollaborators" : "directoryAll", "helper")),
     brandCollage("welcome-art"));
 }
+const connectionApprovalPending = () => account && pendingConnectionId && ticketPattern.test(pendingConnectionId);
 async function render() {
+  if (view === "admin" && !account?.user.admin) view = "list";
   const own = generation;
   screen = null;
   setSync(syncState);
   $("main").dataset.view = view;
-  $("section-label").textContent = t(view === "admin" ? "admin" : view === "account" ? "account" : "lists");
+  $("section-label").textContent = t(view === "admin" ? "admin" : view === "account" ? "account" : view === "whats-new" ? "whatsNewTitle" : "lists");
+  const accountButton = document.querySelector('[data-view="account"]');
+  const name = accountName(account?.user);
+  accountButton.classList.toggle("named-account", !!name);
+  accountButton.replaceChildren(
+    el("span", { class: "nav-icon", "aria-hidden": "true" }, "○"),
+    el("span", { class: "nav-account-copy" },
+      name ? el("span", { class: "nav-account-name" }, name) : null,
+      el("span", { class: "nav-account-label" }, t("account"))));
+  accountButton.title = name ? `${name} · ${location.host}` : t("account");
   for (const n of document.querySelectorAll(".nav-button[data-view]")) {
     n.classList.toggle("active", n.dataset.view === view);
     if (n.dataset.view === view) n.setAttribute("aria-current", "page");
@@ -473,12 +574,13 @@ async function render() {
     $("content").replaceChildren(invitationLanding());
     return;
   }
-  if (!account) {
-    $("content").replaceChildren(welcome());
+  if (connectionApprovalPending()) {
+    await renderConnectionApproval(own, pendingConnectionId);
     return;
   }
-  if (pendingConnectionId && ticketPattern.test(pendingConnectionId)) {
-    await renderConnectionApproval(own, pendingConnectionId);
+  if (view === "whats-new") return renderWhatsNew();
+  if (!account) {
+    $("content").replaceChildren(welcome());
     return;
   }
   if (view === "account") return renderAccount(own);
@@ -529,10 +631,19 @@ const captureInput = el("input", { id: "capture-name", type: "text", maxlength: 
 // Whether the Archived area is open survives re-rendering too.
 let archivedOpen = false;
 const pickedOpen = new Map();
-const shoppingModes = new Set(), storeFilters = new Map();
+const captureRequests = new CaptureRequests();
+const variants = new Map();
+let captureScope = null, lastFinish = null, checks = new CheckQueue();
+let reviewProgress = null;
+const shoppingModes = new Map(), storeFilters = new Map();
 const choices = (id) => new ShoppingChoices(localStore(), `${account.user.id}:${id}`);
+function pausedKeys(id) {
+  const aliases = store.lists.get(id)?.projection.aliases ?? {};
+  return choices(id).paused(Date.now()).map(key => canonical(key, aliases));
+}
 function toggleShopping(id) {
-  if (shoppingModes.has(id)) shoppingModes.delete(id); else shoppingModes.add(id);
+  clearNotice();
+  if (shoppingModes.has(id)) shoppingModes.delete(id); else shoppingModes.set(id, new ShoppingBaseline(listRows(store.lists.get(id).projection)));
   closeDialog(); render().catch(failure);
 }
 function archivedRow(list) {
@@ -564,12 +675,16 @@ function listSyncLabel() {
     "aria-haspopup": "dialog", "aria-label": `${t("syncDetails")}: ${t(syncState || "synced")}`, onclick: syncDetails }, el("span", { class: "sync-glyph", "aria-hidden": "true" }, syncIcon(syncState)));
 }
 function renderLists() {
-  if (!store.cursor) {
+  const focusId = document.activeElement?.id;
+  const priorChecks = [...document.querySelectorAll("button.check")].map(node => node.id);
+  if (!store.cursor || (store.hasMore && selected && !store.lists.has(selected))) {
     $("content").replaceChildren(title("listTitle", "listSubtitle"), listSyncLabel(), loadingAppearance());
     return;
   }
   const { active, archived, selected: shown } = arrange(store.lists.values(), selected, listName, locale);
   selected = shown;
+  if (reviewProgress?.listId !== shown) reviewProgress = null;
+  if (new URL(location.href).searchParams.get("list") !== selected) saveNavigation(true);
   if (!active.length) {
     $("content").replaceChildren(title("listTitle", "listSubtitle"), listSyncLabel(), el("div", {},
       el("section", { class: "paper empty" },
@@ -583,63 +698,129 @@ function renderLists() {
     items = allItems.filter((row) => !storeFilters.get(id) || row.facts.store === storeFilters.get(id)),
     needed = items.filter((r) => !isChecked(r)), picked = items.filter(isChecked);
   const shopping = shoppingModes.has(id);
+  const baseline = shoppingModes.get(id);
+  for (const row of picked) baseline?.mark(row);
+  const late = baseline?.additions(needed) ?? [];
+  const order = storeFilters.get(id) ? aisleOrder(choices(id).read().routes, storeFilters.get(id)) : categories;
   $("main").dataset.shopping = String(shopping);
+  if (captureScope !== id) {
+    captureScope = id;
+    captureInput.value = captureRequests.pending(id) ?? "";
+  }
   const focused = document.activeElement === captureInput;
   captureInput.placeholder = t("addPlaceholder");
   captureInput.setAttribute("aria-label", t("addPlaceholder"));
-  const capture = el("form", { class: "capture", onsubmit: (event) => {
+  const uncertain = captureRequests.pending(id);
+  const submit = el("button", { type: "submit" });
+  const retry = button(t("retryCapture"), () => addText(captureRequests.pending(id)));
+  const updateSubmit = () => {
+    const same = !!uncertain && captureInput.value.trim() === uncertain;
+    submit.setAttribute("aria-label", t(same ? "retryCapture" : "add"));
+    submit.textContent = t(same ? "retryCapture" : "quietAdd");
+    retry.hidden = same;
+  };
+  captureInput.oninput = updateSubmit;
+  updateSubmit();
+  const capture = el("form", { class: "capture", onsubmit: event => {
     event.preventDefault();
-    const text = captureInput.value.trim();
+    addText(captureInput.value.trim());
+  } }, el("label", { for: captureInput.id, class: "visually-hidden" }, t("addPlaceholder")),
+    captureInput, submit);
+  function addText(text) {
+    if (!text) return;
     if (busy) return;
-    if (!parseCapture) languagePacks().catch(() => {});
+    if (!parseCapture) {
+      notice("captureWaiting");
+      const own = generation;
+      languagePacks().then(() => {
+        if (own === generation && selected === id && captureInput.isConnected && captureInput.value.trim() === text) captureInput.form?.requestSubmit();
+      }).catch(() => { if (own === generation && selected === id && captureInput.isConnected) notice("captureUnavailable", true); });
+      return;
+    }
     // Like the app: "2 bananas" is Bananas ×2 and "milk and eggs" is two rows, all sent as one change.
-    const items = text.length > 1000 ? [] : (parseCapture?.(text) ?? (text ? [{ name: text }] : []))
+    const rejected = [];
+    const items = text.length > 1000 ? [] : parseCapture(text, rejected)
       .map((item) => ({ ...item, quantity: item.quantity == null ? null : decimal(item.quantity), rawText: text }));
     if (!items.length) {
       notice("invalidName", true);
       return;
     }
-    captureInput.value = "";
+    const remainder = rejected.join(", ");
+    const own = generation;
+    const editing = captureInput.value.trim() === text;
+    if (editing) captureInput.value = remainder;
+    if (uncertain) {
+      retry.disabled = true;
+      capture.parentNode?.querySelector(".capture-request-retry")?.setAttribute("hidden", "");
+    }
     act(async () => {
       try {
         const current = store.lists.get(id);
         requireThat(current, "not_found");
-        report(await lists.send(id, captures(current.projection, items, Date.now()).map((payload) => intent(id, "capture", payload))));
+        const reply = await captureRequests.send(lists, current, text, items, Date.now());
+        if (generation !== own) return;
+        const ordinary = collectVariants(variants, reply);
+        if (selected === id) {
+          report(ordinary);
+          if (remainder && !problem(ordinary)) notice("captureIncomplete", true);
+        }
       } catch (error) {
-        if (!captureInput.value) captureInput.value = text;
+        if (generation === own && selected === id) {
+          if (editing && captureInput.value === remainder) captureInput.value = text;
+          if (screen === "lists") renderLists();
+        }
         throw error;
       }
     });
-  } }, el("label", { for: captureInput.id, class: "visually-hidden" }, t("addPlaceholder")),
-    captureInput, el("button", { type: "submit", "aria-label": t("add") }, t("quietAdd")));
+  }
   const section = (label, rows, category = null) => {
     const heading = `section-${category ?? "needed"}`;
     return [
-      el("div", { class: "list-section-label", id: heading, "data-category": category },
+      el("div", { class: "list-section-label", id: heading, role: "heading", "aria-level": "2", "data-category": category },
         category ? el("span", { class: "category-icon" }, icon(category, 18)) : null,
         el("span", { class: "section-name" }, label),
         el("span", { class: "list-accent-count", "data-list-color": listColor(list.projection) }, rows.length)),
       el("ul", { class: "items", "aria-labelledby": heading }, rows.map((r) => itemNode(id, r))),
     ];
   };
-  const preferences = (row) => list.projection.preferences?.[itemKey(row.facts, list.projection.aliases)];
+  const preferenceIndex = preferenceKeys(list.projection);
+  const preferences = row => {
+    const key = itemKey(row.facts, list.projection.aliases);
+    return list.projection.preferences?.[preferenceIndex.get(key) ?? key];
+  };
   const neededSections = !needed.length ? [] : classify
-    ? groupByCategory(needed, (row) => classify(row.facts.name, preferences(row)?.category))
+    ? groupByCategory(needed, (row) => classify(row.facts.name, preferences(row)?.category), order)
       .flatMap(([category, rows]) => section(t(`category${category}`), rows, category))
     : section(t("toPickUp"), needed);
   const people = access(list, account.user.id);
-  const pickedSection = picked.length ? el("section", { class: "picked-section" },
-    el("details", { open: pickedOpen.get(id) || null, ontoggle: (event) => { pickedOpen.set(id, event.target.open); } },
+  const totalPicked = allItems.filter(isChecked).length;
+  const pickedSection = totalPicked ? el("section", { class: "picked-section" },
+    !picked.length ? null : el("details", { open: pickedOpen.get(id) || null, ontoggle: (event) => { pickedOpen.set(id, event.target.open); } },
       el("summary", {}, t("quietPicked", { count: picked.length })),
       el("ul", { class: "items" }, picked.map((r) => itemNode(id, r)))),
-    el("div", { class: "finish-actions" }, el("p", { class: "helper" }, t("finish_explained")), button(t("finishShopping"), () => act(() => finishShopping(id)), "secondary"))) : null;
+    finishControl(id, false).group) : null;
+  const pendingVariants = [...variants.values()].filter(entry => entry.listId === id);
   const paper = el("section", { class: "paper list-paper", "aria-label": listName(list) },
     shopping ? null : capture,
+    pendingVariants.length ? el("div", { class: "capture-retry", role: "status" },
+      paragraph("conflict_variant", "helper"),
+      button(t("variantReview", { count: pendingVariants.length }), () => { if (!busy) variantDialog(id); })) : null,
+    !shopping && uncertain ? el("div", { class: "capture-retry capture-request-retry" },
+      paragraph("captureUncertain", "helper"), el("p", {}, uncertain), retry,
+      button(t("dismissRetry"), () => { captureRequests.discard(id); renderLists(); }, "text-button")) : null,
+    late.length ? button(t("lateItems", { count: late.length }), () => {
+      const row = late[0];
+      baseline.mark(row);
+      renderLists();
+      $("check-" + row.id)?.focus();
+    }, "secondary late-additions") : null,
     ...neededSections,
     pickedSection,
+    finishFeedback(id),
     ...(!items.length ? [el("div", { class: "empty" },
       brandCollage("empty-collage"),
-      el("h2", {}, t("emptyTitle")), paragraph("emptyText"))] : []),
+      el("h2", {}, t(storeFilters.get(id) ? "filterEmpty" : "emptyTitle", { store: storeFilters.get(id) })),
+      storeFilters.get(id) ? el("div", {}, paragraph("filterElsewhere", "helper", { count: allItems.length }), button(t("clearFilter"), () => { storeFilters.delete(id); renderLists(); })) : paragraph(shopping ? "emptyShopping" : "emptyText"))] : []),
     el("progress", { class: "visually-hidden", value: picked.length, max: Math.max(items.length, 1), "aria-label": t("pickedUp") }));
   replace($("content"),
     el("section", { class: "list-heading" },
@@ -652,14 +833,25 @@ function renderLists() {
           listSyncLabel(),
           shopping ? null : button(icon("replay"), () => reviewDialog(id), "list-shortcut", { "aria-label": t("reviewTitle"), title: t("reviewTitle"), id: "review-shortcut" }),
           button(icon("history"), () => historyDialog(id), "list-shortcut", { "aria-label": t("historyTitle"), title: t("historyTitle"), id: "history-shortcut" }),
-          button(icon("more"), () => listMenu(id), "list-shortcut", { "aria-haspopup": "dialog",
+          button(icon("more"), () => listMenu(id), "list-shortcut", { id: "list-menu-button", "aria-haspopup": "dialog",
             "aria-label": t("quietListOptionsFor", { name: listName(list) }), title: t("quietListOptions") }))),
-      el("p", { class: "list-summary" }, el("span", {}, t("itemCount", { count: allItems.filter((row) => !isChecked(row)).length })),
+      el("p", { class: "list-summary" }, el("span", {}, t("itemCount", { count: (shopping ? needed : allItems.filter((row) => !isChecked(row))).length }) + (shopping && storeFilters.get(id) ? " · " + storeFilters.get(id) : "")),
         el("span", {}, t(people.length > 1 ? "sharedTitle" : "justYou")))),
     shopping ? el("div", { class: "shopping-banner" }, el("span", {}, t("shoppingMode")), button(t("shoppingStop"), () => toggleShopping(id), "text-button")) : null,
     storeFilter(id, allItems),
     el("div", { class: "list-layout" }, el("div", {}, paper, archivedArea(archived))));
+  if (lastFinish?.listId === id && lastFinish.reveal) {
+    lastFinish.reveal = false;
+    $("finish-undo")?.scrollIntoView({ block: "nearest" });
+  }
   if (focused) captureInput.focus({ preventScroll: true });
+  else if (focusId) {
+    const usable = node => node && !node.disabled && !node.closest("details:not([open])");
+    const previousIndex = priorChecks.indexOf(focusId);
+    const candidates = [...document.querySelectorAll("button.check")].filter(usable);
+    const next = usable($(focusId)) ? $(focusId) : previousIndex >= 0 ? candidates[Math.min(previousIndex, candidates.length - 1)] ?? $("list-switcher") : null;
+    next?.focus({ preventScroll: true });
+  }
 }
 function listPickerDialog() {
   const { active, archived } = arrange(store.lists.values(), selected, listName, locale);
@@ -667,6 +859,7 @@ function listPickerDialog() {
     el("div", { class: "list-choices" }, active.map((list) =>
       button([el("span", { class: "list-color-dot", "data-list-color": listColor(list.projection), "aria-hidden": "true" }), listName(list)], () => {
         selected = list.id;
+        saveNavigation();
         closeDialog(false); clearNotice();
         render().then(() => dialogFocus.restore($("list-switcher"))).catch(failure);
       }, `list-choice${list.id === selected ? " active" : ""}`, { "aria-pressed": list.id === selected }))),
@@ -689,53 +882,173 @@ function storeFilter(listId, items) {
   } }, el("option", { value: "" }, t("allStores")),
   ...[...new Set([...stores, storeFilters.get(listId)].filter(Boolean))].map((name) => el("option", { value: name }, name)));
   selector.value = storeFilters.get(listId) ?? "";
-  return el("div", { class: "store-filter" }, el("label", { for: "store-filter" }, t("store")), selector);
+  return el("div", { class: "store-filter" }, el("label", { for: "store-filter" }, t("store")), selector,
+    selector.value ? button(t("aisles"), () => aisleDialog(listId, selector.value), "text-button") : null);
 }
-async function reuseItems(listId, items) {
-  const current = store.lists.get(listId);
-  requireThat(current, "not_found");
-  const payloads = addAgain(current.projection, items, Date.now());
-  if (!payloads.length) { notice("alreadyOnList"); return; }
-  const reply = report(await lists.send(listId, payloads.map((payload) => intent(listId, "reuse", payload))));
-  if (!problem(reply)) notice("itemsReused", false, { count: reply.results.filter((result) => result.outcome === "applied").length });
+function aisleDialog(listId, shop) {
+  const saved = choices(listId);
+  let order = aisleOrder(saved.read().routes, shop);
+  const body = el("div");
+  function draw(focus) {
+    body.replaceChildren(...order.map((category, index) => {
+      const name = t("category" + category);
+      const move = (offset, action, label) => button(label, () => {
+        order.splice(index + offset, 0, ...order.splice(index, 1));
+        draw(category);
+      }, "text-button", { disabled: !order[index + offset] || null, "aria-label": t(action, { name }) });
+      return el("div", { class: "favorite-row", id: "aisle-" + category, tabindex: "-1" },
+        el("span", { class: "item-name" }, name), move(-1, "aisleUp", "↑"), move(1, "aisleDown", "↓"));
+    }));
+    if (focus) $("aisle-" + focus)?.focus();
+  }
+  openDialog(el("div", {}, el("h2", {}, t("aisles") + " · " + shop), paragraph("localOnly", "helper"), body,
+    el("div", { class: "button-row" },
+      button(t("aisleReset"), () => { order = [...categories]; draw(); }, "text-button"),
+      button(t("cancel"), closeDialog),
+      button(t("save"), () => {
+        try {
+          saved.write(value => ({ ...value, routes: [...(value.routes ?? []).filter(([s]) => s !== shop),
+            ...(order.every((c, i) => categories[i] === c) ? [] : [[shop, order]])] }));
+          closeDialog(); renderLists();
+        } catch (error) { closeDialog(); failure(error); }
+      }, "primary"))));
+  draw();
 }
-function historyDialog(listId) {
-  const search = el("input", { id: "history-search", class: "field", type: "search", placeholder: t("historySearch"), oninput: draw });
+async function reuseItems(listId, items, status) {
+  const own = generation;
+  const tell = (key, error = false, values = {}) => {
+    if (own !== generation || selected !== listId) return;
+    if (status?.isConnected && $("dialog").open) {
+      status.className = error ? "dialog-error" : "helper";
+      status.textContent = t(key, values);
+    } else notice(key, error, values);
+  };
+  if (status) status.textContent = "";
+  try {
+    const current = store.lists.get(listId);
+    requireThat(current, "not_found");
+    const payloads = addAgain(current.projection, items, Date.now());
+    if (!payloads.length) return tell("alreadyOnList");
+    const reply = await lists.send(listId, payloads.map(payload => intent(listId, "reuse", payload)));
+    const issue = problem(reply);
+    if (issue) return tell(dictionary[issue] ? issue : "conflict_stale", true);
+    const count = reply.results.filter(result => result.outcome === "applied").length;
+    tell(count ? "itemsReused" : "alreadyOnList", false, { count });
+  } catch (error) {
+    if (error?.code === "unauthenticated") throw error;
+    tell(dictionary[error?.code] ? error.code : "serverUnavailable", true);
+  }
+}
+function shopDescription(projection, trip, date) {
+  const full = historyTrips(projection).find(value => value.id === trip.id) ?? trip;
+  return [date.format(trip.closedAt), t(full.items.length === 1 ? "historyItemCountOne" : "historyItemCount",
+    { count: full.items.length }), ...full.items.slice(0, 2).map(item => item.name)].join(" · ");
+}
+function historyDialog(listId, query = "", target = null) {
+  const status = el("p", { role: "status", class: "helper" });
+  const owner = account?.user.id;
+  const current = () => account?.user.id === owner ? store?.lists.get(listId) : null;
+  const stats = shoppingStatsSection({ el, t, locale }), expanded = new Set();
+  let first = true, limit = 30;
+  const search = el("input", { id: "history-search", class: "field", type: "search", value: query, placeholder: t("historySearch"), oninput: () => { limit = 30; draw(); } });
   const results = el("div", { class: "history-trips" });
   const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium" });
   function draw() {
-    const list = store.lists.get(listId);
+    const focusId = document.activeElement?.id;
+    const list = current();
+    stats.update(list?.projection ?? {}, Date.now());
     const trips = list ? historyTrips(list.projection, search.value) : [];
-    results.replaceChildren(...(trips.length ? trips.map((trip, index) => el("details", { class: "history-trip", open: index === 0 || null },
-      el("summary", {}, date.format(trip.closedAt), el("span", { class: "helper" }, t(trip.items.length === 1 ? "historyItemCountOne" : "historyItemCount", { count: trip.items.length }))),
-      el("ul", { class: "items" }, trip.items.map((item) => el("li", { class: "item history-item" },
-        el("div", { class: "item-info" }, el("span", { class: "item-name" }, item.name),
-          item.quantity == null ? null : el("span", { class: "item-meta" }, quantityText(item))),
-        button(t("quietAdd"), () => act(() => reuseItems(listId, [item])), "text-button", { "aria-label": t("addNamed", { name: item.name }) })))),
-      button(t("historyAddThese"), () => act(() => reuseItems(listId, trip.items)), "secondary")))
-      : [paragraph("historyEmpty", "helper")]));
+    if (first && trips.length) {
+      const index = Math.max(0, trips.findIndex(trip => trip.id === target));
+      limit = Math.max(limit, index + 1);
+      expanded.add(trips[index].id); first = false;
+    }
+    const entries = trips.slice(0, limit).map(trip => {
+      const summary = el("summary", { id: `trip-${trip.id}`, tabindex: 0 }, date.format(trip.closedAt),
+        el("span", { class: "helper" }, t(trip.items.length === 1 ? "historyItemCountOne" : "historyItemCount", { count: trip.items.length })));
+      const body = el("div");
+      const details = el("details", { class: "history-trip", open: expanded.has(trip.id) || null }, summary, body);
+      function mount() {
+        if (!details.open) { expanded.delete(trip.id); body.replaceChildren(); return; }
+        expanded.add(trip.id);
+        body.replaceChildren(el("ul", { class: "items" }, trip.items.map((item, index) => el("li", { class: "item history-item" },
+          el("div", { class: "item-info" }, el("span", { class: "item-name" }, item.name),
+            item.quantity == null ? null : el("span", { class: "item-meta" }, quantityText(item))),
+          button(t("quietAdd"), () => act(() => reuseItems(listId, [item], status)), "text-button", { id: `trip-add-${trip.id}-${index}`, "aria-label": t("addNamed", { name: item.name }) })))),
+          el("div", { class: "button-row" }, button(t("historyAddThese"), () => act(() => reuseItems(listId, trip.items, status)), "secondary", { id: `trip-all-${trip.id}`, disabled: !trip.items.length || null }),
+            button(t("historyDelete"), () => deleteShopDialog({ el, button, t, openDialog, closeDialog,
+              date: shopDescription(current().projection, trip, date), exists: () => !!current()?.projection.trips?.[trip.id],
+              back: () => { if (current()) historyDialog(listId, search.value); else closeDialog(); },
+              remove: async () => {
+                const info = await api("/v1/capabilities", { status: [200, 404] });
+                if (!info.historyDeletion) return "unsupported";
+                requireThat(current(), "not_found");
+                const reply = await change(listId, "delete_trip", { tripId: trip.id });
+                return problem(reply) ? "failed" : "deleted";
+              } }), "danger", { id: `trip-delete-${trip.id}` })));
+      }
+      details.addEventListener("toggle", mount);
+      if (details.open) mount();
+      return details;
+    });
+    const noMatch = !!Object.keys(list?.projection.purchases ?? {}).length && !entries.length;
+    results.replaceChildren(...(entries.length ? entries : [paragraph(noMatch ? "historyNoMatch" : "historyEmpty", "helper")]),
+      ...(noMatch ? [button(t("clearSearch"), () => { search.value = ""; draw(); search.focus(); })] : []),
+      ...(trips.length > limit ? [button(t("historyMore"), () => {
+        const next = trips[limit]?.id;
+        limit += 30; draw();
+        ($("trip-" + next) ?? search).focus();
+      }, "secondary", { id: "history-more" })] : []));
+    if (focusId && focusId !== search.id) ($(focusId) ?? results.querySelector("summary") ?? search).focus({ preventScroll: true });
   }
-  openDialog(el("div", {}, el("h2", {}, t("historyTitle")),
+  openDialog(el("div", {}, el("h2", {}, t("historyTitle")), stats.element,
     el("label", { for: search.id, class: "label" }, t("historySearch")), search, results,
-    el("div", { class: "button-row" }, button(t("close"), closeDialog))), null, draw);
+    el("div", { class: "button-row" }, status, button(t("exportCsv"), () => {
+      if (current()) downloadPurchases(current().projection);
+    }, "text-button"), button(t("close"), closeDialog))), null, draw);
   draw();
+  if (target) $("trip-" + target)?.focus();
 }
-function reviewDialog(listId) {
+function eligibleReview(listId, projection, now) {
+  const { muted, pauses = [] } = choices(listId).read();
+  return reviewCandidates(projection, now, [...muted, ...pauses.filter(p => p.until > now).map(p => p.key)]);
+}
+function reviewDialog(listId, resume = null) {
   const startedAt = Date.now(), list = store.lists.get(listId);
   if (!list) return;
-  const queue = reviewCandidates(list.projection, startedAt, choices(listId).read().muted);
+  if (resume === null && reviewProgress?.listId === listId)
+    return openDialog(el("div", {}, el("h2", {}, t("reviewTitle")),
+      el("div", { class: "button-row" },
+        button(t("cancel"), closeDialog),
+        button(t("restartReview"), () => reviewDialog(listId, false)),
+        button(t("resumeReview"), () => reviewDialog(listId, true), "primary"))));
+  const visited = resume && reviewProgress?.listId === listId ? reviewProgress.visited : new Set();
+  reviewProgress = null;
+  const queue = eligibleReview(listId, list.projection, startedAt).filter(item => !visited.has(item.key));
   const session = { cursor: 0, limit: Math.min(10, queue.length), added: 0, last: null, busy: false, problem: null };
   const content = el("div", { class: "review-dialog" }, el("h2", {}, t("reviewTitle")));
-  let active = true;
+  let active = true, displayedKey;
   function draw() {
     if (!active) return;
     const focusId = content.contains(document.activeElement) ? document.activeElement.id : null;
     if (!session.busy) {
       const current = store.lists.get(listId);
-      const eligible = new Set(current ? reviewCandidates(current.projection, Date.now(), choices(listId).read().muted).map((item) => item.key) : []);
+      const eligible = new Map(current ? eligibleReview(listId, current.projection, Date.now()).map(item => [item.key, item]) : []);
       while (session.cursor < session.limit && !eligible.has(queue[session.cursor].key)) session.cursor++;
+      if (session.cursor < session.limit) queue[session.cursor] = eligible.get(queue[session.cursor].key);
     }
     const candidate = session.cursor < session.limit ? queue[session.cursor] : null;
+    const amount = candidate?.hint;
+    const date = el("input", { type: "date", class: "field", id: "pause-until", required: true });
+    const previousDate = displayedKey === candidate?.key ? content.querySelector("#pause-until") : null;
+    displayedKey = candidate?.key;
+    if (previousDate) date.value = previousDate.value;
+    const pause = () => {
+      const until = new Date(date.value + "T00:00:00").getTime();
+      if (!(until > Date.now())) { date.setCustomValidity(t("futureDate")); date.reportValidity(); return; }
+      run("pause", { until });
+    };
+    date.oninput = () => date.setCustomValidity("");
     const choiceButton = (label, action, kind = "secondary", attributes = {}) => button(label, action, kind, { disabled: session.busy || null, ...attributes });
     replace(content, el("h2", { id: "dialog-heading" }, t("reviewTitle")),
       candidate ? el("div", { class: "review-card", "aria-live": "polite" },
@@ -743,8 +1056,11 @@ function reviewDialog(listId) {
         el("h3", {}, candidate.name), paragraph(startedAt - candidate.boughtAt < 2 * DAY ? "reviewBoughtAgoOne" : "reviewBoughtAgo", "helper", { count: Math.max(1, Math.floor((startedAt - candidate.boughtAt) / DAY)) }),
         paragraph(candidate.windowSize === 1 ? "reviewFrequencyOne" : "reviewFrequency", "helper", { count: candidate.shopCount, total: candidate.windowSize }),
         el("div", { class: "button-row" }, choiceButton(t("reviewSkip"), () => run("skip"), "secondary", { id: "review-skip" }),
+          amount ? choiceButton(t("addNamed", { name: quantityText(amount) }), () => run("amount", amount), "secondary", { id: "review-amount" }) : null,
           choiceButton(t("quietAdd"), () => run("add"), "primary", { id: "review-add", "aria-label": t("addNamed", { name: candidate.name }) })),
-        el("details", {}, el("summary", {}, t("quietItemActions")), choiceButton(t("reviewMute"), () => run("mute"), "text-button")))
+        el("details", { open: previousDate?.closest("details")?.open || null }, el("summary", {}, t("quietItemActions")), choiceButton(t("reviewMute"), () => run("mute"), "text-button"),
+          el("label", { class: "label", for: date.id }, t("pauseUntil")), date,
+          choiceButton(t("pauseItem"), pause, "text-button"), paragraph("localOnly", "helper")))
         : el("div", { "aria-live": "polite" }, paragraph(queue.length ? session.added === 1 ? "reviewAddedOne" : "reviewAdded" : "reviewEmpty", "lede", { count: session.added })),
       session.problem ? el("p", { class: "dialog-error", role: "alert" }, t(session.problem)) : null,
       session.last ? choiceButton(t("reviewUndo"), () => run("undo"), "text-button", { id: "review-undo" }) : null,
@@ -757,13 +1073,14 @@ function reviewDialog(listId) {
       (target && !target.disabled ? target : $("review-back"))?.focus({ preventScroll: true });
     }
   }
-  async function run(action) {
+  async function run(action, option) {
     if (busy || session.busy) return;
     const candidate = queue[session.cursor];
     const actionFocus = document.activeElement?.id;
     session.busy = true; session.problem = null; draw();
     await act(async () => {
       try {
+        const supportsPack = (action === "add" || action === "amount") && (await instanceInfo()).occasionPacks === true;
         const current = store.lists.get(listId);
         requireThat(current, "not_found");
         if (action === "undo") {
@@ -780,14 +1097,24 @@ function reviewDialog(listId) {
         } else if (action === "skip") {
           session.last = { index: session.cursor }; session.cursor++;
         } else {
-          if (!reviewCandidates(current.projection, Date.now(), choices(listId).read().muted).some((item) => item.key === candidate.key)) return;
-          if (action === "mute") {
+          const fresh = eligibleReview(listId, current.projection, Date.now()).find(item => item.key === candidate.key);
+          if (!fresh) return;
+          if (action === "pause") {
+            choices(listId).write(value => ({ ...value, pauses: [
+              ...(value.pauses ?? []).filter(entry => entry.until > Date.now() && entry.key !== candidate.key),
+              { key: candidate.key, until: option.until }] }));
+            session.last = null;
+          } else if (action === "mute") {
             choices(listId).write((value) => ({ ...value, muted: [...new Set([...value.muted, candidate.key])].slice(-500) }));
             session.last = null;
           } else {
-            const [payload] = addAgain(current.projection, [{ name: candidate.name, key: candidate.key, gtin: candidate.gtin }], Date.now());
+            if (action === "amount" && (fresh.hint?.quantity !== option.quantity || fresh.hint.unit !== option.unit)) {
+              session.problem = "reviewUndoChanged"; return;
+            }
+            const [payload] = addAgain(current.projection,
+              [{ name: fresh.name, key: fresh.key, gtin: fresh.gtin, ...option }], Date.now(), true);
             if (!payload) return;
-            const reply = await change(listId, "reuse", { ...payload, fromSuggestion: true });
+            const reply = await change(listId, supportsPack ? "pack" : "reuse", { ...payload, fromSuggestion: true });
             const issue = problem(reply);
             if (issue) { session.problem = dictionary[issue] ? issue : "serverUnavailable"; return; }
             const row = reply.list.projection.rows[payload.proposedId];
@@ -805,19 +1132,43 @@ function reviewDialog(listId) {
       }
     });
   }
-  openDialog(content, () => { active = false; }, draw);
+  const own = generation;
+  openDialog(content, () => {
+    active = false;
+    if (generation === own && selected === listId && session.cursor && session.cursor < queue.length) {
+      reviewProgress = { listId, visited: new Set([...visited, ...queue.slice(0, session.cursor).map(item => item.key)]) };
+    }
+  }, draw);
   draw();
 }
+function favoriteText(item) {
+  return [item.name, item.quantity == null ? null : quantityText(item), item.store].filter(Boolean).join(" · ");
+}
 function saveFavorite(listId, row) {
-  const key = itemKey(row.facts, store.lists.get(listId).projection.aliases);
-  choices(listId).write((value) => ({ ...value, favorites: value.favorites.some((item) => item.key === key) ? value.favorites :
-    [...value.favorites, { key, name: row.facts.name, quantity: row.facts.quantity ?? null, unit: row.facts.unit ?? null,
-      gtin: row.facts.gtin ?? null, store: row.facts.store ?? null }].slice(-500) }));
-  closeDialog(); notice("favoriteSaved");
+  const aliases = store.lists.get(listId).projection.aliases;
+  const key = itemKey(row.facts, aliases);
+  const local = choices(listId);
+  const previous = local.read().favorites.find(item => itemKey(item, aliases) === key);
+  const next = { key: previous?.key ?? key, name: row.facts.name, quantity: row.facts.quantity ?? null,
+    unit: row.facts.unit ?? null, gtin: row.facts.gtin ?? null, store: row.facts.store ?? null };
+  function save() {
+    local.write(value => {
+      const current = value.favorites.find(item => itemKey(item, aliases) === key);
+      requireThat(JSON.stringify(current) === JSON.stringify(previous), "conflict_stale");
+      return { ...value, favorites: previous ? value.favorites.map(item => item === current ? next : item)
+        : [...value.favorites, next].slice(-500) };
+    });
+    closeDialog(); notice("favoriteSaved");
+  }
+  if (!previous) return save();
+  if (Object.keys(next).every(field => (previous[field] ?? null) === next[field])) {
+    closeDialog(); notice("alreadyFavorite"); return;
+  }
+  messageDialog("replaceFavorite", "favoriteChange", save, { before: favoriteText(previous), after: favoriteText(next) });
 }
 function packsDialog(listId) {
   const owner = account?.user.id;
-  occasionPacksDialog({ el, button, t, openDialog, closeDialog, choices: choices(listId), act,
+  occasionPacksDialog({ el, button, t, quantityText, openDialog, closeDialog, choices: choices(listId), act,
     projection: () => account?.user.id === owner ? store?.lists.get(listId)?.projection : null,
     add: async (items) => {
       const info = await api("/v1/instance");
@@ -833,21 +1184,49 @@ function packsDialog(listId) {
     } });
 }
 function favoritesDialog(listId) {
+  const status = el("p", { role: "status", class: "helper" });
+  const matches = el("div");
+  const input = el("input", { type: "search", class: "field", "aria-label": t("hiddenItems"), oninput: filter });
+  const hidden = el("details", { ontoggle: filter }, el("summary", {}, t("hiddenItems")), input, matches,
+    button(t("reviewResetMuted"), () => messageDialog("reviewResetMuted", "resetMutedHelp", () => {
+      choices(listId).write(value => ({ ...value, muted: [] })); favoritesDialog(listId);
+    }, {}, () => favoritesDialog(listId))));
+  let suggestions = new Map(), aliases = {};
+  function filter() {
+    if (!hidden.open) { matches.replaceChildren(); return; }
+    const query = normalize(input.value);
+    matches.replaceChildren(...[...suggestions].filter(([, names]) => names.some(name => name.includes(query)))
+      .map(([key]) => button(t("restoreNamed", { name: key }), () => act(() => {
+        choices(listId).write(value => ({ ...value, muted: value.muted.filter(item => canonical(item, aliases) !== key) }));
+        draw();
+        if (hidden.isConnected) input.focus();
+      }), "text-button")));
+  }
   const content = el("div", {}, el("h2", {}, t("favoritesTitle")));
   function draw() {
     const saved = choices(listId).read(), list = store.lists.get(listId);
+    const editing = document.activeElement === input;
+    aliases = list?.projection.aliases ?? {};
+    suggestions = new Map(saved.muted.map(item => {
+      const key = canonical(item, aliases);
+      return [key, [normalize(key)]];
+    }));
+    if (suggestions.size) for (const alias of Object.keys(aliases))
+      suggestions.get(canonical(alias, aliases))?.push(normalize(alias));
     const present = new Set(list ? listRows(list.projection).filter((row) => !isChecked(row)).map((row) => itemKey(row.facts, list.projection.aliases)) : []);
     replace(content, el("h2", { id: "dialog-heading" }, t("favoritesTitle")), paragraph("favoritesHelp", "helper"),
       ...(saved.favorites.length ? saved.favorites.map((item) => {
         const onList = present.has(itemKey(item, list?.projection.aliases));
-        return el("div", { class: "favorite-row" }, el("span", { class: "item-name" }, item.name),
-          button(t(onList ? "alreadyOnList" : "quietAdd"), () => act(async () => { await reuseItems(listId, [item]); draw(); }), "secondary", { disabled: onList || !list || null, "aria-label": t("addNamed", { name: item.name }) }),
+        return el("div", { class: "favorite-row" }, el("span", { class: "item-name" }, favoriteText(item)),
+          button(t(onList ? "alreadyOnList" : "quietAdd"), () => act(async () => { await reuseItems(listId, [item], status); if (content.isConnected && $("dialog").open) draw(); }), "secondary", { disabled: onList || !list || null, "aria-label": t("addNamed", { name: item.name }) }),
           button(t("favoriteRemove"), () => {
             act(() => { choices(listId).write((value) => ({ ...value, favorites: value.favorites.filter((entry) => entry.key !== item.key) })); draw(); });
           }, "text-button", { "aria-label": t("favoriteRemoveNamed", { name: item.name }) }));
       }) : [paragraph("favoritesEmpty", "helper")]),
-      saved.muted.length ? button(t("reviewResetMuted"), () => act(() => { choices(listId).write((value) => ({ ...value, muted: [] })); draw(); })) : null,
-      el("div", { class: "button-row dialog-actions" }, button(t("close"), closeDialog)));
+      saved.muted.length ? hidden : null,
+      el("div", { class: "button-row dialog-actions" }, status, button(t("close"), closeDialog)));
+    filter();
+    if (editing && input.isConnected) input.focus({ preventScroll: true });
   }
   openDialog(content, null, draw); draw();
 }
@@ -860,12 +1239,34 @@ function clearListDialog(listId) {
 function shareTextDialog(listId) {
   const list = store.lists.get(listId);
   if (!list) return;
-  const text = [listName(list), ...listRows(list.projection).map((row) => `${isChecked(row) ? "☑" : "☐"} ${row.facts.name}${row.facts.quantity == null ? "" : ` · ${row.facts.quantity} ${t(row.facts.unit)}`}`)].join("\n");
-  const field = el("textarea", { class: "field", rows: 10, readonly: true, "aria-label": t("shareText"), value: text });
-  openDialog(el("div", {}, el("h2", {}, t("shareText")), field, paragraph("shareTextHelp", "helper"),
-    el("div", { class: "button-row" }, button(t("close"), closeDialog), button(t("selectText"), () => { field.focus(); field.select(); }))));
+  const all = listRows(list.projection), filter = storeFilters.get(listId);
+  const remaining = all.filter(row => !isChecked(row) && (!filter || row.facts.store === filter));
+  const scope = remaining.length === all.length ? null : el("select", { class: "field", onchange: draw, "aria-label": t("shareText") },
+    el("option", { value: "remaining" }, t("shareRemaining", { count: remaining.length })),
+    el("option", { value: "all" }, t("shareEntire", { count: all.length })));
+  const details = el("input", { type: "checkbox", onchange: draw });
+  const field = el("textarea", { class: "field", rows: 10, readonly: true, "aria-label": t("shareText") });
+  const status = el("p", { role: "status", class: "helper" });
+  function draw() {
+    const rows = scope?.value === "all" ? all : remaining;
+    field.value = ["# " + listName(list).replace(/[\r\n\u2028\u2029]+/g, " "),
+      ...rows.map(row => sharedLine(row.facts, details.checked, locale, t))].join("\n");
+    status.textContent = "";
+  }
+  draw();
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(field.value); status.textContent = t("textCopied"); }
+    catch { field.focus(); field.select(); status.textContent = t("copyManually"); }
+  };
+  openDialog(el("div", {}, el("h2", {}, t("shareText")), scope, el("label", { class: "check-row" }, details, t("shareIncludeDetails")), field, status,
+    el("div", { class: "button-row" }, button(t("close"), closeDialog), button(t("copyText"), copy),
+      ...(navigator.share ? [button(t("share"), async () => { try { await navigator.share({ title: listName(list), text: field.value }); } catch { status.textContent = t("copyManually"); field.focus(); field.select(); } })] : []),
+      button(t("selectText"), () => { field.focus(); field.select(); }))));
 }
 function transferDialog(listId, row) {
+  const original = store.lists.get(listId).projection;
+  const sourceKey = preferenceKey(original, itemKey(row.facts, original.aliases));
+  const sourcePreference = original.preferences?.[sourceKey];
   const others = [...store.lists.values()].filter((list) => list.id !== listId && !list.archived);
   const destination = el("select", { id: "transfer-list", class: "field" },
     others.map((list) => el("option", { value: list.id }, listName(list))));
@@ -881,8 +1282,25 @@ function transferDialog(listId, row) {
       const reply = await change(target.id, "reuse", payload);
       if (problem(reply)) return;
       if (reply.results[0]?.outcome !== "applied") { notice("transferAlready", true); return; }
+      const copy = reply.list.projection.rows[payload.proposedId];
+      const destinationIntact = () => {
+        const latest = store.lists.get(target.id);
+        return copy && latest && !latest.archived && unchangedRow(latest.projection, copy) &&
+          itemKey(copy.facts, latest.projection.aliases) === payload.key;
+      };
+      if (!destinationIntact()) { notice("transferKept", true); return; }
+      const targetKey = preferenceKey(target.projection, payload.key);
+      const targetPreference = target.projection.preferences?.[targetKey];
+      if (sourcePreference?.category && !targetPreference?.category) {
+        const saved = await change(target.id, "preference", { key: targetKey,
+          expected: targetPreference?.revision ?? null, changes: { category: sourcePreference.category } });
+        if (problem(saved)) return;
+      }
       if (moving) {
         const source = store.lists.get(listId);
+        if (!destinationIntact() || source?.projection.preferences?.[sourceKey]?.revision !== sourcePreference?.revision) {
+          notice("transferKept", true); return;
+        }
         const current = source && unchangedRow(source.projection, row);
         if (!current) { notice("transferKept", true); return; }
         const removal = await change(listId, "delete", guardedRemoval(current, Date.now()));
@@ -904,34 +1322,60 @@ function quantityText({ quantity, unit }) {
 }
 /** Like the app, a row starts with a capital; the stored name keeps the person's own casing. */
 const displayName = (name) => name.replace(/^\p{Ll}/u, (first) => first.toUpperCase());
+function queueCheck(listId, row, checked) {
+  const own = generation, payload = check(row, checked, Date.now());
+  checks.enqueue(listId, row.id, async () => {
+    if (own !== generation || !store?.lists.has(listId)) return false;
+    try {
+      const result = await lists.apply(listId, "check", payload);
+      return !problem(result) && result.list.projection.rows[row.id]?.facts.checked === checked;
+    } catch (error) {
+      if (own === generation && (selected === listId || error?.code === "unauthenticated")) failure(error);
+      return false;
+    }
+  }, () => {
+    if (own !== generation) return;
+    if (screen === "lists" && selected === listId) renderLists();
+    dialogRefresh?.();
+  });
+}
 function itemNode(listId, row) {
-  const checked = isChecked(row);
-  const metadata = [];
-  if (row.facts.store) metadata.push(row.facts.store);
-  if (row.facts.note) metadata.push(row.facts.note);
-  return el("li", { class: `item${checked ? " checked" : ""}` },
-    el("button", { type: "button", class: "check", role: "checkbox", id: `check-${row.id}`, "aria-checked": checked,
-      "aria-label": t(checked ? "uncheckItem" : "checkItem", { name: row.facts.name }),
-      onclick: () => act(() => change(listId, "check", check(row, !checked, Date.now()))) }, checked ? icon("check", 18) : null),
-    el("div", { class: "item-info" },
-      el("div", { class: "item-name" }, displayName(row.facts.name)),
-      metadata.length ? el("div", { class: "item-meta" }, metadata.join(" · ")) : null),
-    row.facts.quantity == null ? null : el("span", { class: "quantity-badge" }, quantityText(row.facts)),
-    button(icon("more"), () => editDialog(listId, row), "item-edit", { "aria-label": t("editItem", { name: row.facts.name }) }));
+  const checked = isChecked(row), pending = checks.pending(listId, row.id);
+  const metadata = [row.facts.store, row.facts.note].filter(Boolean);
+  const amount = row.facts.quantity == null ? "" : quantityText(row.facts);
+  const label = t(checked ? "uncheckItem" : "checkItem", { name: row.facts.name });
+  const description = "details-" + row.id;
+  const info = el("span", { class: "item-info" },
+    el("span", { class: "item-name" }, displayName(row.facts.name)),
+    metadata.length ? el("span", { class: "item-meta", id: description }, metadata.join(" · ")) : null,
+    checks.failed(listId, row.id) ? el("span", { class: "dialog-error", role: "status" }, t("checkFailed")) : null);
+  const badge = amount ? el("span", { class: "quantity-badge", id: "amount-" + row.id }, amount) : null;
+  const shopping = shoppingModes.has(listId);
+  const toggle = el("button", { type: "button", class: shopping ? "check row-check" : "check", role: "checkbox",
+    id: "check-" + row.id, "aria-checked": checked, "aria-label": label,
+    "aria-describedby": [badge?.id, metadata.length && description].filter(Boolean).join(" ") || null,
+    disabled: pending || null, "aria-busy": pending, onclick: () => queueCheck(listId, row, !checked) },
+    el("span", { class: "check-ring", "aria-hidden": "true" }, pending ? "…" : checked ? icon("check", 18) : null),
+    shopping ? [info, badge].filter(Boolean) : []);
+  return el("li", { class: "item" + (checked ? " checked" : "") }, toggle,
+    shopping ? null : info, shopping ? null : badge,
+    button(icon("more"), () => editDialog(listId, row), "item-edit", { id: "item-edit-" + row.id, "aria-label": t("editItem", { name: row.facts.name }) }));
 }
 function editDialog(listId, row) {
   const fields = {};
   const field = (key, type = "text", max = 1000) => {
-    const node = el("input", { id: `edit-${key}`, class: "field", type, maxlength: max, value: row.facts[key] ?? "",
+    const node = el(key === "note" ? "textarea" : "input", { id: `edit-${key}`, class: "field", type: key === "note" ? null : type, maxlength: max, value: row.facts[key] ?? "",
       ...(type === "number" ? { min: 0, step: "any" } : {}) });
     fields[key] = node;
     return [el("label", { class: "label", for: `edit-${key}` }, t(key)), node];
   };
   const unit = el("select", { id: "edit-unit", class: "field" },
-    ["PIECE", "PACK", "GRAM", "KILOGRAM", "MILLILITRE", "LITRE"].map((k) =>
+    units.map((k) =>
       el("option", { value: k, ...(row.facts.unit === k ? { selected: true } : {}) }, t(k))));
   const projection = store.lists.get(listId)?.projection;
-  const prefKey = itemKey(row.facts, projection?.aliases), preference = projection?.preferences?.[prefKey];
+  const originalKey = itemKey(row.facts, projection?.aliases);
+  const savedRevisions = new Map();
+  const prefKey = preferenceKey(projection, originalKey), preference = projection?.preferences?.[prefKey];
   const repeat = el("input", { id: "edit-repeat", class: "field", type: "number", min: 1, step: 1, value: preference?.repeatEveryDays ?? "" });
   const savedCategory = categories.includes(preference?.category) ? preference.category : "";
   const category = el("select", { id: "edit-category", class: "field" },
@@ -949,32 +1393,70 @@ function editDialog(listId, row) {
     event.preventDefault();
     const name = fields.name.value.trim(), amount = fields.quantity.value;
     try {
-      requireThat(name && name.length <= 1000, "invalidName");
+      requireThat(name && normalize(name) && name.length <= 1000, "invalidName");
       requireThat(amount === "" || (Number.isFinite(Number(amount)) && Number(amount) >= 0), "invalidQuantity");
       const days = repeat.value === "" ? null : Number(repeat.value);
       requireThat(days === null || Number.isInteger(days) && days > 0 && days <= 2147483647, "invalidRepeat");
       const changes = {};
       for (const k of ["name", "note", "store"]) {
+        if (k === "note" && fields[k].value === (row.facts.note ?? "").replace(/\r\n?/g, "\n")) continue;
         const value = fields[k].value.trim() || null;
         if (value !== (row.facts[k] ?? null)) changes[k] = value;
       }
-      if (changes.name) changes.key = normalize(name);
+      const barcode = row.facts.gtin && "gtin:" + row.facts.gtin;
+      if (changes.name) changes.key = canonical(name === row.facts.gtin ? barcode : normalize(name), projection.aliases);
       const quantity = amount === "" ? null : decimal(Number(amount)), selectedUnit = amount === "" ? null : unit.value;
       if (quantity !== (row.facts.quantity ?? null) || selectedUnit !== (row.facts.unit ?? null)) {
         changes.quantity = quantity;
         changes.unit = selectedUnit;
       }
-      closeDialog();
+      if (busy) return;
+      error.textContent = "";
+      let itemSaved = false;
+      form.setAttribute("aria-busy", "true");
+      form.querySelectorAll("input, textarea, select, button").forEach(node => { node.disabled = true; });
       act(async () => {
-        if (Object.keys(changes).length) {
-          const reply = await change(listId, "edit", edit(row, changes, Date.now()));
-          if (problem(reply)) return;
+        try {
+          if (Object.keys(changes).length) {
+            const payload = edit(row, changes, Date.now());
+            if (barcode && changes.name && name !== row.facts.gtin && projection.aliases[barcode] !== changes.key) {
+              payload.aliasDelta = { [barcode]: changes.key };
+              payload.expectedAliasRevision = projection.aliasRevision ?? null;
+            }
+            const reply = await change(listId, "edit", payload);
+            if (problem(reply)) { error.textContent = t(problem(reply)); return; }
+            row = reply.list.projection.rows[row.id];
+            itemSaved = true;
+          }
+          const shared = {};
+          const current = store.lists.get(listId)?.projection;
+          const identity = itemKey(row.facts, current?.aliases);
+          const renamed = identity !== originalKey;
+          const key = renamed ? preferenceKey(projection, identity) : prefKey;
+          const moveRepeat = renamed && preference?.repeatEveryDays != null;
+          if (moveRepeat ? days !== null : days !== (preference?.repeatEveryDays ?? null)) shared.repeatEveryDays = days;
+          if (category.value !== savedCategory) shared.category = category.value || null;
+          if (Object.keys(shared).length) {
+            const expected = savedRevisions.get(key) ?? projection.preferences?.[key]?.revision ?? null;
+            const reply = await change(listId, "preference", { key, expected, changes: shared });
+            if (problem(reply)) { error.textContent = t(itemSaved ? "editPartial" : problem(reply)); return; }
+            savedRevisions.set(key, reply.list.projection.preferences?.[key]?.revision);
+          }
+          if (moveRepeat && key !== prefKey) {
+            const cleared = await change(listId, "preference", { key: prefKey, expected: preference.revision ?? null,
+              changes: { repeatEveryDays: null } });
+            if (problem(cleared)) { error.textContent = t("editPartial"); return; }
+          }
+          if (form.isConnected) {
+            closeDialog();
+            if (shared.repeatEveryDays) notice("repeatSaved", false, {}, [t("connectionAddPhone"), () => act(connectPhoneDialog, { rerender: false })]);
+          }
+        } catch (issue) {
+          error.textContent = t(itemSaved ? "editPartial" : dictionary[issue?.code] ? issue.code : "serverUnavailable");
+        } finally {
+          form.removeAttribute("aria-busy");
+          form.querySelectorAll("input, textarea, select, button").forEach(node => { node.disabled = false; });
         }
-        const shared = {};
-        if (days !== (preference?.repeatEveryDays ?? null)) shared.repeatEveryDays = days;
-        if (category.value !== savedCategory) shared.category = category.value || null;
-        if (Object.keys(shared).length)
-          await change(listId, "preference", { key: changes.key ?? prefKey, expected: projection.preferences?.[changes.key ?? prefKey]?.revision ?? null, changes: shared });
       });
     } catch (e) {
       error.textContent = t(e.code ?? "invalid");
@@ -989,7 +1471,9 @@ function editDialog(listId, row) {
     el("summary", {}, t("quietItemDetails")), ...field("note", "text", 8000), ...field("store", "text", 80),
     el("label", { class: "label", for: category.id }, t("categoryLabel")), category),
   el("details", { class: "edit-details", open: preference?.repeatEveryDays ? true : null },
-    el("summary", {}, t("repeatTitle")), el("label", { class: "label", for: repeat.id }, t("repeatDays")), repeat, paragraph("repeatHelp", "helper")),
+    el("summary", {}, t("repeatTitle")), el("label", { class: "label", for: repeat.id }, t("repeatDays")), repeat, paragraph("repeatHelp", "helper"),
+    preference?.repeatEveryDays && isChecked(row) ? button(t("addNamed", { name: row.facts.name }),
+      savedAction(() => { closeDialog(); act(() => reuseItems(listId, [row.facts])); }), "text-button") : null),
   el("details", { class: "edit-actions" }, el("summary", {}, t("quietItemActions")),
     button(t("favoriteSave"), savedAction(() => act(() => {
       try { saveFavorite(listId, row); }
@@ -997,7 +1481,7 @@ function editDialog(listId, row) {
     }))),
     button(t("transferTitle"), savedAction(() => transferDialog(listId, row))),
     button(t("remove"), () => messageDialog("quietRemoveItemTitle", "quietRemoveItemHelp",
-      () => change(listId, "delete", remove(row, Date.now())), { name: row.facts.name }, () => openDialog(form)), "danger")),
+      () => change(listId, "delete", guardedRemoval(row, Date.now())), { name: row.facts.name }, () => openDialog(form)), "danger")),
   error,
   el("div", { class: "button-row" },
     button(t("cancel"), closeDialog),
@@ -1005,13 +1489,63 @@ function editDialog(listId, row) {
   openDialog(form);
 }
 /** Moves picked-up items into the list's history as one trip, with Undo while the notice shows. */
+function finishControl(listId, menu) {
+  const group = el("div", { class: "finish-actions" });
+  const description = el("p", { class: "helper", id: menu ? "menu-finish-scope" : "list-finish-scope" });
+  const submit = button(t("finishShopping"), () => {
+    if (checks.unsettled(listId) || busy) return;
+    if (menu) closeDialog();
+    act(() => finishShopping(listId));
+  }, "secondary", { "aria-describedby": description.id });
+  const acknowledge = button(t("checksReviewed"), () => {
+    checks.acknowledge(listId); renderLists(); refresh();
+  }, "text-button");
+  group.append(description, submit, acknowledge);
+  function refresh() {
+    const current = store?.lists.get(listId);
+    if (!current) { group.hidden = true; return; }
+    const scope = checkoutScope(current.projection, storeFilters.get(listId));
+    group.hidden = !scope.total;
+    submit.disabled = checks.unsettled(listId);
+    acknowledge.hidden = !checks.anyFailed(listId);
+    description.textContent = t("finishScope", scope) + (submit.disabled ? " " + t(acknowledge.hidden ? "pendingChecks" : "reviewChecks") : "");
+  }
+  refresh();
+  return { group, refresh };
+}
+function finishFeedback(listId) {
+  const saved = lastFinish;
+  if (saved?.listId !== listId) return null;
+  return el("div", { class: "notice", role: "status", id: "finish-undo" },
+    el("strong", {}, listName(store.lists.get(listId))), " · ", t("finished", { count: saved.count }),
+    saved.partial ? el("p", { class: "helper" }, t("finishPartial"), " ", saved.remaining.join(", ")) : null, paragraph("undoLifetime", "helper"),
+    button(t("undo"), () => act(async () => {
+      const result = await change(listId, "undo", undo(saved.intent));
+      if (problem(result)) return;
+      const state = result.list.projection;
+      if (result.results[0]?.outcome !== "applied" || !state.cancelledCloses?.includes(saved.intent.id) || state.trips?.[saved.intent.payload.tripId]) {
+        notice("undoUnavailable", true);
+      }
+      if (lastFinish === saved) lastFinish = null;
+    }), "text-button"),
+    saved.first && store.lists.get(listId).projection.trips?.[saved.first] ?
+      button(t("firstShop"), () => historyDialog(listId, "", saved.first), "text-button") : null,
+    button(t("close"), () => { lastFinish = null; renderLists(); }, "text-button"));
+}
 async function finishShopping(listId) {
+  if (checks.unsettled(listId)) return;
   const list = store.lists.get(listId), payload = list && finish(list.projection, Date.now());
   if (!payload) return;
+  const own = generation;
   const reply = await change(listId, "finish", payload);
-  const count = Object.values(reply.list.projection.purchases ?? {}).filter((p) => p.tripId === payload.tripId).length;
-  if (count && !problem(reply))
-    notice("finished", false, { count }, [t("undo"), () => act(() => change(listId, "undo", undo(reply.intent)))]);
+  if (own !== generation || problem(reply)) return;
+  const { count, partial, remaining } = completion(reply, payload);
+  if (count) {
+    reviewProgress = null;
+    lastFinish = { listId, count, partial, remaining, intent: reply.intent, reveal: true,
+      first: !Object.keys(list.projection.trips ?? {}).length ? payload.tripId : null };
+  }
+  else notice("finishPartial", true);
 }
 function nameDialog(heading, initial, save) {
   const input = el("input", { id: "list-name", class: "field", required: true, maxlength: 100, autocomplete: "off", value: initial });
@@ -1029,20 +1563,32 @@ function nameDialog(heading, initial, save) {
   input.select();
 }
 function newListDialog() {
-  nameDialog("newList", "", async (name) => { selected = (await lists.create(name)).id; });
+  nameDialog("newList", "", async (name) => { selected = (await lists.create(name)).id; saveNavigation(); });
 }
-function listMenu(listId) {
+function listMenu(listId, { focusCompact = false } = {}) {
   const list = store.lists.get(listId);
   if (!list) return;
   const values = { name: listName(list) };
+  const checkout = finishControl(listId, true);
+  const compactIsNew = latestUpdate === compactModeUpdate && !compactMode && !whatsNewStatus.compactModeDiscovered;
+  const compactToggle = button([t("compactMode"), compactIsNew ? el("span", { class: "whats-new-badge" }, t("whatsNewBadge")) : null,
+    compactMode ? el("span", { "aria-hidden": "true" }, "✓") : null], () => {
+    compactMode = !compactMode;
+    writeCompactMode(compactMode, localStore());
+    whatsNewStatus.markCompactModeDiscovered();
+    document.documentElement.dataset.compactList = String(compactMode);
+    closeDialog();
+  }, "secondary", { "aria-pressed": compactMode });
   openDialog(el("div", {}, el("h2", {}, listName(list)),
     el("div", { class: "menu-actions" },
       shoppingModes.has(listId) ? null : button(t("reviewTitle"), () => reviewDialog(listId)),
       button(t("historyTitle"), () => historyDialog(listId)),
       button(t("favoritesTitle"), () => favoritesDialog(listId)),
+      choices(listId).read().damaged ? button(t("recoverChoices"), () => messageDialog("recoverChoices", "recoverChoicesHelp", () => { choices(listId).recover(); notice("choicesRecovered"); })) : null,
       button(t("pack_title"), () => packsDialog(listId)),
       button(t(shoppingModes.has(listId) ? "shoppingStop" : "shoppingStart"), () => toggleShopping(listId)),
-      listRows(list.projection).some(isChecked) ? button(t("finishShopping"), () => { closeDialog(); act(() => finishShopping(listId)); }) : null,
+      checkout.group,
+      compactToggle,
       button(t("share"), () => shareDialog(listId)),
       button(t("shareText"), () => shareTextDialog(listId)),
       button(t("newList"), newListDialog),
@@ -1057,7 +1603,8 @@ function listMenu(listId) {
       list.role === "owner"
         ? button(t("deleteList"), () => messageDialog("deleteListTitle", "deleteListText", () => lists.delete(listId), values), "danger")
         : button(t("leaveList"), () => messageDialog("leaveListTitle", "leaveListText", () => lists.leave(listId, account.user.id), values), "danger")),
-    el("div", { class: "button-row" }, button(t("close"), closeDialog))));
+    el("div", { class: "button-row" }, button(t("close"), closeDialog))), null, checkout.refresh);
+  if (focusCompact) compactToggle.focus();
 }
 function listColorDialog(listId) {
   const list = store.lists.get(listId);
@@ -1084,11 +1631,66 @@ function openImport(listId) {
     const [packs, modelConfig, instance] = await loadImportResources();
     if (own !== generation || !store?.lists.has(listId)) return;
     const projection = () => (own === generation ? store.lists.get(listId)?.projection ?? null : null);
-    importDialog({ el, button, t, openDialog, closeDialog, dialog: $("dialog"), packs, origins: modelConfig.origins,
+    const sendImport = importSender({ lists, listId, projection, occasionPacks: instance.occasionPacks === true });
+    importDialog({ el, button, t, quantityText, paused: () => pausedKeys(listId), openDialog, closeDialog, dialog: $("dialog"), packs, origins: modelConfig.origins,
       server: instance.ai ? { csrf: account.csrfToken } : null, projection,
-      capture: async (items) => report(await lists.send(listId, captures(projection(), items, Date.now()).map((p) => intent(listId, "reuse", p)))),
+      capture: async (items, progress) => report(await sendImport(items, progress)),
+      setTotal: async payload => !problem(await change(listId, "edit", payload)),
       valid: () => projection() !== null, finished: () => render() });
   }, { rerender: false });
+}
+function variantDialog(listId) {
+  const own = generation, entry = [...variants.values()].find(item => item.listId === listId);
+  const active = () => generation === own && selected === listId && screen === "lists" &&
+    store?.lists.has(listId) && !store.lists.get(listId).archived;
+  if (!entry || !active()) return;
+  const details = (label, facts) => el("section", { class: "capture-retry" },
+    el("h3", {}, t(label)), el("strong", {}, facts.name),
+    facts.quantity == null ? null : el("p", {}, t("quantity"), " · ",
+      new Intl.NumberFormat(locale, { maximumFractionDigits: 15 }).format(Number(facts.quantity)), " ", t(facts.unit)),
+    facts.note ? el("p", {}, t("note"), " · ", facts.note) : null,
+    facts.store ? el("p", {}, t("store"), " · ", facts.store) : null,
+    facts.gtin ? el("p", {}, "GTIN · ", facts.gtin) : null);
+  const error = el("p", { class: "dialog-error", role: "alert" });
+  const name = el("input", { class: "field", maxlength: 1000, required: true, value: entry.name,
+    oninput: event => { entry.name = event.target.value; error.textContent = ""; } });
+  function advance() {
+    variants.delete(entry.key);
+    if (!active()) return;
+    if (form.isConnected) { closeDialog(); variantDialog(listId); }
+    renderLists();
+  }
+  const keep = button(t("variantKeep"), advance);
+  const save = el("button", { type: "submit", class: "primary" });
+  function restore() {
+    name.disabled = !!entry.pending;
+    keep.textContent = t(entry.pending ? "dismissRetry" : "variantKeep");
+    save.textContent = t(entry.pending ? "retryCapture" : "variantSave");
+    keep.disabled = save.disabled = false;
+    if (entry.pending) error.textContent = t("captureUncertain");
+  }
+  const form = el("form", { onsubmit: event => {
+    event.preventDefault();
+    if (busy || !active() || !form.isConnected) return;
+    name.disabled = keep.disabled = save.disabled = true;
+    act(async () => {
+      try {
+        await saveVariant(lists, store.lists.get(listId), entry, Date.now());
+        if (own === generation) advance();
+      } catch (issue) {
+        if (own !== generation) return;
+        if (!form.isConnected || issue.code === "unauthenticated") throw issue;
+        error.textContent = t(dictionary[issue.code] ? issue.code : "serverUnavailable");
+        restore();
+      }
+    }, { rerender: false });
+  } },
+    el("h2", {}, t("variantTitle")),
+    details("variantExisting", entry.conflict.current), details("variantIncoming", entry.conflict.incoming),
+    el("label", { class: "label variant-name" }, t("variantName"), name), error,
+    el("div", { class: "button-row" }, button(t("close"), closeDialog), keep, save));
+  restore();
+  openDialog(form, null, () => { if (!active()) closeDialog(); });
 }
 function personRow(name, detail, action) {
   return el("div", { class: "account-row" },
@@ -1128,7 +1730,7 @@ function shareDialog(listId) {
     const present = new Set([list.owner.id, ...list.members.map((m) => m.id)]);
     const candidates = found.filter((p) => !present.has(p.id));
     results.replaceChildren(...(searched === null ? [] : candidates.length
-      ? candidates.map((p) => personRow(p.name, p.detail, button(t("shareAdd"), () => run(() => lists.addMember(listId, p.id)), "primary", { "aria-label": t("shareAddPerson", { name: p.name }) })))
+      ? candidates.map((p) => personRow(p.name, p.detail, button(t("shareAdd"), () => messageDialog("shareConfirmTitle", "shareConfirmHelp", () => lists.addMember(listId, p.id), { name: p.name, detail: p.detail ?? "", list: listName(list) }, () => shareDialog(listId)), "primary", { "aria-label": t("shareAddPerson", { name: p.name }) })))
       : [paragraph(searched ? "shareNoMatch" : found.length ? "shareEveryone" : "shareNoPeople", "helper")]));
   }
   async function lookup() {
@@ -1147,7 +1749,7 @@ function shareDialog(listId) {
   openDialog(el("div", {}, heading,
     el("p", { class: "label" }, t("peopleWithAccess")), members,
     el("label", { class: "label", for: "share-search" }, t("shareAddPeople")), search, results, error,
-    paragraph("shareHelp", "helper"),
+    paragraph("shareHelp", "helper"), paragraph(config.directoryVisibility === "collaborators" ? "directoryCollaborators" : "directoryAll", "helper"),
     el("div", { class: "button-row" }, button(t("close"), closeDialog))),
   () => { clearTimeout(timer); lookups++; }, draw);
   draw();
@@ -1214,7 +1816,7 @@ function emailSharingDialog(listId = null) {
 const date = (n) => Number.isFinite(n)
   ? new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(n)
   : t("dateUnknown");
-const accountLabel = (user) => user.displayName || user.username || user.email || user.subject;
+const accountLabel = (user) => accountName(user) || t("account");
 function clearConnectionRequest() {
   pendingConnectionId = null;
   try { sessionStorage.removeItem("usuals-connect-request"); } catch {}
@@ -1266,19 +1868,21 @@ async function connectPhoneDialog() {
   const again = button(t("connectNewCode"), () => { closeDialog(); act(connectPhoneDialog, { rerender: false }); });
   again.hidden = true;
   let closed = false, polling = false;
-  const stop = () => { closed = true; clearInterval(poller); qr.remove(); };
+  const stop = () => { closed = true; clearInterval(poller); clearTimeout(expiry); qr.remove(); };
   const end = (key, retry = false) => { stop(); status.textContent = t(key); again.hidden = !retry; };
   const poll = async () => {
     if (closed || polling) return;
+    if (Date.now() >= offer.expiresAt) { end("connectExpired", true); return; }
     polling = true;
     try {
       const found = await api("/api/connect/offers/" + offer.id).catch(e => { if (e.code === "not_found") return null; throw e; });
       if (closed) return;
       if (found?.ticket) end("connectionApproved");
       else if (!found || Date.now() >= offer.expiresAt) end("connectExpired", true);
-    } catch {} finally { polling = false; }
+    } catch { if (!closed) status.textContent = t("connectTrouble"); } finally { polling = false; }
   };
   const poller = setInterval(poll, 2000);
+  const expiry = setTimeout(() => end("connectExpired", true), Math.max(0, offer.expiresAt - Date.now()));
   const heading = el("h2", { tabindex: -1 }, t("connectionAddPhone"));
   openDialog(el("div", { class: "pair-device" }, heading, paragraph("connectPhoneIntro"),
     el("p", { class: "server-address" }, location.origin),
@@ -1321,11 +1925,12 @@ async function serverSettingsDialog() {
 }
 async function renderAccount(own) {
   const user = account.user;
-  const label = accountLabel(user), detail = user.username || user.email || user.subject;
+  const label = accountLabel(user), detail = accountLogin(user);
   const identity = el("section", { class: "account-identity" },
     el("p", { class: "eyebrow" }, t("signedInAs")),
     el("p", { class: "account-name" }, label),
     detail && detail !== label ? el("p", { class: "account-detail" }, detail) : null,
+    el("p", { class: "account-detail" }, location.host),
     user.admin ? el("span", { class: "badge" }, t("administrator")) : null);
   const load = (path, field) => api(path).then((value) => value[field]).catch((e) => {
     if (own === generation) failure(e);
@@ -1423,10 +2028,23 @@ async function renderAdmin(own, after = null, previous = []) {
         ...(result.next ? [el("div", { class: "button-row" },
           button(t("morePeople"), () => act(() => renderAdmin(own, result.next, people), { rerender: false })))] : [])))));
 }
+function saveNavigation(replace = false) {
+  const url = new URL(location.href); url.searchParams.set("view", view);
+  if (selected) url.searchParams.set("list", selected); else url.searchParams.delete("list");
+  history[replace ? "replaceState" : "pushState"](null, "", url);
+}
+function readNavigation() {
+  const params = new URL(location.href).searchParams;
+  view = ["account", "admin"].includes(params.get("view")) ? params.get("view") : "list";
+  selected = params.get("list");
+}
+readNavigation();
+window.addEventListener("popstate", () => { readNavigation(); closeDialog(false); render().catch(failure); });
 $("navigation").addEventListener("click", (event) => {
   const node = event.target.closest("[data-view]");
   if (node) {
     view = node.dataset.view;
+    saveNavigation();
     clearNotice();
     render().catch(failure);
   }
@@ -1440,10 +2058,13 @@ $("dialog").addEventListener("cancel", (event) => {
   else dialogCancellation.invoke(closeDialog);
 });
 $("preferences").addEventListener("click", preferencesDialog);
-(async () => {
-  const inventory = await fetch("/locales.json", { credentials: "same-origin", cache: "no-store", redirect: "error" });
+async function bootstrap() {
+  let inventory = await fetch("/api/locale-inventory", { credentials: "same-origin", cache: "no-store", redirect: "error" });
+  if (inventory.status === 404) inventory = await fetch("/locales.json", { credentials: "same-origin", cache: "no-store", redirect: "error" });
   requireThat(inventory.ok);
-  availableLocales = await inventory.json();
+  const inventoryRows = await inventory.json();
+  availableLocales = inventoryRows.map(row => typeof row === "string" ? row : row.code);
+  localeNames = Object.fromEntries(inventoryRows.filter(row => typeof row === "object").map(row => [row.code, row.nativeName]));
   requireThat(Array.isArray(availableLocales) && availableLocales.includes("en") &&
     availableLocales.every((code) => /^[a-z]{2}(?:-[A-Za-z0-9]{2,8})?$/.test(code)));
   let preferred = "en";
@@ -1457,157 +2078,19 @@ $("preferences").addEventListener("click", preferencesDialog);
   $("content").replaceChildren(loadingAppearance());
   await loadAccount();
   if (!tutorialSeen && !pendingConnect && !config?.emailInvitations) tutorialDialog();
-})().catch(failure);
+}
+function startupFailure() {
+  $("content").replaceChildren(el("section", { role: "alert" }, el("h1", {}, "Usuals"),
+    el("p", {}, "Unable to start. Check your connection and try again."),
+    button("Retry", () => { $("content").replaceChildren(); bootstrap().catch(startupFailure); })));
+}
+const { localAuthDialog, passwordDialog, localUserDialog, secretDialog } = accountDialogs({
+  el, button, t, paragraph, api, openDialog, closeDialog, getGeneration: () => generation,
+  getAccount: () => account, getDictionary: () => dictionary, loadAccount, leaveAccount, render,
+  clearNotice, notice, requireThat, date: value => date(value),
+});
+bootstrap().catch(startupFailure);
 
-function passwordValid(value) {
-  const length = [...value].length;
-  return length >= 15 && length <= 128 && !/[\u0000-\u001f\u007f-\u009f]/.test(value);
-}
-function usernameValid(value) {
-  return /^[a-zA-Z0-9._-]{3,64}$/.test(value);
-}
-function localAuthDialog(activation = false) {
-  const username = el("input", { id: "local-username", class: "field", autocomplete: "username", minlength: 3, maxlength: 64, required: true }),
-    password = el("input", { id: "local-password", class: "field", type: "password",
-      autocomplete: activation ? "new-password" : "current-password", required: true }),
-    secret = activation ? el("input", { id: "local-setup", class: "field", type: "password", autocomplete: "off", required: true }) : null,
-    error = el("p", { class: "dialog-error", role: "alert" }),
-    submit = el("button", { type: "submit", class: "primary" }, t(activation ? "activate" : "localSignIn")),
-    own = generation;
-  openDialog(el("form", {
-    onsubmit: async (event) => {
-      event.preventDefault();
-      if (submit.disabled) return;
-      submit.disabled = true;
-      try {
-        requireThat(usernameValid(username.value), "invalidUsername");
-        if (activation) requireThat(passwordValid(password.value), "invalidPassword");
-        const challenge = await api("/auth/local/challenge");
-        if (own !== generation) return;
-        requireThat(challenge.expiresAt > Date.now());
-        await api("/auth/local/" + (activation ? "activate" : "login"), {
-          method: "POST",
-          csrf: challenge.csrfToken,
-          body: { username: username.value, password: password.value, ...(secret ? { setupToken: secret.value } : {}) },
-          status: 204,
-        });
-        password.value = "";
-        if (secret) secret.value = "";
-        if (own !== generation) return;
-        closeDialog();
-        clearNotice();
-        await loadAccount();
-      } catch (e) {
-        if (own !== generation) return;
-        error.textContent = t(e.code === "unauthenticated" ? "localLoginFailed" : dictionary[e.code] ? e.code : "invalid");
-      } finally {
-        submit.disabled = false;
-      }
-    },
-  },
-  el("h2", {}, t(activation ? "activateAccount" : "localSignIn")),
-  paragraph(activation ? "activationText" : "localSignInText"),
-  el("label", { class: "label", for: "local-username" }, t("username")),
-  username,
-  ...(secret ? [el("label", { class: "label", for: "local-setup" }, t("setupToken")), secret] : []),
-  el("label", { class: "label", for: "local-password" }, t(activation ? "newAccountPassword" : "accountPassword")),
-  password,
-  ...(activation ? [paragraph("passwordHelp", "helper")] : []),
-  error,
-  el("div", { class: "button-row" }, button(t("cancel"), closeDialog), submit)));
-}
-function passwordDialog() {
-  const current = el("input", { id: "current-account-password", type: "password", class: "field", autocomplete: "current-password", required: true }),
-    next = el("input", { id: "new-account-password", type: "password", class: "field", autocomplete: "new-password", required: true }),
-    error = el("p", { class: "dialog-error", role: "alert" }),
-    submit = el("button", { type: "submit", class: "primary" }, t("changePassword")),
-    own = generation;
-  openDialog(el("form", {
-    onsubmit: async (event) => {
-      event.preventDefault();
-      if (submit.disabled) return;
-      submit.disabled = true;
-      try {
-        requireThat(passwordValid(next.value), "invalidPassword");
-        await api("/auth/local/password", {
-          method: "POST",
-          csrf: account.csrfToken,
-          body: { currentPassword: current.value, newPassword: next.value },
-          status: 204,
-        });
-        current.value = "";
-        next.value = "";
-        if (own !== generation) return;
-        await leaveAccount();
-        notice("passwordChanged");
-      } catch (e) {
-        if (own === generation) error.textContent = t(dictionary[e.code] ? e.code : "invalid");
-      } finally {
-        submit.disabled = false;
-      }
-    },
-  },
-  el("h2", {}, t("changePassword")),
-  paragraph("passwordHelp"),
-  el("label", { class: "label", for: "current-account-password" }, t("currentAccountPassword")),
-  current,
-  el("label", { class: "label", for: "new-account-password" }, t("newAccountPassword")),
-  next,
-  error,
-  el("div", { class: "button-row" }, button(t("cancel"), closeDialog), submit)));
-}
-function localUserDialog() {
-  const username = el("input", { id: "create-username", class: "field", autocomplete: "off", minlength: 3, maxlength: 64, required: true }),
-    name = el("input", { id: "create-display-name", class: "field", autocomplete: "off", maxlength: 160, required: true }),
-    error = el("p", { class: "dialog-error", role: "alert" }),
-    submit = el("button", { type: "submit", class: "primary" }, t("create")),
-    own = generation;
-  openDialog(el("form", {
-    onsubmit: async (event) => {
-      event.preventDefault();
-      if (submit.disabled) return;
-      submit.disabled = true;
-      try {
-        requireThat(usernameValid(username.value), "invalidUsername");
-        const result = await api("/api/admin/local-users", {
-          method: "POST",
-          status: 201,
-          body: { username: username.value, displayName: name.value.trim() },
-          csrf: account.csrfToken,
-        });
-        if (own !== generation) return;
-        closeDialog();
-        await render();
-        if (own === generation) secretDialog(result);
-      } catch (e) {
-        if (own === generation) error.textContent = t(dictionary[e.code] ? e.code : "invalid");
-      } finally {
-        submit.disabled = false;
-      }
-    },
-  },
-  el("h2", {}, t("createLocalUser")),
-  paragraph("createUserText"),
-  el("label", { class: "label", for: "create-username" }, t("username")),
-  username,
-  paragraph("usernameHelp", "helper"),
-  el("label", { class: "label", for: "create-display-name" }, t("displayName")),
-  name,
-  error,
-  el("div", { class: "button-row" }, button(t("cancel"), closeDialog), submit)));
-}
-function secretDialog(result) {
-  const secret = el("input", { id: "one-use-secret", class: "field", readonly: true, value: result.setupToken, autocomplete: "off", spellcheck: false });
-  openDialog(el("div", {},
-    el("h2", {}, t("activationSecretTitle")),
-    el("p", { class: "lede" }, t("activationSecretText", { date: date(result.expiresAt) })),
-    el("label", { class: "label", for: "one-use-secret" }, t("setupToken")),
-    secret,
-    el("div", { class: "button-row" }, button(t("close"), () => {
-      secret.value = "";
-      closeDialog();
-    }))));
-}
 function welcomeActions() {
   if (!config?.enabled) return [paragraph("ssoDisabled", "warning-box")];
   const actions = [];

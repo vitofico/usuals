@@ -2,16 +2,21 @@
 <resources>
     <string name="appearance_title">Apparence</string>
     <string name="appearance_hint">Choisissez votre palette. Le mode clair ou sombre suit votre appareil.</string>
-    <string name="appearance_plum">Prune</string>
-    <string name="appearance_plum_description">Aubergine, champagne et papier chaleureux.</string>
+    <string name="appearance_aubergine">Aubergine</string>
+    <string name="appearance_aubergine_description">Prune et rose sur du papier chaud.</string>
+    <string name="appearance_plum_current">La palette Prune est active.</string>
     <string name="appearance_grove">Bosquet</string>
     <string name="appearance_grove_description">Verts botaniques et doux tons avoine.</string>
+    <string name="appearance_aegean">Égée</string>
+    <string name="appearance_aegean_description">Bleu marine et terre cuite sur papier crème.</string>
     <string name="appearance_tide">Marée</string>
     <string name="appearance_tide_description">Bleu encre, verre de mer et papier frais.</string>
     <string name="appearance_background">Style du fond</string>
     <string name="appearance_background_hint">Choisissez le fond indépendamment de la palette.</string>
     <string name="appearance_plain">Uni</string>
     <string name="appearance_plain_description">Des surfaces sobres sans illustration de fond.</string>
-    <string name="appearance_artwork">Illustrations</string>
+    <string name="appearance_artwork">Collage de papier</string>
     <string name="appearance_artwork_description">Des couches de papier sur les bords de vos listes.</string>
+    <string name="appearance_cut_letter">Impression de lettres découpées</string>
+    <string name="appearance_cut_letter_description">Formes prune et rose superposées.</string>
 </resources>

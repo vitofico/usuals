@@ -23,6 +23,8 @@ data class ReviewSession(
     val last: ReviewChoice? = null,
     val busy: Boolean = false,
     val problem: ReviewProblem? = null,
+    val seen: Set<String> = emptySet(),
+    val awaitingResume: Boolean = false,
 ) {
     val current: ReviewCandidate? get() = queue.getOrNull(cursor)?.takeIf { cursor < limit }
     val hasMore: Boolean get() = limit < queue.size
@@ -33,6 +35,8 @@ data class ReviewSession(
 
     fun undo() = copy(cursor = requireNotNull(last).index, added = added - if (last.added != null) 1 else 0,
         last = null, busy = false, problem = null)
+
+    fun consumedKeys() = seen + queue.take(cursor).map { it.key }
 
     fun more() = copy(limit = minOf(limit + 10, queue.size), last = null, problem = null)
 

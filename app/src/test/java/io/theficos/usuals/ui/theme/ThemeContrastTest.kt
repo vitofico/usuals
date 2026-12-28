@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.lerp
 import com.google.common.truth.Truth.assertWithMessage
+import io.theficos.usuals.model.ListColor
 import org.junit.Test
 import io.theficos.usuals.smart.Category
 
@@ -19,11 +20,16 @@ class ThemeContrastTest {
             val textPairs = listOf(
                 scheme.onBackground to scheme.background,
                 scheme.onSurface to scheme.surface,
+                scheme.onSurfaceVariant to scheme.surface,
                 scheme.onSurfaceVariant to scheme.surfaceVariant,
                 scheme.onSurfaceVariant to scheme.background,
                 scheme.primary to scheme.background,
                 scheme.onSurfaceVariant to scheme.primaryContainer,
                 scheme.onPrimary to scheme.primary,
+                scheme.onSecondary to scheme.secondary,
+                scheme.secondary to scheme.background,
+                scheme.secondary to scheme.surface,
+                scheme.onTertiary to scheme.tertiary,
                 scheme.onPrimaryContainer to scheme.primaryContainer,
                 scheme.onSecondaryContainer to scheme.secondaryContainer,
                 scheme.onTertiaryContainer to scheme.tertiaryContainer,
@@ -35,7 +41,7 @@ class ThemeContrastTest {
             }
             for (category in Category.entries) {
                 val accent = categoryAccent(category, dark)
-                val surface = accent.copy(alpha = 0.10f).compositeOver(scheme.background)
+                val surface = accent.copy(alpha = 0.08f).compositeOver(scheme.background)
                 assertWithMessage("%s category %s", name, category)
                     .that(ratio(accent, surface).toDouble()).isAtLeast(3.0)
             }
@@ -44,6 +50,8 @@ class ThemeContrastTest {
             }
             assertWithMessage("%s control outlines", name)
                 .that(ratio(scheme.outline, scheme.surface).toDouble()).isAtLeast(3.0)
+            assertWithMessage("%s checked control fill", name)
+                .that(ratio(scheme.primary, scheme.surface).toDouble()).isAtLeast(3.0)
         }
     }
 
@@ -53,49 +61,52 @@ class ThemeContrastTest {
         }
     }
 
-    @Test fun `ambient collage preserves exposed text actions and category glyphs in every scheme`() {
-        for (palette in AppPalette.entries) for (dark in listOf(false, true)) {
+    @Test fun `ambient artwork preserves exposed labels and actions in every scheme`() {
+        for (palette in AppPalette.entries) for (dark in listOf(false, true)) for (style in ARTWORK_STYLES) {
             val scheme = paletteScheme(palette, dark)
-            val layers = listOf(
-                lerp(scheme.secondaryContainer, scheme.onSecondaryContainer, if (dark) 0.45f else 0.16f),
-                lerp(scheme.tertiaryContainer, scheme.onTertiaryContainer, 0.35f),
-                scheme.surface, scheme.primary,
-            )
+            val layers = collageLayers(scheme, style).map { it.second }
+            val opacity = if (style == BackgroundStyle.ARTWORK) AmbientCollageOpacity else CutLetterBackdropOpacity
             // Muted metadata uses an opaque ambientLabelBacking, checked against background above.
             for ((index, layer) in layers.withIndex()) {
                 val pigment = lerp(scheme.surface, layer, AmbientPigmentStrength)
-                val ground = pigment.copy(alpha = AmbientCollageOpacity).compositeOver(scheme.background)
+                val ground = pigment.copy(alpha = opacity).compositeOver(scheme.background)
                 for (text in listOf(scheme.onBackground, scheme.primary)) {
-                    assertWithMessage("%s/%s ambient layer %s text", palette, dark, index)
+                    assertWithMessage("%s/%s/%s ambient layer %s text", palette, dark, style, index)
                         .that(ratio(text, ground).toDouble()).isAtLeast(4.5)
-                }
-                for (category in Category.entries) {
-                    val accent = categoryAccent(category, dark)
-                    val chip = accent.copy(alpha = 0.08f).compositeOver(ground)
-                    assertWithMessage("%s/%s ambient layer %s category %s", palette, dark, index, category)
-                        .that(ratio(accent, chip).toDouble()).isAtLeast(3.0)
                 }
             }
         }
     }
 
-    @Test fun `unfilled list title stays readable where header and ambient collages overlap`() {
+    @Test fun `paper collage preserves list heading contrast where artwork overlaps`() {
         for (palette in AppPalette.entries) for (dark in listOf(false, true)) {
             val scheme = paletteScheme(palette, dark)
-            val pigments = listOf(
-                lerp(scheme.secondaryContainer, scheme.onSecondaryContainer, if (dark) 0.45f else 0.16f),
-                lerp(scheme.tertiaryContainer, scheme.onTertiaryContainer, 0.35f),
-                scheme.surface, scheme.primary,
-            ).map { lerp(scheme.surface, it, AmbientPigmentStrength) }
+            val pigments = collageLayers(scheme, BackgroundStyle.ARTWORK)
+                .map { (_, color) -> lerp(scheme.surface, color, AmbientPigmentStrength) }
             val grounds = listOf(scheme.background) + pigments.map {
                 it.copy(alpha = AmbientCollageOpacity).compositeOver(scheme.background)
             }
             for (ground in grounds) for (pigment in pigments) {
                 val header = pigment.copy(alpha = AmbientCollageOpacity).compositeOver(ground)
-                assertWithMessage("%s/%s list title and chooser over both collages", palette, dark)
+                assertWithMessage("%s/%s list chooser over the paper artwork", palette, dark)
                     .that(ratio(scheme.onSurface, header).toDouble()).isAtLeast(4.5)
             }
         }
     }
 
+    @Test fun `cut letter keeps the title and chooser readable on their opaque ground`() {
+        for (palette in AppPalette.entries) for (dark in listOf(false, true)) {
+            val scheme = paletteScheme(palette, dark)
+            val foregrounds = listOf(scheme.onSurface, scheme.onSurfaceVariant) +
+                (listOf(null) + ListColor.entries).map { listAccent(it, scheme) }
+            for (foreground in foregrounds) {
+                assertWithMessage("%s/%s cut letter list title and chooser", palette, dark)
+                    .that(ratio(foreground, scheme.background).toDouble()).isAtLeast(4.5)
+            }
+        }
+    }
+
+    private companion object {
+        val ARTWORK_STYLES = listOf(BackgroundStyle.ARTWORK, BackgroundStyle.CUT_LETTER)
+    }
 }

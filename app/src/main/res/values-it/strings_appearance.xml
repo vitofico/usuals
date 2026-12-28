@@ -2,16 +2,21 @@
 <resources>
     <string name="appearance_title">Aspetto</string>
     <string name="appearance_hint">Scegli la tua palette. Il tema chiaro o scuro segue il dispositivo.</string>
-    <string name="appearance_plum">Prugna</string>
-    <string name="appearance_plum_description">Melanzana, champagne e carta calda.</string>
+    <string name="appearance_aubergine">Melanzana</string>
+    <string name="appearance_aubergine_description">Prugna e rosa su carta calda.</string>
+    <string name="appearance_plum_current">Stai usando Prugna.</string>
     <string name="appearance_grove">Bosco</string>
     <string name="appearance_grove_description">Verdi botanici e morbidi toni avena.</string>
+    <string name="appearance_aegean">Egeo</string>
+    <string name="appearance_aegean_description">Blu mare e terracotta su carta calda.</string>
     <string name="appearance_tide">Marea</string>
     <string name="appearance_tide_description">Blu inchiostro, vetro marino e carta fresca.</string>
     <string name="appearance_background">Stile dello sfondo</string>
     <string name="appearance_background_hint">Scegli lo sfondo indipendentemente dalla palette.</string>
     <string name="appearance_plain">Semplice</string>
     <string name="appearance_plain_description">Superfici sobrie senza illustrazioni di sfondo.</string>
-    <string name="appearance_artwork">Illustrazioni</string>
+    <string name="appearance_artwork">Collage di carta</string>
     <string name="appearance_artwork_description">Strati di carta ai bordi delle tue liste.</string>
+    <string name="appearance_cut_letter">Stampa a lettere ritagliate</string>
+    <string name="appearance_cut_letter_description">Forme sovrapposte color prugna e rosa.</string>
 </resources>

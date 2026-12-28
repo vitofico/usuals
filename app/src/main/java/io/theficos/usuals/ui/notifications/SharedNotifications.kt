@@ -76,6 +76,7 @@ class SharedNotifications(
 
     @Synchronized fun receive(account: String, page: ListChanges, baseline: Boolean) {
         bind(account)
+        if (page.lists.isEmpty() && page.removed.isEmpty()) return
         val settings = ledger.settings
         val now = clock()
         val seen = ledger.seen.toMutableMap()

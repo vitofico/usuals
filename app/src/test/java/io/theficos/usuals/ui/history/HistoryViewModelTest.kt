@@ -9,9 +9,151 @@ import java.time.Instant
 import java.time.ZoneId
 
 class HistoryViewModelTest {
+    @Test fun pastImportUsesDeviceZoneAtImportTime() = runTest(main.dispatcher) {
+        val original = java.util.TimeZone.getDefault()
+        try {
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Europe/Rome"))
+            val store = FakeHistoryStore()
+            val vm = HistoryViewModel(store, clock = { Instant.parse("2026-10-15T12:00:00Z").toEpochMilli() },
+                workDispatcher = main.dispatcher)
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("America/New_York"))
+            vm.importPast("milk", "2026-10-10")
+            assertThat(store.pasted?.second).isEqualTo(Instant.parse("2026-10-10T04:00:00Z").toEpochMilli())
+        } finally { java.util.TimeZone.setDefault(original) }
+    }
+
+    @Test fun historyRecoversAfterTemporaryNameLookupFailure() = runTest(main.dispatcher) {
+        var attempts = 0
+        val source = kotlinx.coroutines.flow.MutableStateFlow(io.theficos.usuals.model.ShoppingSnapshot("list"))
+        val store = object : ScopedHistoryStore, HistoryStore by FakeHistoryStore() {
+            override fun observeShopping() = source
+            override suspend fun listName(scope: String): String {
+                if (++attempts == 1) throw java.io.IOException()
+                return scope
+            }
+        }
+        val vm = HistoryViewModel(store, workDispatcher = main.dispatcher)
+        testScheduler.advanceTimeBy(1_001)
+        assertThat(vm.state.value.listName).isEqualTo("list")
+        source.value = source.value.copy(listId = "next")
+        assertThat(vm.state.value.listName).isEqualTo("next")
+    }
+
+    @Test fun boundaryTripCanBePartialEvenIfOnePurchaseSurvives() = runTest(main.dispatcher) {
+        val store = FakeHistoryStore()
+        store.data.value = io.theficos.usuals.model.HistorySnapshot(
+            trips = listOf(io.theficos.usuals.model.Trip("old", 1), io.theficos.usuals.model.Trip("new", 2)),
+            purchases = List(io.theficos.usuals.sync.Reducer.PURCHASE_HISTORY) { index ->
+                io.theficos.usuals.model.Purchase(io.theficos.usuals.model.ItemId("id-$index"),
+                    if (index == 0) "old" else "new", "milk", "Milk", boughtAt = index.toLong())
+            })
+        assertThat(vm(store).state.value.partialTrips).containsExactly("old")
+    }
+
     @get:Rule val main = MainDispatcherRule()
     private fun vm(store: FakeHistoryStore) = HistoryViewModel(store,
-        { Instant.parse("2026-10-15T12:00:00Z").toEpochMilli() }, ZoneId.of("UTC"))
+        { Instant.parse("2026-10-15T12:00:00Z").toEpochMilli() }, ZoneId.of("UTC"), workDispatcher = main.dispatcher)
+
+    @Test fun `double tapping past import shares one operation and retry reuses it`() = runTest(main.dispatcher) {
+        val fake = FakeHistoryStore()
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val operations = mutableListOf<String>()
+        var fail = true
+        val store = object : HistoryStore by fake {
+            override suspend fun importPast(text: String, date: Long, operationId: String, scope: String): io.theficos.usuals.model.FinishedTrip {
+                operations += operationId
+                gate.await()
+                if (fail) throw java.io.IOException()
+                return io.theficos.usuals.model.FinishedTrip(io.theficos.usuals.model.Trip(operationId, date), 1)
+            }
+        }
+        val vm = HistoryViewModel(store, workDispatcher = main.dispatcher)
+        vm.importPast("milk", "2026-01-15"); vm.importPast("milk", "2026-01-15")
+        assertThat(operations).hasSize(1)
+        assertThat(vm.state.value.importing).isTrue()
+        gate.complete(Unit)
+        fail = false
+        vm.importPast("milk", "2026-01-15")
+        assertThat(operations).hasSize(2)
+        assertThat(operations.distinct()).hasSize(1)
+        assertThat(vm.state.value.notice).isEqualTo(HistoryNotice.IMPORTED)
+    }
+
+    @Test fun `failed rebuy keeps surviving selection and never selects a different list`() = runTest(main.dispatcher) {
+        val milk = io.theficos.usuals.model.Purchase(io.theficos.usuals.model.ItemId("milk"), "trip", "milk", "Milk", boughtAt = 1)
+        val bread = milk.copy(id = io.theficos.usuals.model.ItemId("bread"), name = "Bread")
+        val snapshots = kotlinx.coroutines.flow.MutableStateFlow(io.theficos.usuals.model.ShoppingSnapshot("home", history = io.theficos.usuals.model.HistorySnapshot(purchases = listOf(milk, bread))))
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val store = object : ScopedHistoryStore, HistoryStore by FakeHistoryStore() {
+            override fun observeShopping() = snapshots
+            override suspend fun rebuy(rows: List<io.theficos.usuals.model.Purchase>, scope: String): Int { gate.await(); throw java.io.IOException() }
+        }
+        val vm = HistoryViewModel(store, workDispatcher = main.dispatcher)
+        vm.select("milk"); vm.select("bread"); vm.rebuy()
+        snapshots.value = snapshots.value.copy(history = snapshots.value.history.copy(purchases = listOf(milk)))
+        gate.complete(Unit)
+        assertThat(vm.state.value.selected).containsExactly("milk")
+        snapshots.value = snapshots.value.copy(listId = "other")
+        assertThat(vm.state.value.selected).isEmpty()
+    }
+
+    @Test fun `deletion clears selections and stats and prevents duplicate requests`() = runTest(main.dispatcher) {
+        val store = FakeHistoryStore()
+        store.data.value = io.theficos.usuals.model.HistorySnapshot(trips = listOf(io.theficos.usuals.model.Trip("trip", 1)),
+            purchases = listOf(io.theficos.usuals.model.Purchase(io.theficos.usuals.model.ItemId("milk"), "trip", "milk", "Milk", boughtAt = 1)))
+        val vm = vm(store)
+        vm.select("milk")
+        vm.deleteTrip("trip", "other")
+        assertThat(store.deletions).isEqualTo(0)
+        store.gate = kotlinx.coroutines.CompletableDeferred()
+        vm.deleteTrip("trip", ""); vm.deleteTrip("trip", "")
+        assertThat(store.deletions).isEqualTo(1)
+        store.gate!!.complete(Unit)
+        assertThat(vm.state.value.selected).isEmpty()
+        assertThat(vm.state.value.stats.shopCount).isEqualTo(0)
+        assertThat(vm.state.value.notice).isEqualTo(HistoryNotice.DELETED)
+    }
+
+    @Test fun `failed deletion preserves the shop and selection for retry`() = runTest(main.dispatcher) {
+        val store = FakeHistoryStore()
+        store.data.value = io.theficos.usuals.model.HistorySnapshot(trips = listOf(io.theficos.usuals.model.Trip("trip", 1)),
+            purchases = listOf(io.theficos.usuals.model.Purchase(io.theficos.usuals.model.ItemId("milk"), "trip", "milk", "Milk", boughtAt = 1)))
+        val vm = vm(store); vm.select("milk"); store.fail = true
+        vm.deleteTrip("trip", "")
+        assertThat(vm.state.value.notice).isEqualTo(HistoryNotice.FAILED)
+        assertThat(vm.state.value.selected).containsExactly("milk")
+        assertThat(vm.state.value.history.trips).hasSize(1)
+        store.fail = false; vm.deleteTrip("trip", "")
+        assertThat(vm.state.value.history.trips).isEmpty()
+    }
+
+    @Test fun `unsupported server leaves history intact and asks for an update`() = runTest(main.dispatcher) {
+        val fake = FakeHistoryStore()
+        fake.data.value = io.theficos.usuals.model.HistorySnapshot(trips = listOf(io.theficos.usuals.model.Trip("trip", 1)))
+        val store = object : HistoryStore by fake {
+            override suspend fun deleteTrip(tripId: String, scope: String): Boolean = throw HistoryDeletionUnsupported()
+        }
+        val vm = HistoryViewModel(store, workDispatcher = main.dispatcher)
+        vm.deleteTrip("trip", "")
+        assertThat(vm.state.value.notice).isEqualTo(HistoryNotice.DELETE_UNSUPPORTED)
+        assertThat(vm.state.value.history.trips).hasSize(1)
+        assertThat(fake.deletions).isEqualTo(0)
+    }
+
+    @Test fun `statistics follow the selected history and do not change with search`() = runTest(main.dispatcher) {
+        val history = io.theficos.usuals.model.HistorySnapshot(trips = listOf(io.theficos.usuals.model.Trip("trip", 1)),
+            purchases = listOf(io.theficos.usuals.model.Purchase(io.theficos.usuals.model.ItemId("milk"), "trip", "milk", "Milk", boughtAt = 1)))
+        val snapshots = kotlinx.coroutines.flow.MutableStateFlow(io.theficos.usuals.model.ShoppingSnapshot("home", history = history))
+        val store = object : ScopedHistoryStore, HistoryStore by FakeHistoryStore() { override fun observeShopping() = snapshots }
+        val vm = HistoryViewModel(store, clock = { 100 }, workDispatcher = main.dispatcher)
+        assertThat(vm.state.value.stats.shopCount).isEqualTo(1)
+        vm.search("no match")
+        assertThat(vm.state.value.stats.purchaseCount).isEqualTo(1)
+        snapshots.value = io.theficos.usuals.model.ShoppingSnapshot("other")
+        assertThat(vm.state.value.stats).isEqualTo(io.theficos.usuals.smart.ShoppingStats())
+        snapshots.value = io.theficos.usuals.model.ShoppingSnapshot("home", history = history.copy(trips = emptyList(), purchases = emptyList()))
+        assertThat(vm.state.value.stats.usuals).isEmpty()
+    }
 
     @Test fun `history selections are scoped and a rebuy retains the tapped destination`() = runTest(main.dispatcher) {
         val purchase = io.theficos.usuals.model.Purchase(io.theficos.usuals.model.ItemId("milk"), "trip", "milk", "Milk", boughtAt = 1)
@@ -26,7 +168,7 @@ class HistoryViewModelTest {
                 destination = scope; calls++; gate.await(); return rows.size
             }
         }
-        val vm = HistoryViewModel(store)
+        val vm = HistoryViewModel(store, workDispatcher = main.dispatcher)
         vm.select("milk")
         assertThat(vm.state.value.selected).containsExactly("milk")
         snapshots.value = snapshots.value.copy(listId = "other")
@@ -93,15 +235,34 @@ class HistoryViewModelTest {
         store.data.value = io.theficos.usuals.model.HistorySnapshot(trips = listOf(io.theficos.usuals.model.Trip("trip", 1)),
             purchases = listOf(purchase("a", "milk", milk), purchase("b", "bananas"), purchase("c", "soap")))
 
-        assertThat(HistoryViewModel(store, basket = basket).state.value.baskets).isEmpty()
+        assertThat(HistoryViewModel(store, basket = basket, workDispatcher = main.dispatcher).state.value.baskets).isEmpty()
 
         enabled = true
-        val overview = HistoryViewModel(store, basket = basket).state.value.baskets.getValue("trip")
+        val overview = HistoryViewModel(store, basket = basket, workDispatcher = main.dispatcher).state.value.baskets.getValue("trip")
         assertThat(overview.foodItems).isEqualTo(2)
         assertThat(overview.notFood).isEqualTo(1)
         assertThat(overview.processing.unprocessed).isEqualTo(2)
         assertThat(overview.processing.freshProduce).isEqualTo(1)
         // Two known items are too few to describe.
         assertThat(overview.processing.enough).isFalse()
+    }
+
+    @Test fun `selecting matching purchases keeps other shops and toggles only the matches`() = runTest(main.dispatcher) {
+        val store = FakeHistoryStore()
+        fun purchase(id: String, trip: String, name: String) = io.theficos.usuals.model.Purchase(
+            io.theficos.usuals.model.ItemId(id), trip, id, name, boughtAt = 1)
+        store.data.value = io.theficos.usuals.model.HistorySnapshot(
+            trips = listOf(io.theficos.usuals.model.Trip("A", 1), io.theficos.usuals.model.Trip("B", 2)),
+            purchases = listOf(purchase("1", "A", "Milk"), purchase("2", "B", "Apples"),
+                purchase("3", "B", "Apple juice"), purchase("4", "B", "Lemon")))
+        val vm = vm(store)
+        vm.select("1")
+        vm.search("apple")
+        vm.selectTrip("B")
+        assertThat(vm.state.value.selected).containsExactly("1", "2", "3")
+        vm.selectTrip("B")
+        assertThat(vm.state.value.selected).containsExactly("1")
+        vm.clearSelection()
+        assertThat(vm.state.value.selected).isEmpty()
     }
 }

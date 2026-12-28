@@ -1,5 +1,8 @@
 package io.theficos.usuals.di
 
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -46,12 +49,14 @@ object UsualsViewModelFactories {
                 shoppingTools = ServiceLocator.shoppingTools,
                 reminders = ServiceLocator.reminders,
                 basket = ServiceLocator.basketSource,
+                reviewAccountChanges = ServiceLocator.listSync.account.map { account -> account?.let { it.origin to it.userId } }
+                    .distinctUntilChanged().drop(1).map { Unit },
             )
         }
     }
 
     fun account(): ViewModelProvider.Factory = viewModelFactory {
-        initializer<AccountViewModel> { AccountViewModel(ServiceLocator.connectionClient, AccountWiring) }
+        initializer<AccountViewModel> { AccountViewModel(ServiceLocator.connectionClient, AccountWiring(ServiceLocator.listSync)) }
     }
     fun share(list: String): ViewModelProvider.Factory = viewModelFactory {
         initializer<ShareViewModel> { ShareViewModel(list, ServiceLocator.shareStore) }
@@ -80,16 +85,21 @@ object UsualsViewModelFactories {
                 modelProbe = ServiceLocator.modelProbe,
                 budget = ServiceLocator.modelBudget,
                 info = ServiceLocator.appInfo,
-                accountSummary = { ServiceLocator.connectionClient.current()?.let { AccountSummary(java.net.URI(it.origin).host) } },
+                accountSummary = {
+                    val client = ServiceLocator.connectionClient
+                    client.current()?.let { saved -> AccountSummary(java.net.URI(saved.origin).rawAuthority,
+                        saved.account?.takeIf { it.id == saved.userId }?.label) }
+                },
+                refreshAccount = { ServiceLocator.connectionClient.refreshAccount() },
             )
         }
     }
 }
 
 /** The account screen's session: the sync engine, and a sync as soon as a connection completes. */
-private object AccountWiring : AccountSession {
-    override suspend fun expired() = ServiceLocator.listSync.expired()
-    override suspend fun name() = ServiceLocator.listSync.name()
-    override suspend fun connected() { ServiceLocator.listSync.connected(); ServiceLocator.listSyncScheduler.request() }
-    override suspend fun signOut(force: Boolean) = ServiceLocator.listSync.signOut(force)
+private class AccountWiring(private val session: AccountSession) : AccountSession by session {
+    override suspend fun connected() {
+        session.connected()
+        ServiceLocator.listSyncScheduler.request()
+    }
 }

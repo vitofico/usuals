@@ -37,7 +37,7 @@ data class HistorySnapshot(
     val aliases: List<ItemAlias> = emptyList(),
 )
 
-data class FinishedTrip(val trip: Trip, val count: Int)
+data class FinishedTrip(val trip: Trip, val count: Int, val agedOut: Int = 0)
 
 /** One transactionally consistent local list projection. */
 data class ShoppingSnapshot(val listId: String = "", val items: List<Item> = emptyList(), val history: HistorySnapshot = HistorySnapshot(),

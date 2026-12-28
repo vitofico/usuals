@@ -33,4 +33,5 @@
     <string name="edit_name_invalid">Saisissez un nom d’article.</string>
     <string name="edit_quantity_invalid">Utilisez un nombre supérieur ou égal à 0, ou laissez vide.</string>
     <string name="edit_repeat_invalid">Utilisez un nombre entier de jours supérieur à 0, ou laissez vide.</string>
+    <string name="category_from_edits">Classer dans %1$s comme vos articles similaires de cette liste</string>
 </resources>

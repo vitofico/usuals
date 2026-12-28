@@ -13,4 +13,6 @@
     <string name="reminder_channel">Einkaufserinnerungen</string>
     <string name="reminder_notification_title">Prüfe deine Listen</string>
     <string name="reminder_notification_body">Prüfe vor dem nächsten Einkauf, was du brauchst.</string>
+    <string name="reminder_skip_one">Nächste Erinnerung auslassen</string>
+    <string name="reminder_next_date">Nächste Erinnerung · %1$s</string>
 </resources>

@@ -3,6 +3,8 @@
 package io.theficos.usuals.ui.list
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -25,9 +27,7 @@ import io.theficos.usuals.smart.Category
 @Composable
 internal fun EditItemSheet(row: ListRow, busy: Boolean, onSave: (ItemEdit) -> Unit, onDismiss: () -> Unit, onRemove: (ItemId) -> Unit, onPin: (() -> Unit)? = null, onDefer: (() -> Unit)? = null, pinned: Boolean = false, onProductInfo: (() -> Unit)? = null, onTransfer: (() -> Unit)? = null) {
     var name by rememberSaveable(row.id.value) { mutableStateOf(row.rawName) }
-    val initialAmount = remember(row.quantity) { row.quantity?.let {
-        java.math.BigDecimal.valueOf(it.amount).stripTrailingZeros().toPlainString()
-    }.orEmpty() }
+    val initialAmount = editableAmount(row.quantity, androidx.compose.ui.platform.LocalConfiguration.current.locales[0])
     var amount by rememberSaveable(row.id.value) { mutableStateOf(initialAmount) }
     var unit by rememberSaveable(row.id.value) { mutableStateOf(row.quantity?.unit ?: MeasureUnit.PIECE) }
     var category by rememberSaveable(row.id.value) { mutableStateOf(row.categoryOverride) }
@@ -37,17 +37,20 @@ internal fun EditItemSheet(row: ListRow, busy: Boolean, onSave: (ItemEdit) -> Un
     var detailsOpen by rememberSaveable(row.id.value) { mutableStateOf(row.note != null || row.store != null || row.categoryOverride != null || row.repeatEveryDays != null) }
     var actionsOpen by rememberSaveable(row.id.value) { mutableStateOf(false) }
     var removing by rememberSaveable(row.id.value) { mutableStateOf(false) }
+    var discardAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var useRepeatDetails by rememberSaveable(row.id.value) { mutableStateOf(row.useRepeatDetails) }
     var unitsOpen by remember { mutableStateOf(false) }
     var categoriesOpen by remember { mutableStateOf(false) }
-    val number = amount.replace(',', '.').toDoubleOrNull()
+    val number = parseEditableAmount(amount)
     val validAmount = amount.isBlank() || (number != null && number.isFinite() && number >= 0)
     val days = repeat.toIntOrNull()
     val validRepeat = repeat.isBlank() || (days != null && days > 0)
     val validName = name.any { it.isLetterOrDigit() }
     val changed = !validAmount || !validRepeat || name.trim() != row.rawName || note.trim().ifBlank { null } != row.note ||
         amount != initialAmount || unit != (row.quantity?.unit ?: MeasureUnit.PIECE) ||
-        category != row.categoryOverride || days != row.repeatEveryDays || store.trim().ifBlank { null } != row.store
-    ModalBottomSheet(onDismissRequest = { if (!busy) onDismiss() }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        category != row.categoryOverride || days != row.repeatEveryDays || store.trim().ifBlank { null } != row.store || useRepeatDetails != row.useRepeatDetails
+    fun leave(action: () -> Unit) { if (changed) discardAction = action else action() }
+    ModalBottomSheet(onDismissRequest = { if (!busy) leave(onDismiss) }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().imePadding()) {
             Column(Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -81,17 +84,27 @@ internal fun EditItemSheet(row: ListRow, busy: Boolean, onSave: (ItemEdit) -> Un
                             Category.entries.forEach { choice -> DropdownMenuItem(text = { Text(categoryLabel(choice)) }, onClick = { category = choice; categoriesOpen = false }) }
                         }
                     }
+                    row.categoryHint?.takeIf { category == null && name.trim() == row.rawName }?.let { hint ->
+                        TextButton(onClick = { category = hint }, enabled = !busy) {
+                            Text(stringResource(R.string.category_from_edits, categoryLabel(hint)))
+                        }
+                    }
                     OutlinedTextField(value = repeat, onValueChange = { repeat = it }, singleLine = true, enabled = !busy,
                         label = { Text(stringResource(R.string.edit_repeat_days)) }, isError = !validRepeat,
                         supportingText = { Text(stringResource(if (validRepeat) R.string.edit_repeat_hint else R.string.edit_repeat_invalid)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                    if (days != null && validRepeat) Row(Modifier.fillMaxWidth().toggleable(useRepeatDetails, enabled = !busy, role = Role.Checkbox, onValueChange = { useRepeatDetails = it }), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Checkbox(useRepeatDetails, null, enabled = !busy)
+                        Text(stringResource(R.string.repeat_use_details))
+                    }
                 }
-                onPin?.let { TextButton(onClick = it, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                onPin?.let { TextButton(onClick = it, enabled = !busy && !changed, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                     Text(stringResource(if (pinned) R.string.shopping_unpin else R.string.shopping_pin))
                 } }
+                if (onPin != null && changed) Text(stringResource(R.string.transfer_save_first), style = MaterialTheme.typography.bodyMedium)
                 DisclosureSection(stringResource(R.string.quiet_item_actions), actionsOpen, { actionsOpen = it }) {
-                    if (!row.checked) onDefer?.let { TextButton(onClick = it, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.shopping_next_time)) } }
-                    onProductInfo?.let { TextButton(onClick = it, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.product_details)) } }
+                    if (!row.checked) onDefer?.let { TextButton(onClick = { leave(it) }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.shopping_next_time)) } }
+                    onProductInfo?.let { TextButton(onClick = { leave(it) }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.product_details)) } }
                     onTransfer?.let { transfer ->
                         TextButton(onClick = transfer, enabled = !busy && !changed, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.transfer_action)) }
                         if (changed) Text(stringResource(R.string.transfer_save_first), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -105,12 +118,17 @@ internal fun EditItemSheet(row: ListRow, busy: Boolean, onSave: (ItemEdit) -> Un
             }
             HorizontalDivider()
             Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedButton(onClick = onDismiss, enabled = !busy, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text(stringResource(R.string.edit_cancel)) }
-                Button(onClick = { onSave(ItemEdit(row.id, name.trim(), number?.let { Quantity(it, unit) }, category, days, store.trim().ifBlank { null }, row.version, category != row.categoryOverride, days != row.repeatEveryDays, note.trim().ifBlank { null })) },
+                OutlinedButton(onClick = { leave(onDismiss) }, enabled = !busy, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text(stringResource(R.string.edit_cancel)) }
+                Button(onClick = { onSave(ItemEdit(row.id, name.trim(), number?.let { Quantity(it, unit) }, category, days, store.trim().ifBlank { null }, row.version, category != row.categoryOverride, days != row.repeatEveryDays, note.trim().ifBlank { null }, useRepeatDetails = useRepeatDetails && days != null, changeRepeatDetails = useRepeatDetails != row.useRepeatDetails)) },
                     enabled = validName && validAmount && validRepeat && !busy, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text(stringResource(R.string.edit_save)) }
             }
         }
     }
+    discardAction?.let { action -> AlertDialog(onDismissRequest = { discardAction = null },
+        title = { Text(stringResource(R.string.draft_discard_title)) },
+        text = { Text(stringResource(R.string.draft_discard_help)) },
+        confirmButton = { TextButton(onClick = { discardAction = null; action() }) { Text(stringResource(R.string.draft_discard)) } },
+        dismissButton = { TextButton(onClick = { discardAction = null }) { Text(stringResource(R.string.draft_keep_editing)) } }) }
     if (removing) AlertDialog(onDismissRequest = { removing = false },
         title = { Text(stringResource(R.string.quiet_item_remove_title, row.rawName)) },
         text = { Text(stringResource(R.string.quiet_item_remove_help)) },

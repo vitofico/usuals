@@ -55,7 +55,7 @@ private val UsualsShapes = Shapes(
 @Composable
 fun UsualsTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    palette: AppPalette = AppPalette.PLUM,
+    palette: AppPalette = AppPalette.AUBERGINE,
     backgroundStyle: BackgroundStyle = BackgroundStyle.ARTWORK,
     content: @Composable () -> Unit,
 ) {

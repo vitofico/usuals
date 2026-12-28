@@ -11,10 +11,12 @@
     <string name="notifications_mixed_body">Se añadieron artículos y se finalizó una compra.</string>
     <plurals name="notifications_items_body">
         <item quantity="one">Otra persona añadió %d artículo.</item>
+        <item quantity="many">Otras personas añadieron %d artículos.</item>
         <item quantity="other">Otras personas añadieron %d artículos.</item>
     </plurals>
     <plurals name="notifications_shops_body">
         <item quantity="one">Otra persona finalizó %d compra.</item>
+        <item quantity="many">Otras personas finalizaron %d compras.</item>
         <item quantity="other">Otras personas finalizaron %d compras.</item>
     </plurals>
 </resources>

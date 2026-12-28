@@ -8,7 +8,7 @@ La ricerca facoltativa su Open Food Facts identifica le confezioni e mostra marc
 
 Se vuoi, accedi al tuo server Usuals: le liste restano sincronizzate tra telefono e app web e puoi condividere qualsiasi lista con le persone che hanno un account su quel server. Colleghi il telefono scansionando un codice QR dall'app web. Il server può leggere le liste che conserva, quindi scegline uno di cui ti fidi. Il web supporta account locali o SSO configurato. Le liste di un telefono senza accesso non lo lasciano mai.
 
-Tre temi con modalità scura, guida iniziale, widget, esportazione e importazione della cronologia. Interfaccia in italiano, inglese, spagnolo, francese e tedesco.
+Temi a scelta con modalità scura, guida iniziale, widget, esportazione e importazione della cronologia. Interfaccia in italiano, inglese, spagnolo, francese e tedesco.
 
 Niente pubblicità, analisi, segnalazioni automatiche di errori o Google Play Services. Ricerca prodotti e modelli sono disattivati inizialmente. La voce usa il servizio Android scelto, che può elaborare l'audio online; la tastiera funziona offline. Le richieste di ricette e prodotti partono direttamente dal dispositivo. Il backup cloud è escluso e le credenziali non sono incluse nelle esportazioni.
 

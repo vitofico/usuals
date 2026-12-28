@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="capture_listed">Sur la liste %1$s</string>
+    <string name="capture_gap">Il manque %1$s</string>
+    <string name="capture_shortcut">Ajouter</string>
+    <string name="capture_replace">Remplacer vos modifications par le nouveau partage ?</string>
+    <string name="capture_replace_action">Remplacer</string>
+    <string name="capture_retry">Réessayer le reste</string>
+    <string name="capture_failed">Import interrompu. Enregistrés ou déjà sur la liste %1$d. Restants %2$d.</string>
+    <string name="capture_progress">Importation %1$d / %2$d</string>
+    <string name="capture_incomplete">Vérifiez le texte restant avant de l’ajouter.</string>
+    <string name="capture_excerpt">Extrait de la recette</string>
+    <string name="capture_truncated">Seuls les 30 000 premiers caractères sont affichés.</string>
+    <string name="capture_direct">Le modèle envoie cet extrait à %1$s.</string>
+    <string name="capture_routed">Le modèle envoie cet extrait via %1$s à %2$s.</string>
+    <string name="capture_local">Vérifier sur cet appareil</string>
+    <string name="capture_set_total">Fixer le total</string>
+    <string name="capture_confirm">Faire passer %1$s de %2$s à %3$s dans la liste maintenant ?</string>
+    <string name="capture_changed">Impossible de fixer le total. Vérifiez la liste actuelle et réessayez.</string>
+    <string name="capture_excerpt_count">%1$d / 30 000</string>
+    <string name="variant_barcode">Code-barres</string>
+    <string name="variant_separate">Ajouter sous un autre nom</string>
+</resources>

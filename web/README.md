@@ -125,6 +125,10 @@ A phone can also sign in without a computer at hand: it opens this site with
 
 ## Account and AI
 
+The **Account** navigation entry shows your display name, username or verified
+email while signed in. The account page also shows your login name and server,
+so you can check which account is open before sharing a list.
+
 **Account** shows **Connect a phone** first. Named sections below it hold
 **AI assistance**, **Password and sign out**, and **Active sessions**. Password
 changes are available for local accounts. Administrators get
@@ -158,7 +162,7 @@ cancellation and failures stop the stream.
 
 ## Appearance and languages
 
-Use **Preferences > Appearance** for Plum, Grove or Tide. The choice is local
+Use **Preferences > Appearance** for Aubergine, Grove, Tide or Aegean. The choice is local
 to this browser and follows system light or dark mode.
 Choose **Background style > Plain** or **Artwork** separately. Artwork is the
 default, with a faint collage along the page edge; list rows and inputs stay on
@@ -178,14 +182,41 @@ is needed any more because the lists live on the server.
 
 ## Tests
 
-From the repository root:
+From the repository root, run browser tests in Docker without a database.
 
 ```sh
-node --test web/test/*.test.mjs
+scripts/dgradle -p server webTest
 ```
+
+Run `scripts/check-ci server` for the PostgreSQL and browser gate before
+submission. [Synthetic browser journeys](../scripts/browser/README.md) cover
+the rendered interface separately.
 
 The tests use Node's built-in runner with fake transports: the change feed and
 its pause on hidden tabs, intents and their payloads, sharing permissions, the
 connect QR golden vector, legacy cleanup, locale parity and a syntax check of
 every module. See [the browser boundary](PROTOCOL.md) for what the browser relies
 on from the server.
+
+## Recovery and navigation
+
+List and account navigation use browser history. The URL contains only the view
+and selected list ID. Missing, archived or inaccessible lists fall back to an
+active list. Shopping rows remain server-held.
+
+Checks of different items queue while the server is busy. A pending row is
+marked and disabled until its result arrives; a failed check stays marked for
+retry. Finish shows the total across stores and keeps its Undo action separate
+from ordinary notices until dismissed, replaced by another finish or signed out.
+
+Item Save keeps the draft until both item and shared preference changes finish.
+A partial save explains which details are already stored. Import review supports
+name, amount, unit and note correction for every source. Confirmed batches stay
+marked as added; retries preserve IDs for requests whose response was lost.
+
+History initially mounts 30 shop summaries and only the contents of open shops;
+Show more reveals further summaries. Search still considers every shop.
+
+If personal browser preferences are damaged, List options offers recovery of
+valid sections. Recovery requires confirmation and saves the original under a
+separate local recovery key. Lists and purchases are unaffected.

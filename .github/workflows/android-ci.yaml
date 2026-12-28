@@ -19,22 +19,249 @@ jobs:
           fetch-depth: 0
       - run: scripts/check-ci secrets
   android:
-    needs: secrets-scan
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - run: scripts/check-ci android
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Type check Python release tools and tests (advisory)
+        continue-on-error: true
+        run: uv run --no-project --python 3.12 --with ty==1.3.0 --with apksigcopier==1.1.1 ty check --output-format github scripts
+      - uses: ./.github/actions/gradle-cache
+      - shell: bash
+        run: |
+          set -o pipefail
+          scripts/check-ci android-unit 2>&1 | tee android-checks.log
+          # Gradle runs as root and writes owner-only cache entries.
+          sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/gradle-caches"
+      - name: Retain unit test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: android-unit-results
+          path: |
+            android-checks.log
+            data/local/schemas/**/*.json
+            **/build/test-results/*/TEST-*.xml
+            **/build/reports/tests/**
+          if-no-files-found: error
+          retention-days: 3
+      - name: Retain paired emulator packages for device verification
+        if: ${{ github.event_name == 'pull_request' && !cancelled() && hashFiles('app/build/outputs/apk/androidTest/debug/*.apk') != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: emulator-packages
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            app/build/outputs/apk/androidTest/debug/*.apk
+          retention-days: 1
+  android-lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: ./.github/actions/gradle-cache
+      - shell: bash
+        run: |
+          set -o pipefail
+          scripts/check-ci android-lint 2>&1 | tee android-lint-checks.log
+          # Gradle runs as root and writes owner-only cache entries.
+          sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/gradle-caches"
+      - name: Retain lint results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: android-lint-results
+          path: |
+            android-lint-checks.log
+            **/build/reports/lint-results*
+          if-no-files-found: error
+          retention-days: 3
+  android-release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: ./.github/actions/gradle-cache
+      - shell: bash
+        run: |
+          set -o pipefail
+          scripts/check-ci android-release 2>&1 | tee android-release-checks.log
+          # Gradle runs as root and writes owner-only cache entries.
+          sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/gradle-caches"
+      - name: Retain release build and alignment results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: android-release-results
+          path: android-release-checks.log
+          if-no-files-found: error
+          retention-days: 3
+  device:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.body, '[device-qa]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: scripts/retry-gradle-download scripts/dgradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --no-watch-fs --no-parallel --max-workers=2
+      - run: scripts/browser/device-ci
+      - name: Collect stage names and synthetic measurements
+        if: ${{ !cancelled() }}
+        run: python3 scripts/browser/device-evidence.py "$RUNNER_TEMP" > device-summary.json
+      - name: Retain disposable device results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: device-results
+          path: device-summary.json
+          if-no-files-found: error
+          retention-days: 3
+  optimized-upgrade:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.body, '[optimized-qa]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: scripts/check-ci android-release
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: qa-base
+      - name: Assemble the PR base without signing
+        working-directory: qa-base
+        run: scripts/retry-gradle-download scripts/dgradle :app:assembleRelease --no-daemon --no-watch-fs --no-parallel --max-workers=2
+      - name: Verify offline replacement on an empty emulator with a disposable test identity
+        run: scripts/browser/device-ci --optimized
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check synthetic journeys and accessibility in Chromium
+        run: |
+          npm install --no-audit --no-fund --ignore-scripts --prefix "$RUNNER_TEMP/pilot" playwright@1.62.1 axe-core@4.11.0
+          export PLAYWRIGHT_MODULE="$RUNNER_TEMP/pilot/node_modules/playwright/index.mjs"
+          export AXE_MODULE="$RUNNER_TEMP/pilot/node_modules/axe-core/axe.min.js"
+          BROWSER_EXECUTABLE="$(command -v google-chrome)"
+          export BROWSER_EXECUTABLE
+          BROWSER_OUTPUT="$RUNNER_TEMP/browser" node scripts/browser/journeys.mjs
+      - name: Retain synthetic browser results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: browser-journeys
+          path: ${{ runner.temp }}/browser/
+          if-no-files-found: error
+          retention-days: 3
   server:
-    needs: secrets-scan
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - run: scripts/check-ci server
+      - uses: ./.github/actions/gradle-cache
+      - shell: bash
+        run: |
+          set -o pipefail
+          scripts/check-ci server 2>&1 | tee server-checks.log
+          sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/gradle-caches"
+
+      - name: Retain relay test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: relay-test-results
+          path: |
+            server-checks.log
+            **/test-results/*/TEST-*.xml
+            server/build/reports/tests/**
+          if-no-files-found: error
+          retention-days: 3
+
+      - name: Package the tested relay for operator verification
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        run: |
+          image="usuals-relay:build-$GITHUB_SHA"
+          docker build --network=none --platform linux/amd64 --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$image" -f server/Dockerfile server/build/install/usuals-relay
+          id="$(docker image inspect "$image" --format '{{.Id}}')"
+          tag="usuals-relay:sha256-${id#sha256:}"
+          docker tag "$image" "$tag"
+          docker save "$tag" | gzip > relay-image.tar.gz
+          sha256sum relay-image.tar.gz > relay-image.sha256
+          printf '%s\n' "$tag" > relay-image.tag
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        with:
+          name: relay-candidate
+          path: relay-image.*
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+
+  # Prepare both clean builds while the full CI gate runs. Pin the version
+  # date and commit timestamp across jobs, midnight and failed-job retries.
+  unsigned:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        role: [candidate, reproduction]
+    outputs:
+      candidate: ${{ steps.build.outputs.candidate }}
+      reproduction: ${{ steps.build.outputs.reproduction }}
+      timestamp: ${{ steps.plan.outputs.timestamp }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Prepare local version without pushing
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          timestamp=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at)
+          echo "timestamp=$timestamp" >> "$GITHUB_OUTPUT"
+          export GIT_AUTHOR_DATE="$timestamp" GIT_COMMITTER_DATE="$timestamp"
+          python3 scripts/auto-release.py prepare --source "$GITHUB_SHA" --date "${timestamp%%T*}" --plan "$RUNNER_TEMP/plan.json"
+          jq -r '"status=\(.status)"' "$RUNNER_TEMP/plan.json" >> "$GITHUB_OUTPUT"
+      - name: Build from the exact version commit
+        if: steps.plan.outputs.status == 'prepared'
+        id: build
+        run: |
+          tasks=()
+          if [[ '${{ matrix.role }}' == candidate ]]; then tasks+=(verifyReleaseTools); fi
+          scripts/retry-gradle-download scripts/dgradle "${tasks[@]}" :app:clean :app:assembleRelease --no-build-cache --no-daemon --no-watch-fs --no-parallel --max-workers=2
+          tag=$(jq -er .tag "$RUNNER_TEMP/plan.json")
+          python3 scripts/android-release.py --tag "$tag"
+          test "$(git rev-parse HEAD)" = "$(jq -er .commit "$RUNNER_TEMP/plan.json")"
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          apk=app/build/outputs/apk/release/app-release-unsigned.apk
+          echo "${{ matrix.role }}=$(sha256sum "$apk" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: steps.plan.outputs.status == 'prepared'
+        with:
+          name: unsigned-${{ matrix.role }}-${{ steps.build.outputs.commit }}
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+          overwrite: true
 
   release:
-    needs: [android, server]
+    needs: [secrets-scan, android, android-lint, android-release, browser, server, unsigned]
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     permissions:
       contents: write
@@ -42,4 +269,7 @@ jobs:
     uses: ./.github/workflows/release-apk.yaml
     with:
       source: ${{ github.sha }}
+      timestamp: ${{ needs.unsigned.outputs.timestamp }}
+      candidate: ${{ needs.unsigned.outputs.candidate }}
+      reproduction: ${{ needs.unsigned.outputs.reproduction }}
     secrets: inherit

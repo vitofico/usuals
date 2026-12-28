@@ -7,33 +7,47 @@ import kotlin.math.abs
 
 data class NameMatch(val item: ItemMemory, val automatic: Boolean)
 
+interface CaptureMatcher {
+    fun confirmedName(name: String): String?
+    fun candidates(name: String): List<NameMatch>
+}
+
 /** Corrections keep every word; qualifiers are never inferred or discarded. */
 class SimilarItems(private val ranker: HistoryRanker) {
-    fun confirmedName(name: String, history: HistorySnapshot, active: List<Item>): String? {
-        val normalized = Normalizer.normalize(name)
-        val aliases = history.aliases.associate { it.fromKey to it.toKey }
-        if (normalized !in aliases) return null
-        val key = ItemIdentity.resolve(normalized, aliases)
-        val names = active.filter { ItemIdentity.key(it, aliases) == key }.map { it.name } +
-            ranker.memories(history).filter { it.key == key }.map { it.name }
-        return names.firstOrNull { correction(normalized, Normalizer.normalize(it)) != null }
-    }
+    fun confirmedName(name: String, history: HistorySnapshot, active: List<Item>) = prepare(history, active).confirmedName(name)
+    fun candidates(name: String, history: HistorySnapshot, active: List<Item>) = prepare(history, active).candidates(name)
 
-    fun candidates(name: String, history: HistorySnapshot, active: List<Item>): List<NameMatch> {
-        val aliases = history.aliases.associate { it.fromKey to it.toKey }
-        val source = ItemIdentity.resolve(Normalizer.normalize(name), aliases)
-        val preferences = ItemIdentity.preferences(history.preferences, aliases)
-        val memories = (ranker.memories(history).filter { preferences[it.key]?.muted != true } + active.filterNot { it.checked }.map {
-            ItemMemory(ItemIdentity.key(it, aliases), it.name, 0, it.updatedAt)
-        }).distinctBy { it.key }
-        if (Normalizer.normalize(name) in aliases || memories.any { it.key == source }) return emptyList()
-        val ranked = memories.mapNotNull { memory ->
-            if (memory.key.startsWith("gtin:")) null
-            else correction(source, Normalizer.normalize(memory.name))?.let { memory to it }
-        }.sortedWith(compareByDescending<Pair<ItemMemory, Boolean>> { it.second }
-            .thenByDescending { it.first.purchaseCount }.thenByDescending { it.first.lastBoughtAt }.thenBy { it.first.key })
-        // Frequency breaks display ties, but never makes an ambiguous correction automatic.
-        return ranked.take(3).map { (memory, safe) -> NameMatch(memory, safe && ranked.size == 1) }
+    /** Confine this index to one capture. A fresh snapshot invalidates aliases and mutes together. */
+    fun prepare(history: HistorySnapshot, active: List<Item>) = object : CaptureMatcher {
+        private val aliases by lazy { history.aliases.associate { it.fromKey to it.toKey } }
+        private val purchased by lazy { ranker.memories(history) }
+        private val memories by lazy {
+            val preferences = ItemIdentity.preferences(history.preferences, aliases)
+            (purchased.filter { preferences[it.key]?.muted != true } + active.filterNot { it.checked }.map {
+                ItemMemory(ItemIdentity.key(it, aliases), it.name, 0, it.updatedAt)
+            }).distinctBy { it.key }.map { it to Normalizer.normalize(it.name) }
+        }
+
+        override fun confirmedName(name: String): String? {
+            val normalized = Normalizer.normalize(name)
+            if (normalized !in aliases) return null
+            val key = ItemIdentity.resolve(normalized, aliases)
+            val names = active.filter { ItemIdentity.key(it, aliases) == key }.map { it.name } +
+                purchased.filter { it.key == key }.map { it.name }
+            return names.firstOrNull { correction(normalized, Normalizer.normalize(it)) != null }
+        }
+
+        override fun candidates(name: String): List<NameMatch> {
+            val source = Normalizer.normalize(name)
+            if (source in aliases || memories.any { it.first.key == source }) return emptyList()
+            val ranked = memories.mapNotNull { (memory, normalized) ->
+                if (memory.key.startsWith("gtin:")) null
+                else correction(source, normalized)?.let { memory to it }
+            }.sortedWith(compareByDescending<Pair<ItemMemory, Boolean>> { it.second }
+                .thenByDescending { it.first.purchaseCount }.thenByDescending { it.first.lastBoughtAt }.thenBy { it.first.key })
+            // Frequency breaks display ties, but never makes an ambiguous correction automatic.
+            return ranked.take(3).map { (memory, safe) -> NameMatch(memory, safe && ranked.size == 1) }
+        }
     }
 
     private fun correction(a: String, b: String): Boolean? {

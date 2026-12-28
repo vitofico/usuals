@@ -23,7 +23,7 @@ class ListSyncScheduler(private val context: Context, private val sync: ListSync
         started = true
         // Work queued by the household relay names a worker that no longer exists.
         WorkManager.getInstance(context).run { cancelUniqueWork("shared-periodic"); cancelUniqueWork("shared-outbox") }
-        scope.launch { outgoing.distinctUntilChanged().debounce(2000).collect { if (it.isNotEmpty() && sync.account.value != null) request() } }
+        scope.launch { outgoing.newOutgoingChanges().debounce(2000).collect { if (sync.account.value != null) request() } }
         scope.launch { sync.account.map { it != null }.distinctUntilChanged().collect { signedIn ->
             val work = WorkManager.getInstance(context)
             if (signedIn) work.enqueueUniquePeriodicWork(PERIODIC, ExistingPeriodicWorkPolicy.KEEP,
@@ -31,10 +31,9 @@ class ListSyncScheduler(private val context: Context, private val sync: ListSync
             else { work.cancelUniqueWork(PERIODIC); work.cancelUniqueWork(NOW) }
         } }
     }
-    /** Syncs as soon as the network allows, after any run already queued. */
+    /** Keeps one network-constrained drain. Replacing also covers an edit arriving as a drain finishes. */
     fun request() {
-        WorkManager.getInstance(context).enqueueUniqueWork(NOW, ExistingWorkPolicy.APPEND_OR_REPLACE, OneTimeWorkRequestBuilder<ListSyncWorker>()
-            .setConstraints(network).setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS).build())
+        enqueueListSync(WorkManager.getInstance(context), network)
     }
     @Synchronized fun foreground(visible: Boolean) {
         start()
@@ -69,3 +68,18 @@ class ListSyncWorker(context: Context, parameters: WorkerParameters) : Coroutine
         return if (ServiceLocator.listSync.sync() == SyncStatus.OFFLINE) Result.retry() else Result.success()
     }
 }
+
+/** Acknowledgements remove queue entries; only newly queued identities schedule another drain. */
+internal fun Flow<List<String>>.newOutgoingChanges(): Flow<Unit> = flow {
+    var previous = emptySet<String>()
+    collect { values ->
+        val current = values.toSet()
+        val added = current.any { it !in previous }
+        previous = current
+        if (added) emit(Unit)
+    }
+}
+
+internal fun enqueueListSync(work: WorkManager, network: Constraints): Operation =
+    work.enqueueUniqueWork("lists-sync", ExistingWorkPolicy.REPLACE, OneTimeWorkRequestBuilder<ListSyncWorker>()
+        .setConstraints(network).setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS).build())

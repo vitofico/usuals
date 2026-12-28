@@ -33,6 +33,8 @@ import io.theficos.usuals.ui.scan.ScanNameSheet
 import io.theficos.usuals.ui.scan.rememberBarcodeCamera
 import io.theficos.usuals.ui.settings.SettingsScreen
 import io.theficos.usuals.ui.settings.SettingsViewModel
+import io.theficos.usuals.ui.settings.WhatsNewScreen
+import io.theficos.usuals.ui.settings.LATEST_UPDATE
 import io.theficos.usuals.ui.theme.AppPalette
 import io.theficos.usuals.ui.theme.BackgroundStyle
 
@@ -45,6 +47,7 @@ object Routes {
     const val LIST = "list"
     const val SETTINGS = "settings"
     const val ADVANCED = "advanced-settings"
+    const val WHATS_NEW = "whats-new"
     const val SCAN = "scan"
     const val HISTORY = "history"
     const val ACCOUNT = "account"
@@ -58,7 +61,7 @@ object Routes {
      * nothing, so their buttons navigated to a destination that popped itself
      * before drawing a frame, while every unit test stayed green.
      */
-    val ALL: List<String> = listOf(LIST, SETTINGS, SCAN, HISTORY, ACCOUNT, ADVANCED)
+    val ALL: List<String> = listOf(LIST, SETTINGS, SCAN, HISTORY, ACCOUNT, ADVANCED, WHATS_NEW)
 }
 
 /**
@@ -93,8 +96,10 @@ fun UsualsApp(
     shareViewModelFactory: (String) -> ViewModelProvider.Factory = UsualsViewModelFactories::share,
     sharedText: String? = null,
     openListRequest: Int = 0,
+    sharedFile: String? = null,
+    requestTyping: Boolean = false,
     onSharedTextConsumed: () -> Unit = {},
-    palette: AppPalette = AppPalette.PLUM,
+    palette: AppPalette = AppPalette.AUBERGINE,
     onPaletteChange: (AppPalette) -> Unit = {},
     rowFacts: io.theficos.usuals.ui.product.RowFactsStore? = null,
     showTutorial: Boolean = false,
@@ -109,6 +114,7 @@ fun UsualsApp(
     var receiptScope by rememberSaveable { mutableStateOf<String?>(null) }
     var receiptTrip by rememberSaveable { mutableStateOf<String?>(null) }
     var sharing by rememberSaveable { mutableStateOf<String?>(null) }
+    var openListDensityMenu by rememberSaveable { mutableStateOf(false) }
     // A camera refusal, remembered above the scan destination. Design section
     // 12 says to fall back to typed entry and not to re-prompt, and the scan
     // screen cannot keep that promise on its own: pressing back pops its entry
@@ -135,31 +141,58 @@ fun UsualsApp(
         modifier = if (touring) Modifier.clearAndSetSemantics {} else Modifier) {
 
         composable(Routes.LIST) {
+            val settings = ServiceLocator.settingsStore
+            val listDensityDiscovered by settings.listDensityDiscovered.collectAsStateWithLifecycle()
             ListScreen(
                 vm = listViewModel,
                 onOpenScan = { navController.navigate(Routes.SCAN) },
                 onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                 onOpenHistory = { navController.navigate(Routes.HISTORY) },
+                onOpenSavedShop = { trip ->
+                    navController.navigate(Routes.HISTORY)
+                    navController.currentBackStackEntry?.savedStateHandle?.set("initialTrip", trip)
+                },
                 onOpenReceipt = { trip -> receiptScope = listViewModel.state.value.directory.selected; receiptTrip = trip; navController.navigate(Routes.HISTORY) },
                 onOpenWallet = { openWallet(false) },
                 onChooseWallet = { openWallet(true) },
                 onOpenSharing = { sharing = listViewModel.state.value.directory.selected },
                 onOpenAccount = { navController.navigate(Routes.ACCOUNT) },
                 sharedText = sharedText?.takeIf { accountLink == null },
+                sharedFile = sharedFile,
+                requestTyping = requestTyping,
+                onEnableScanLookup = { settings.setScanLookupEnabled(true) },
                 onSharedTextConsumed = onSharedTextConsumed,
+                openListDensityMenu = openListDensityMenu,
+                onListDensityMenuOpened = { openListDensityMenu = false },
+                listDensityIsNew = !listDensityDiscovered,
+                onListDensityDiscovered = settings::markListDensityDiscovered,
             )
         }
 
         composable(Routes.SETTINGS) {
             val factory = remember(settingsViewModelFactory) { settingsViewModelFactory() }
             val vm: SettingsViewModel = viewModel(factory = factory)
-            SettingsScreen(vm = vm, onBack = { navController.popBackStack() },
+            val seen by ServiceLocator.settingsStore.whatsNewSeen.collectAsStateWithLifecycle()
+            SettingsScreen(vm = vm, speechPreferences = ServiceLocator.speechPreferences, onBack = { navController.popBackStack() },
                 onOpenTutorial = { tutorialSession++; tutorialRequested = true },
                 onOpenAccount = { navController.navigate(Routes.ACCOUNT) },
                 onOpenAdvanced = { navController.navigate(Routes.ADVANCED) },
+                onOpenWhatsNew = { navController.navigate(Routes.WHATS_NEW) { launchSingleTop = true } },
+                whatsNewUnread = seen != LATEST_UPDATE,
                 palette = palette, onPaletteChange = onPaletteChange, rowFacts = rowFacts,
                 backgroundStyle = backgroundStyle, onBackgroundStyleChange = onBackgroundStyleChange,
                 notifications = ServiceLocator.sharedNotifications, reminders = ServiceLocator.reminders)
+        }
+
+        composable(Routes.WHATS_NEW) {
+            LaunchedEffect(Unit) { ServiceLocator.settingsStore.markWhatsNewSeen(LATEST_UPDATE) }
+            WhatsNewScreen(
+                onBack = { navController.popBackStack() },
+                onFindListDensity = {
+                    openListDensityMenu = true
+                    navController.popBackStack(Routes.LIST, inclusive = false)
+                },
+            )
         }
 
         composable(Routes.ADVANCED) {
@@ -170,9 +203,9 @@ fun UsualsApp(
         composable(Routes.ACCOUNT) {
             val factory = remember(accountViewModelFactory) { accountViewModelFactory() }
             val vm: io.theficos.usuals.ui.account.AccountViewModel = viewModel(factory = factory)
-            io.theficos.usuals.ui.account.AccountScreen(vm, { navController.popBackStack() }, link = accountLink, onLinkConsumed = onSharedTextConsumed)
+            io.theficos.usuals.ui.account.AccountScreen(vm, { navController.popBackStack() }, onExport = { navController.navigate(Routes.HISTORY) }, link = accountLink, onLinkConsumed = onSharedTextConsumed)
         }
-        composable(Routes.HISTORY) {
+        composable(Routes.HISTORY) { entry ->
             val factory = remember(historyViewModelFactory) { historyViewModelFactory() }
             val vm: HistoryViewModel = viewModel(factory = factory)
             val historyState by vm.state.collectAsState()
@@ -182,7 +215,7 @@ fun UsualsApp(
                     receiptTrip = null
                 }
             }
-            HistoryScreen(vm = vm, onBack = { navController.popBackStack() })
+            HistoryScreen(vm = vm, initialTrip = entry.savedStateHandle.get<String>("initialTrip"), onBack = { navController.popBackStack() })
         }
 
         composable(Routes.SCAN) {
@@ -213,13 +246,13 @@ fun UsualsApp(
             listState.scanNames.firstOrNull()?.let { offer ->
                 ScanNameSheet(
                     offer, listState.scanNames.size, listState.busy,
-                    { name -> listViewModel.onConfirmScanName(offer.gtin, name) },
+                    { name, quantity -> listViewModel.onConfirmScanName(offer.gtin, name, quantity) },
                     { listViewModel.onSkipScanName(offer.gtin) }, listViewModel::onSkipScanNames,
-                    onEnableLookup = if (lookupState.loaded) ({
+                    onEnableLookup = if (lookupState.loaded) ({ draft ->
                         settings.setScanLookup(true)
-                        listViewModel.onRetryScanName(offer.gtin)
+                        listViewModel.onRetryScanName(offer.gtin, draft)
                     }) else null,
-                    onRetry = { listViewModel.onRetryScanName(offer.gtin) },
+                    onRetry = { draft -> listViewModel.onRetryScanName(offer.gtin, draft) },
                 )
             }
         }

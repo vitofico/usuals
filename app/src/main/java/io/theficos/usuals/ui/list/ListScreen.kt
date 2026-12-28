@@ -42,9 +42,11 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.graphicsLayer
-import io.theficos.usuals.ui.theme.AmbientCollageOpacity
+import io.theficos.usuals.ui.theme.ListHeaderArtwork
+import io.theficos.usuals.ui.theme.BackgroundStyle
+import io.theficos.usuals.ui.theme.LocalBackgroundStyle
 import io.theficos.usuals.ui.theme.categoryAccent
 import io.theficos.usuals.ui.theme.ambientLabelBacking
 import io.theficos.usuals.ui.NutriScoreChip
@@ -58,6 +60,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import io.theficos.usuals.smart.Category
@@ -83,11 +86,14 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.PlaylistAddCheck
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.rounded.Check
@@ -121,12 +127,30 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.testTag
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.theficos.usuals.ui.shopping.ListDensity
 import io.theficos.usuals.ui.shopping.categoryOrder
 import io.theficos.usuals.R
 import io.theficos.usuals.model.Quantity
@@ -152,8 +176,15 @@ data class ListActions(
     val onRestoreDeferred: (ListRow) -> Unit = {},
     val onShoppingTools: () -> Unit = {},
     val onShoppingMode: () -> Unit = {},
+    val onListDensity: (ListDensity) -> Unit = {},
+    val onAutomaticDensity: () -> Unit = {},
+    val onListDensityOpened: () -> Unit = {},
+    val openListDensityMenu: Boolean = false,
+    val onListDensityMenuOpened: () -> Unit = {},
+    val listDensityIsNew: Boolean = false,
     val onCaptureStart: () -> Unit = {},
     val onCaptureEnd: () -> Unit = {},
+    val onCaptureCancel: () -> Unit = {},
     val onType: () -> Unit = {},
     val onDraftChange: (String) -> Unit = {},
     val onDraftSubmit: () -> Unit = {},
@@ -167,7 +198,7 @@ data class ListActions(
     val onSwipeRemoveRow: ((ListRow) -> Unit)? = null,
     val onUndoSwipeRemoval: (Long) -> Unit = {},
     val onCommitSwipeRemoval: (Long) -> Unit = {},
-    val onHintRow: ((ListRow) -> Unit)? = null,
+    val onHintRow: (ListRow) -> Unit = {},
     val onDismissEdit: () -> Unit = {},
     val onProductInfo: (ListRow) -> Unit = {},
     val onDismissProduct: () -> Unit = {},
@@ -178,13 +209,18 @@ data class ListActions(
     val onDismissTransfer: () -> Unit = {},
     val onDismissTransferResult: () -> Unit = {},
     val onStoreFilter: (String?) -> Unit = {},
-    val onConfirmScanName: (io.theficos.usuals.model.Gtin, String) -> Unit = { _, _ -> },
+    val onConfirmScanName: (io.theficos.usuals.model.Gtin, String, Quantity?) -> Unit = { _, _, _ -> },
     val onSkipScanName: (io.theficos.usuals.model.Gtin) -> Unit = {},
     val onSkipScanNames: () -> Unit = {},
+    val onEnableScanLookup: (() -> Unit)? = null,
+    val onRetryScanName: (io.theficos.usuals.model.Gtin, io.theficos.usuals.ui.scan.ScanNameDraft) -> Unit = { _, _ -> },
     val onOpenRecipe: () -> Unit = {},
     val onRecipeUrl: (String) -> Unit = {},
     val onReadRecipe: () -> Unit = {},
     val onRecipeModel: () -> Unit = {},
+    val onRecipeExcerpt: (String) -> Unit = {},
+    val onReviewExcerpt: () -> Unit = {},
+    val onRecipeSetTotal: (io.theficos.usuals.recipe.IngredientReview) -> Unit = {},
     val onRecipeSource: (io.theficos.usuals.ui.recipe.RecipeSource) -> Unit = {},
     val onRecipeMarkdown: (String) -> Unit = {},
     val onReadRecipeMarkdown: () -> Unit = {},
@@ -194,10 +230,13 @@ data class ListActions(
     val onReleaseRecipePhoto: (String) -> Unit = {},
     val onRecipeFileFailure: () -> Unit = {},
     val onEmojiQuantities: (Boolean) -> Unit = {},
+    val onRecipeChoose: (Int) -> Unit = {},
+    val onRecipeEdit: (Int, io.theficos.usuals.parse.ParsedItem) -> Unit = { _, _ -> },
+    val onRecipePantry: (String, Boolean) -> Unit = { _, _ -> },
+    val onRecipeScale: (Double) -> Unit = {},
     val onRecipeToggle: (Int) -> Unit = {},
     val onAddRecipe: () -> Unit = {},
     val onDismissRecipe: () -> Unit = {},
-    val onQuantityHint: (ItemId) -> Unit = {},
     val onCaptureMatchSelect: (ItemId, String?) -> Unit = { _, _ -> },
     val onApplyCaptureMatches: () -> Unit = {},
     val onKeepCaptureWording: () -> Unit = {},
@@ -206,6 +245,8 @@ data class ListActions(
     val onOpenReview: () -> Unit = {},
     val onCloseReview: () -> Unit = {},
     val onAddReview: () -> Unit = {},
+    val onAddReviewQuantity: () -> Unit = {},
+    val onResumeReview: (Boolean) -> Unit = {},
     val onSkipReview: () -> Unit = {},
     val onUndoReview: () -> Unit = {},
     val onMoreReview: () -> Unit = {},
@@ -216,11 +257,14 @@ data class ListActions(
     val onOpenScan: () -> Unit = {},
     val onOpenSettings: () -> Unit = {},
     val onOpenAccount: () -> Unit = {},
+    val onDismissRemovalNotice: () -> Unit = {},
     val onDismissConflict: (String) -> Unit = {},
+    val onAddVariant: (String, String, String) -> Unit = { _, _, _ -> },
     val onReviewConflict: (ListConflict) -> Unit = {},
     val onSelectList: (String) -> Unit = {},
     val onCreateList: (String) -> Unit = {},
     val onOpenHistory: () -> Unit = {},
+    val onOpenSavedShop: (String) -> Unit = {},
     val onOpenWallet: () -> Unit = {},
     val onOpenReceipt: (String) -> Unit = {},
     val onShareList: () -> Unit = {},
@@ -237,8 +281,7 @@ data class ListActions(
     val onDismissPrompt: () -> Unit = {},
     val onDismissFinished: () -> Unit = {},
     val onDismissHistoryError: () -> Unit = {},
-    val onRemoveItems: (Set<ItemId>) -> Unit = {},
-    val onClearItems: () -> Unit = {},
+    val onClearItems: (ClearTarget) -> Unit = {},
 )
 
 /**
@@ -259,15 +302,38 @@ fun ListScreen(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
     sharedText: String? = null,
+    sharedFile: String? = null,
+    requestTyping: Boolean = false,
+    onEnableScanLookup: (() -> Unit)? = null,
     onSharedTextConsumed: () -> Unit = {},
     onOpenHistory: () -> Unit = {},
+    onOpenSavedShop: (String) -> Unit = {},
     onOpenSharing: () -> Unit = {},
     onOpenAccount: () -> Unit = {},
     onOpenWallet: () -> Unit = {},
     onChooseWallet: () -> Unit = {},
     onOpenReceipt: (String) -> Unit = {},
+    openListDensityMenu: Boolean = false,
+    onListDensityMenuOpened: () -> Unit = {},
+    listDensityIsNew: Boolean = false,
+    onListDensityDiscovered: () -> Unit = {},
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val imports by vm.imports.collectAsStateWithLifecycle()
+    imports.firstOrNull()?.let { job ->
+        if (job.failed) AlertDialog(
+            onDismissRequest = {},
+            text = { Text(stringResource(R.string.capture_failed, job.done, job.rows.size - job.done)) },
+            confirmButton = { TextButton(onClick = { vm.resolveImport(true) }) { Text(stringResource(R.string.capture_retry)) } },
+            dismissButton = { TextButton(onClick = { vm.resolveImport(false) }) { Text(stringResource(R.string.edit_cancel)) } },
+        ) else if (job.rows.size > 100) {
+            androidx.compose.ui.window.Popup(alignment = Alignment.TopCenter) {
+                androidx.compose.material3.Surface {
+                    Text(stringResource(R.string.capture_progress, job.done, job.rows.size), Modifier.padding(12.dp))
+                }
+            }
+        }
+    }
     val context = LocalContext.current
     var toolsOpen by rememberSaveable { mutableStateOf(false) }
     var packsOpen by rememberSaveable { mutableStateOf(false) }
@@ -287,9 +353,12 @@ fun ListScreen(
     var microphoneAsked by rememberSaveable { mutableStateOf(false) }
     val owner = LocalLifecycleOwner.current
     DisposableEffect(owner, vm) {
-        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) vm.onOpened() }
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) vm.onOpened()
+            if (event == Lifecycle.Event.ON_PAUSE) vm.onCaptureCancel()
+        }
         owner.lifecycle.addObserver(observer)
-        onDispose { owner.lifecycle.removeObserver(observer) }
+        onDispose { owner.lifecycle.removeObserver(observer); vm.onCaptureCancel() }
     }
 
     DisposableEffect(owner, view, state.personal.mode, state.personal.keepAwake) {
@@ -307,9 +376,26 @@ fun ListScreen(
         ActivityResultContracts.RequestPermission(),
     ) { granted -> if (!granted) vm.onSpeechUnavailable() }
 
-    LaunchedEffect(sharedText) {
-        if (!sharedText.isNullOrBlank()) {
-            vm.onSharedText(sharedText)
+    fun consumeIncoming() {
+        if (sharedFile != null) {
+            vm.onOpenRecipe()
+            vm.onRecipeMarkdownFile(sharedFile)
+        } else if (!sharedText.isNullOrBlank()) vm.onSharedText(sharedText)
+        onSharedTextConsumed()
+    }
+    // Cold-start shares wait until the directory and shopping snapshot agree on the destination.
+    val destinationReady = !state.busy && vm.hasCaptureDestination()
+    if (destinationReady && (!sharedText.isNullOrBlank() || sharedFile != null)) {
+        if (vm.hasActiveImportOrEdit()) {
+            AlertDialog(onDismissRequest = onSharedTextConsumed,
+                text = { Text(stringResource(R.string.capture_replace)) },
+                confirmButton = { TextButton(onClick = { consumeIncoming() }, enabled = !state.busy) { Text(stringResource(R.string.capture_replace_action)) } },
+                dismissButton = { TextButton(onClick = onSharedTextConsumed) { Text(stringResource(R.string.draft_keep_editing)) } })
+        } else LaunchedEffect(sharedText, sharedFile) { consumeIncoming() }
+    }
+    LaunchedEffect(requestTyping, state.directory.selected, destinationReady) {
+        if (requestTyping && destinationReady && state.directory.selected.isNotBlank()) {
+            if (!vm.hasActiveImportOrEdit() && state.capture == CaptureState.Idle) vm.onType()
             onSharedTextConsumed()
         }
     }
@@ -322,6 +408,12 @@ fun ListScreen(
             shoppingMode = state.personal.mode,
             onShoppingTools = { toolsOpen = true },
             onShoppingMode = { vm.updateShoppingTools { it.mode(!it.state.value.mode) } },
+            onAutomaticDensity = { vm.updateShoppingTools { it.listDensity(null) } },
+            onListDensity = { density -> vm.updateShoppingTools { it.listDensity(density) } },
+            onListDensityOpened = onListDensityDiscovered,
+            openListDensityMenu = openListDensityMenu,
+            onListDensityMenuOpened = onListDensityMenuOpened,
+            listDensityIsNew = listDensityIsNew,
             onPin = vm::onPin, onDefer = vm::onDefer, onRestoreDeferred = vm::onRestoreDeferred,
             onCaptureStart = {
                 val granted = ContextCompat.checkSelfPermission(
@@ -329,7 +421,8 @@ fun ListScreen(
                     Manifest.permission.RECORD_AUDIO,
                 ) == PackageManager.PERMISSION_GRANTED
                 when {
-                    granted -> vm.onCaptureStart()
+                    state.speechRoute == SpeechRoute.UNAVAILABLE -> vm.onType()
+                    granted -> vm.onMicrophoneGranted()
                     !microphoneAsked -> {
                         microphoneAsked = true
                         microphone.launch(Manifest.permission.RECORD_AUDIO)
@@ -338,6 +431,7 @@ fun ListScreen(
                 }
             },
             onCaptureEnd = vm::onCaptureEnd,
+            onCaptureCancel = vm::onCaptureCancel,
             onType = vm::onType,
             onDraftChange = vm::onDraftChange,
             onDraftSubmit = vm::onDraftSubmit,
@@ -366,19 +460,25 @@ fun ListScreen(
             onOpenReview = vm::onOpenReview,
             onCloseReview = vm::onCloseReview,
             onAddReview = vm::onAddReview,
+            onAddReviewQuantity = vm::onAddReviewQuantity,
+            onResumeReview = vm::onResumeReview,
             onSkipReview = vm::onSkipReview,
             onUndoReview = vm::onUndoReview,
             onMoreReview = vm::onMoreReview,
             onMuteReview = vm::onMuteReview,
-            onQuantityHint = vm::onQuantityHint,
             onStoreFilter = vm::onStoreFilter,
             onConfirmScanName = vm::onConfirmScanName,
             onSkipScanName = vm::onSkipScanName,
             onSkipScanNames = vm::onSkipScanNames,
+            onEnableScanLookup = onEnableScanLookup,
+            onRetryScanName = vm::onRetryScanName,
             onOpenRecipe = { vm.onOpenRecipe() },
             onRecipeUrl = vm::onRecipeUrl,
             onReadRecipe = vm::onReadRecipe,
             onRecipeModel = vm::onRecipeModel,
+            onRecipeExcerpt = vm::onRecipeExcerpt,
+            onReviewExcerpt = vm::onReviewExcerpt,
+            onRecipeSetTotal = vm::onRecipeSetTotal,
             onRecipeSource = vm::onRecipeSource,
             onRecipeMarkdown = vm::onRecipeMarkdown,
             onReadRecipeMarkdown = vm::onReadRecipeMarkdown,
@@ -388,6 +488,8 @@ fun ListScreen(
             onReleaseRecipePhoto = vm::releaseRecipePhoto,
             onRecipeFileFailure = vm::onRecipeFileFailure,
             onEmojiQuantities = vm::onEmojiQuantities,
+            onRecipeChoose = vm::onRecipeChoose, onRecipeEdit = vm::onRecipeEdit,
+            onRecipePantry = vm::onRecipePantry, onRecipeScale = vm::onRecipeScale,
             onRecipeToggle = vm::onRecipeToggle,
             onAddRecipe = vm::onAddRecipe,
             onDismissRecipe = vm::onDismissRecipe,
@@ -401,10 +503,13 @@ fun ListScreen(
             onOpenSettings = onOpenSettings,
             onOpenAccount = onOpenAccount,
             onOpenHistory = onOpenHistory,
+            onOpenSavedShop = onOpenSavedShop,
             onOpenWallet = onOpenWallet,
             onOpenReceipt = onOpenReceipt,
             onSelectList = vm::onSelectList,
+            onDismissRemovalNotice = vm::onDismissRemovalNotice,
             onDismissConflict = vm::onDismissConflict,
+            onAddVariant = vm::onAddVariant,
             onReviewConflict = vm::onReviewConflict,
             onCreateList = vm::onCreateList,
             onShareList = onOpenSharing,
@@ -415,10 +520,7 @@ fun ListScreen(
             onArchiveList = vm::onArchiveList,
             onShareText = {
                 val text = (state.pending + state.deferred + state.checked).joinToString("\n") { row ->
-                    context.getString(
-                        if (row.checked) R.string.share_checked_item else R.string.share_open_item,
-                        row.name, row.quantity?.let { formatQuantity(context, it) }.orEmpty(),
-                    ).trim()
+                    shareLine(context, row)
                 }
                 context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
@@ -431,7 +533,6 @@ fun ListScreen(
             onDismissPrompt = vm::onDismissPrompt,
             onDismissFinished = vm::onDismissFinished,
             onDismissHistoryError = vm::onDismissHistoryError,
-            onRemoveItems = vm::onRemoveItems,
             onClearItems = vm::onClearItems,
         ),
         modifier = modifier,
@@ -509,71 +610,138 @@ fun ListContent(
         actions.onRecipeToggle, actions.onAddRecipe, actions.onDismissRecipe,
         actions.onRecipeSource, actions.onRecipeMarkdown, actions.onReadRecipeMarkdown, actions.onRecipeMarkdownFile,
         actions.onRecipePhoto, actions.onCreateRecipePhoto, actions.onReleaseRecipePhoto, actions.onRecipeFileFailure,
-        state.personal.emojiQuantities, actions.onEmojiQuantities) }
+        state.personal.emojiQuantities, actions.onEmojiQuantities,
+        onExcerpt = actions.onRecipeExcerpt, onReviewExcerpt = actions.onReviewExcerpt, onSetTotal = actions.onRecipeSetTotal,
+        onChoose = actions.onRecipeChoose, onEdit = actions.onRecipeEdit, onPantry = actions.onRecipePantry, onScale = actions.onRecipeScale) }
     if (state.productInfo == null && state.recipe == null && state.editing == null && state.transfer == null && state.transferResult == null) state.scanNames.firstOrNull()?.let {
-        ScanNameSheet(it, state.scanNames.size, state.busy, { name -> actions.onConfirmScanName(it.gtin, name) },
-            { actions.onSkipScanName(it.gtin) }, actions.onSkipScanNames)
+        ScanNameSheet(it, state.scanNames.size, state.busy, { name, quantity -> actions.onConfirmScanName(it.gtin, name, quantity) },
+            { actions.onSkipScanName(it.gtin) }, actions.onSkipScanNames,
+            onEnableLookup = actions.onEnableScanLookup?.let { enable ->
+                { draft -> enable(); actions.onRetryScanName(it.gtin, draft) }
+            },
+            onRetry = { draft -> actions.onRetryScanName(it.gtin, draft) })
     }
     SmartAssistanceDialogs(state, actions)
     ListHistoryDialogs(state, actions)
     state.review?.let { ReviewSheet(it, actions.onCloseReview, actions.onAddReview, actions.onSkipReview,
-        actions.onUndoReview, actions.onMoreReview, actions.onMuteReview) }
+        actions.onUndoReview, actions.onMoreReview, actions.onMuteReview, actions.onAddReviewQuantity, actions.onResumeReview) }
     val typing = state.capture as? CaptureState.Typing
+    var showDensity by rememberSaveable { mutableStateOf(false) }
+    var previewDensity by rememberSaveable { mutableStateOf<ListDensity?>(null) }
+    val density = previewDensity ?: state.personal.effectiveListDensity
+    val listState = rememberLazyListState()
+    if (showDensity) {
+        ListDensitySheet(
+            density = density,
+            onPreview = {
+                if (it != density) listState.requestScrollToItem(listState.firstVisibleItemIndex)
+                previewDensity = it
+            },
+            onAutomatic = {
+                previewDensity = null
+                showDensity = false
+                actions.onAutomaticDensity()
+            },
+            onDismiss = {
+                previewDensity?.let(actions.onListDensity)
+                previewDensity = null
+                showDensity = false
+            },
+        )
+    }
     BackHandler(enabled = typing != null) { actions.onDraftDismiss() }
 
     Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
       Box(Modifier.fillMaxSize()) {
         io.theficos.usuals.ui.theme.BrandBackdrop(Modifier.matchParentSize())
         // The window draws behind the system bars and the keyboard, so the list keeps clear of all three.
-        Column(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
-          Column(modifier = Modifier.weight(1f).closesDraft(typing != null, actions.onDraftDismiss)) {
+        BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+          val availableHeight = maxHeight
+          val sideBySide = typing == null && maxWidth >= 600.dp && availableHeight < 500.dp
+          val header: @Composable () -> Unit = {
             ListHeaderBar(
                 header = state.header,
+                shoppingRemaining = state.pending.size.takeIf { state.personal.mode },
+                selectedStore = state.selectedStore,
                 directory = state.directory,
                 busy = state.busy || state.matchingBusy || state.capture != CaptureState.Idle,
                 actions = actions,
                 compact = typing != null || state.personal.mode,
                 typing = typing != null,
                 showReview = !state.personal.mode && state.reviewCandidates.isNotEmpty(),
-                onFinish = state.checked.takeIf { it.isNotEmpty() }?.let { rows ->
-                    { actions.onFinishRows?.invoke(rows, null) ?: actions.onFinishShop(null) }
-                },
+                onOpenDensity = { showDensity = true; actions.onListDensityOpened() },
             )
             if (typing == null) {
                 if (state.personal.mode) ShoppingModeBar(actions.onShoppingMode)
-                val usefulFilter = state.stores.size > 1 || state.selectedStore != null ||
-                    (state.stores.isNotEmpty() && (state.pending + state.checked + state.deferred).any { it.store == null })
-                if (usefulFilter) StoreFilter(state.stores, state.selectedStore, actions.onStoreFilter)
+                if (state.stores.isNotEmpty() || state.selectedStore != null) {
+                    StoreFilter(state.stores, state.selectedStore, actions.onStoreFilter)
+                }
             }
+          }
+          val groceries: @Composable () -> Unit = {
             val partial = (state.capture as? CaptureState.Listening)?.partial.orEmpty()
-            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val rowSpace = (maxWidth - 40.dp).value / LocalDensity.current.fontScale
                 if (state.isEmpty && partial.isBlank() && state.captureMatches.isEmpty()) {
                     if (typing == null) {
-                        if (state.finishedTrip == null) {
-                            if (state.selectedStore == null) EmptyInstruction() else Text(stringResource(R.string.store_empty), modifier = Modifier.padding(20.dp))
+                        if (state.finishedTrip == null || state.selectedStore != null) {
+                            if (state.selectedStore == null) EmptyInstruction() else Text(stringResource(R.string.store_empty), modifier = Modifier.verticalScroll(rememberScrollState()).padding(20.dp))
                         }
                     }
                 } else {
-                    ItemList(state = state, partial = partial, actions = actions)
+                    ItemList(state = state, partial = partial, actions = actions, density = density, listState = listState, rowSpace = rowSpace)
                 }
             }
 
-            ShopCompletion(state, actions)
-
           }
+          val controls: @Composable () -> Unit = {
+            if (typing == null) ShopCompletion(state, actions)
             SnackbarHost(removalSnackbar, Modifier.fillMaxWidth().testTag("swipe_removal_snackbar"))
-            if (state.personal.mode && state.checked.isNotEmpty()) {
-                Surface(color = MaterialTheme.colorScheme.surface) {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
-                        Text(stringResource(R.string.finish_explained), style = MaterialTheme.typography.bodySmall)
-                        Button(onClick = { actions.onFinishRows?.invoke(state.checked, null) ?: actions.onFinishShop(null) }, enabled = !state.busy,
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("shopping_finish")) { Text(stringResource(R.string.finish_shop)) }
+            if (typing == null && state.checked.isNotEmpty()) {
+                Button(
+                    onClick = {
+                        val ids = state.checked.map { it.id }.toSet()
+                        actions.onFinishRows?.invoke(state.checked, ids) ?: actions.onFinishShop(ids)
+                    },
+                    enabled = !state.busy && !state.matchingBusy && state.capture == CaptureState.Idle,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).heightIn(min = 48.dp)
+                        .testTag("shopping_finish"),
+                ) {
+                    if (state.pending.isEmpty() && state.deferred.isEmpty()) {
+                        Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
                     }
+                    Text(stringResource(R.string.finish_shop_count, state.checked.size))
                 }
-            } else CaptureBand(capture = state.capture, actions = actions.copy(onMuteAutocomplete = { memory ->
+            }
+            CaptureBand(capture = state.capture, speechRoute = state.speechRoute, actions = actions.copy(onMuteAutocomplete = { memory ->
                 if (memory.key in state.repeatSuggestionKeys) repeatToMute = memory
                 else actions.onMuteAutocomplete(memory)
             }), autocomplete = state.autocomplete)
+          }
+          // Reserve list space even with a stacked dock, an active store and a completed trip.
+          // In landscape, checking another grocery must never require scrolling past capture.
+          val listArea: @Composable (Modifier) -> Unit = { area ->
+              Column(area.closesDraft(typing != null, actions.onDraftDismiss)) {
+                  Column(Modifier.fillMaxWidth().heightIn(max = availableHeight * 0.39f)
+                      .verticalScroll(rememberScrollState())) { header() }
+                  Box(Modifier.weight(1f).fillMaxWidth()) { groceries() }
+              }
+          }
+          if (sideBySide) {
+              Row(Modifier.fillMaxSize()) {
+                  listArea(Modifier.weight(0.56f).fillMaxHeight())
+                  Column(Modifier.weight(0.44f).fillMaxHeight().verticalScroll(rememberScrollState()),
+                      verticalArrangement = Arrangement.Bottom) { controls() }
+              }
+          } else {
+              Column(Modifier.fillMaxSize()) {
+                  listArea(Modifier.weight(1f).fillMaxWidth())
+                  val dockHeight = if (typing != null) 0.77f else 0.43f
+                  Column(Modifier.fillMaxWidth().heightIn(max = availableHeight * dockHeight)
+                      .verticalScroll(rememberScrollState())) { controls() }
+              }
+          }
         }
       }
     }
@@ -603,41 +771,60 @@ private fun ShoppingModeBar(onStop: () -> Unit) {
 }
 
 @Composable
-private fun ListHeaderBar(header: ListHeader, directory: ListDirectory, busy: Boolean, actions: ListActions, compact: Boolean, typing: Boolean, showReview: Boolean, onFinish: (() -> Unit)?) {
+private fun ListHeaderBar(header: ListHeader, shoppingRemaining: Int?, selectedStore: String?, directory: ListDirectory, busy: Boolean, actions: ListActions, compact: Boolean, typing: Boolean, showReview: Boolean, onOpenDensity: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
+    val cutLetterArtwork = LocalBackgroundStyle.current == BackgroundStyle.CUT_LETTER
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
         .clip(RoundedCornerShape(20.dp))) {
-        if (io.theficos.usuals.ui.theme.LocalBackgroundStyle.current == io.theficos.usuals.ui.theme.BackgroundStyle.ARTWORK) Box(Modifier.matchParentSize()) {
-            io.theficos.usuals.ui.theme.BrandCollage(Modifier.align(Alignment.CenterEnd)
-                .offset(x = 34.dp, y = (-8).dp)
-                .size(width = if (compact) 210.dp else 260.dp, height = if (compact) 146.dp else 181.dp)
-                .graphicsLayer { alpha = AmbientCollageOpacity })
-        }
-        Row(verticalAlignment = Alignment.Top, modifier = Modifier.fillMaxWidth()
-            .heightIn(min = when { typing -> 56.dp; compact -> 72.dp; else -> 80.dp })
-            .padding(horizontal = 12.dp, vertical = if (compact) 2.dp else 6.dp)) {
-            Column(Modifier.weight(1f)) {
-                NamedListPicker(header.name, directory, busy, actions, compact)
-                if (!typing) Text(pluralStringResource(R.plurals.list_item_count, header.itemCount, header.itemCount),
-                    modifier = Modifier.ambientLabelBacking().padding(end = 4.dp),
-                    style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+        Box {
+            if (!cutLetterArtwork) ListHeaderArtwork(Modifier.matchParentSize(), compact)
+            val controlsBacking = if (cutLetterArtwork) Modifier.background(colors.background) else Modifier
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()
+                .then(controlsBacking)
+                .heightIn(min = when { typing -> 56.dp; compact -> 72.dp; cutLetterArtwork -> 66.dp; else -> 80.dp })
+                .padding(horizontal = 12.dp, vertical = if (compact) 2.dp else 6.dp)) {
+                val narrow = maxWidth < 326.dp || LocalDensity.current.fontScale > 1.3f && maxWidth < 440.dp
+                val count: @Composable () -> Unit = {
+                    val summary = if (shoppingRemaining == null) pluralStringResource(R.plurals.list_item_count, header.itemCount, header.itemCount)
+                        else stringResource(R.string.shopping_remaining, shoppingRemaining)
+                    Text(if (selectedStore == null) summary else stringResource(R.string.shopping_store_summary, selectedStore, summary),
+                        maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.ambientLabelBacking().padding(end = 4.dp),
+                        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                }
+                val shortcuts: @Composable () -> Unit = {
+                  Row {
+                    if (showReview) IconButton(onClick = actions.onOpenReview, enabled = !busy,
+                        modifier = Modifier.background(colors.surface, CircleShape).testTag("review_entry"),
+                        colors = IconButtonDefaults.iconButtonColors(contentColor = colors.primary)) {
+                        Icon(Icons.AutoMirrored.Outlined.PlaylistAddCheck, stringResource(R.string.review_title), Modifier.size(22.dp))
+                    }
+                    IconButton(onClick = actions.onOpenHistory, enabled = !busy,
+                        modifier = Modifier.background(colors.surface, CircleShape),
+                        colors = IconButtonDefaults.iconButtonColors(contentColor = colors.primary)) {
+                        Icon(Icons.Outlined.History, stringResource(R.string.history_title), Modifier.size(22.dp))
+                    }
+                    Box(Modifier.background(colors.surface, CircleShape)) {
+                        ListMenu(header, directory, busy, actions, onOpenDensity)
+                    }
+                }
+                }
+                Column {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            NamedListPicker(header.name, directory, busy, actions, compact)
+                            if (!typing && !narrow) count()
+                        }
+                        if (!typing && !narrow) shortcuts()
+                    }
+                    if (!typing && narrow) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) { count() }
+                        shortcuts()
+                    }
+                }
             }
-            if (!typing) {
-                if (showReview) IconButton(onClick = actions.onOpenReview, enabled = !busy,
-                    modifier = Modifier.background(colors.surface, CircleShape).testTag("review_entry"),
-                    colors = IconButtonDefaults.iconButtonColors(contentColor = colors.primary)) {
-                    Icon(Icons.Outlined.Replay, stringResource(R.string.review_title), Modifier.size(22.dp))
-                }
-                IconButton(onClick = actions.onOpenHistory, enabled = !busy,
-                    modifier = Modifier.background(colors.surface, CircleShape),
-                    colors = IconButtonDefaults.iconButtonColors(contentColor = colors.primary)) {
-                    Icon(Icons.Outlined.History, stringResource(R.string.history_title), Modifier.size(22.dp))
-                }
-                Box(Modifier.background(colors.surface, CircleShape)) {
-                    ListMenu(header, directory, busy, actions, onFinish)
-                }
-            }
         }
+        if (cutLetterArtwork && !compact) ListHeaderArtwork(Modifier.fillMaxWidth().height(42.dp), compact = false)
     }
 }
 
@@ -662,16 +849,23 @@ private fun StoreFilter(stores: List<String>, selected: String?, onSelect: (Stri
 
 /** Secondary list actions stay available without competing with capture and grocery rows. */
 @Composable
-private fun ListMenu(header: ListHeader, directory: ListDirectory, busy: Boolean, actions: ListActions, onFinish: (() -> Unit)?) {
+private fun ListMenu(header: ListHeader, directory: ListDirectory, busy: Boolean, actions: ListActions, onOpenDensity: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     var managing by remember { mutableStateOf(false) }
+    LaunchedEffect(actions.openListDensityMenu, busy) {
+        if (actions.openListDensityMenu && !busy) {
+            managing = false
+            open = true
+            actions.onListDensityMenuOpened()
+        }
+    }
     // Each dialog keeps the list it was opened for: sync can change the selection while it is open.
     var coloring by remember { mutableStateOf<NamedList?>(null) }
     var renaming by rememberSaveable { mutableStateOf<String?>(null) }
     var draft by rememberSaveable { mutableStateOf("") }
     var archiving by rememberSaveable { mutableStateOf<String?>(null) }
     var removing by rememberSaveable { mutableStateOf<String?>(null) }
-    var clearing by rememberSaveable { mutableStateOf<String?>(null) }
+    var clearing by remember(directory.selected) { mutableStateOf<ClearTarget?>(null) }
     coloring?.let { list -> ListColorDialog(list, { coloring = null }) { actions.onListColor(list, it) } }
     val selected = directory.lists.firstOrNull { it.id == directory.selected }
     Box {
@@ -682,9 +876,20 @@ private fun ListMenu(header: ListHeader, directory: ListDirectory, busy: Boolean
           if (!managing) {
             DropdownMenuItem(text = { Text(stringResource(R.string.quiet_list_import)) }, onClick = { open = false; actions.onOpenRecipe() })
             DropdownMenuItem(text = { Text(stringResource(R.string.history_title)) }, onClick = { open = false; actions.onOpenHistory() })
-            DropdownMenuItem(text = { Text(stringResource(R.string.shopping_favorites)) }, onClick = { open = false; actions.onShoppingTools() })
+            DropdownMenuItem(text = { Text(stringResource(R.string.shopping_tools_menu)) }, onClick = { open = false; actions.onShoppingTools() })
             DropdownMenuItem(text = { Text(stringResource(if (actions.shoppingMode) R.string.shopping_stop else R.string.shopping_start)) }, onClick = { open = false; actions.onShoppingMode() })
-            onFinish?.let { finish -> DropdownMenuItem(text = { Text(stringResource(R.string.finish_shop)) }, onClick = { open = false; finish() }) }
+            DropdownMenuItem(
+                text = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.list_density))
+                        if (actions.listDensityIsNew) {
+                            Text(stringResource(R.string.whats_new_badge), style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                },
+                onClick = { open = false; onOpenDensity() },
+            )
             HorizontalDivider()
             DropdownMenuItem(text = { Text(stringResource(R.string.list_share)) }, onClick = { open = false; actions.onShareList() })
             DropdownMenuItem(text = { Text(stringResource(R.string.share_list)) }, enabled = header.itemCount > 0, onClick = { open = false; actions.onShareText() })
@@ -699,7 +904,7 @@ private fun ListMenu(header: ListHeader, directory: ListDirectory, busy: Boolean
             HorizontalDivider()
             DropdownMenuItem(text = { Text(stringResource(R.string.list_color_title)) }, onClick = { open = false; coloring = selected })
             DropdownMenuItem(text = { Text(stringResource(R.string.list_rename)) }, onClick = { open = false; renaming = selected?.id; draft = selected?.name.orEmpty() })
-            DropdownMenuItem(text = { Text(stringResource(R.string.list_clear)) }, enabled = header.itemCount > 0, onClick = { open = false; clearing = selected?.id ?: "" })
+            DropdownMenuItem(text = { Text(stringResource(R.string.list_clear)) }, enabled = header.itemCount > 0, onClick = { open = false; clearing = header.clearTarget })
             if (!directory.unused) DropdownMenuItem(text = { Text(stringResource(R.string.list_archive)) }, onClick = { open = false; archiving = selected?.id })
             DropdownMenuItem(text = { Text(stringResource(if (selected?.editor == true) R.string.share_leave else R.string.list_delete)) }, onClick = { open = false; removing = selected?.id })
           }
@@ -719,12 +924,13 @@ private fun ListMenu(header: ListHeader, directory: ListDirectory, busy: Boolean
             dismissButton = { TextButton(onClick = { archiving = null }) { Text(stringResource(R.string.edit_cancel)) } })
     }
     directory.lists.firstOrNull { it.id == removing }?.let { list -> RemoveListDialog(list, { removing = null }, actions) }
-    clearing?.let { id ->
+    clearing?.let { target ->
+        val id = target.scope
         val name = (directory.lists.firstOrNull { it.id == id }?.name ?: header.name).orEmpty().ifBlank { stringResource(R.string.household_fallback_name) }
         AlertDialog(onDismissRequest = { clearing = null },
             title = { Text(stringResource(R.string.list_clear_title, name)) },
             text = { Text(stringResource(R.string.list_clear_help)) },
-            confirmButton = { TextButton(onClick = { clearing = null; actions.onClearItems() }) { Text(stringResource(R.string.list_clear)) } },
+            confirmButton = { TextButton(onClick = { clearing = null; actions.onClearItems(target) }) { Text(stringResource(R.string.list_clear)) } },
             dismissButton = { TextButton(onClick = { clearing = null }) { Text(stringResource(R.string.edit_cancel)) } })
     }
 }
@@ -761,12 +967,15 @@ private fun EmptyInstruction() {
 }
 
 @Composable
-private fun CategoryHeader(category: Category, count: Int, color: io.theficos.usuals.model.ListColor?) {
-    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+private fun CategoryHeader(category: Category, count: Int, color: io.theficos.usuals.model.ListColor?, compactMode: Boolean) {
+    val ground = MaterialTheme.colorScheme.background
+    val dark = ground.luminance() < 0.5f
     val accent = categoryAccent(category, dark)
-    Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 28.dp, top = 18.dp, bottom = 10.dp),
+    Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { heading() }.padding(
+        start = 24.dp, end = 28.dp, top = if (compactMode) 8.dp else 18.dp, bottom = if (compactMode) 4.dp else 10.dp,
+    ),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Box(Modifier.size(28.dp).background(accent.copy(alpha = 0.08f), RoundedCornerShape(8.dp)),
+        Box(Modifier.size(28.dp).background(accent.copy(alpha = 0.08f).compositeOver(ground), RoundedCornerShape(8.dp)),
             contentAlignment = Alignment.Center) {
             Icon(when (category) {
                 Category.PRODUCE -> Icons.Outlined.Eco
@@ -795,9 +1004,13 @@ private fun ItemList(
     state: ListUiState,
     partial: String,
     actions: ListActions,
+    density: ListDensity,
+    listState: LazyListState,
+    rowSpace: Float,
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize().testTag(ShoppingListTag),
+        state = listState,
         contentPadding = PaddingValues(top = 6.dp, bottom = 18.dp),
     ) {
         if (state.captureMatches.isNotEmpty()) {
@@ -809,10 +1022,11 @@ private fun ItemList(
         }
         state.pending.groupBy { it.category }.toSortedMap(compareBy { state.personal.portable.categoryOrder(state.selectedStore).indexOf(it) }).forEach { (category, rows) ->
             item(key = "category:${category.name}") {
-                CategoryHeader(category, rows.size, state.directory.lists.firstOrNull { it.id == state.directory.selected }?.color)
+                CategoryHeader(category, rows.size,
+                    state.directory.lists.firstOrNull { it.id == state.directory.selected }?.color, density == ListDensity.DENSE)
             }
             itemsIndexed(rows, key = { _, row -> "item:${row.id.value}" }) { index, row ->
-                RemovableItemRow(row, actions, RoundedCornerShape(
+                RemovableItemRow(row, actions, density, rowSpace, RoundedCornerShape(
                     topStart = if (index == 0) 16.dp else 0.dp, topEnd = if (index == 0) 16.dp else 0.dp,
                     bottomStart = if (index == rows.lastIndex) 16.dp else 0.dp,
                     bottomEnd = if (index == rows.lastIndex) 16.dp else 0.dp), divider = index < rows.lastIndex)
@@ -849,20 +1063,13 @@ private fun ItemList(
                     onClick = actions.onToggleCheckedSection,
                 )
             }
-            if (!state.personal.mode) item(key = "finish-shop") {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
-                    Text(stringResource(R.string.finish_explained), style = MaterialTheme.typography.bodyMedium)
-                    TextButton(onClick = { actions.onFinishRows?.invoke(state.checked, null) ?: actions.onFinishShop(null) },
-                        enabled = !state.busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                        Text(stringResource(R.string.finish_shop))
-                    }
-                }
-            }
             if (state.checkedExpanded) {
                 items(state.checked, key = { "item:${it.id.value}" }) { row ->
                     RemovableItemRow(
                         row = row,
+                        rowSpace = rowSpace,
                         actions = actions,
+                        density = density,
                     )
                 }
             }
@@ -872,7 +1079,7 @@ private fun ItemList(
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-private fun RemovableItemRow(row: ListRow, actions: ListActions, shape: Shape = RoundedCornerShape(16.dp), divider: Boolean = false) {
+private fun RemovableItemRow(row: ListRow, actions: ListActions, density: ListDensity, rowSpace: Float, shape: Shape = RoundedCornerShape(16.dp), divider: Boolean = false) {
     key(row.id, row.version ?: row) {
         val current by rememberUpdatedState(actions)
         val dismiss = rememberSwipeToDismissBoxState(confirmValueChange = { value ->
@@ -884,32 +1091,49 @@ private fun RemovableItemRow(row: ListRow, actions: ListActions, shape: Shape = 
         })
         SwipeToDismissBox(state = dismiss,
             modifier = Modifier.padding(horizontal = 20.dp).clip(shape), backgroundContent = {
-            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.errorContainer))
+            val fromStart = dismiss.dismissDirection == SwipeToDismissBoxValue.StartToEnd
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.errorContainer)
+                .padding(horizontal = 12.dp).clearAndSetSemantics {},
+                contentAlignment = if (fromStart) Alignment.CenterStart else Alignment.CenterEnd) {
+                val ink = MaterialTheme.colorScheme.onErrorContainer
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (fromStart) Icon(Icons.Outlined.Delete, null, tint = ink)
+                    Text(stringResource(R.string.item_remove), color = ink, style = MaterialTheme.typography.labelLarge)
+                    if (!fromStart) Icon(Icons.Outlined.Delete, null, tint = ink)
+                }
+            }
         }) {
             Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
-                ItemRow(row, actions, divider)
+                val complex = row.grade != null || row.fromSuggestion && row.repeatEveryDays != null ||
+                    (row.quantity ?: row.quantityHint)?.let { it.amount >= 1000 || it.amount % 1.0 != 0.0 } == true
+                ItemRow(row, actions, divider, density, stacked = rowSpace < (if (complex) 360f else 235f))
             }
         }
     }
 }
 
 /** A tap checks the row, a hold edits it, and a swipe removes it. */
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun ItemRow(
     row: ListRow,
     actions: ListActions,
     divider: Boolean,
+    density: ListDensity,
+    stacked: Boolean,
 ) {
     val checkLabel = stringResource(
         if (row.checked) R.string.item_uncheck else R.string.item_check,
         row.name,
     )
     val line = MaterialTheme.colorScheme.outlineVariant
+    val typography = MaterialTheme.typography
+    val itemStyle = if (actions.shoppingMode) typography.titleLarge else typography.bodyLarge
+    val detailStyle = typography.labelMedium.withFontSize(density.detailFontSize)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = if (actions.shoppingMode) 84.dp else 64.dp)
+            .heightIn(min = density.rowHeight.dp)
             .semantics { toggleableState = if (row.checked) ToggleableState.On else ToggleableState.Off }
             .combinedClickable(
                 role = Role.Checkbox,
@@ -924,7 +1148,7 @@ private fun ItemRow(
                     end = androidx.compose.ui.geometry.Offset(size.width - 16.dp.toPx(), size.height),
                     strokeWidth = 1.dp.toPx())
             }
-            .padding(horizontal = 18.dp, vertical = 15.dp),
+            .padding(horizontal = 18.dp, vertical = density.rowPadding.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.padding(end = 14.dp).size(24.dp)
@@ -936,49 +1160,64 @@ private fun ItemRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = row.name,
-                style = if (actions.shoppingMode) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge,
+                style = itemStyle.withFontSize(density.itemFontSize),
                 textDecoration = if (row.checked) TextDecoration.LineThrough else TextDecoration.None,
                 color = if (row.checked) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
             )
-            row.allergens?.let { AllergenLine(it, row.checked) }
-            row.store?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary) }
+            row.allergens?.let { AllergenLine(it, row.checked, detailStyle) }
+            row.store?.let {
+                Text(it, style = typography.labelSmall.withFontSize(density.detailFontSize), color = MaterialTheme.colorScheme.secondary)
+            }
             row.note?.let { note ->
                 Text(
                     text = note,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = typography.bodySmall.withFontSize(density.detailFontSize),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-        }
-        Spacer(modifier = Modifier.width(12.dp))
-        row.grade?.let { grade ->
-            // Its own tap target, so the grade opens the facts behind it instead of checking the row.
-            Box(Modifier.minimumInteractiveComponentSize()
-                .clickable(role = Role.Button, onClickLabel = stringResource(R.string.product_details)) { actions.onProductInfo(row) }
-                .alpha(if (row.checked) 0.5f else 1f), contentAlignment = Alignment.Center) {
-                NutriScoreChip(grade)
+            if (stacked) {
+                FlowRow(Modifier.fillMaxWidth()) { ItemDetails(row, actions, detailStyle) }
             }
         }
-        if (row.fromSuggestion && row.repeatEveryDays != null) {
-            Icon(Icons.Outlined.Repeat, stringResource(R.string.repeat_added),
-                tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.padding(top = 7.dp, end = 8.dp).size(18.dp))
-        }
-        if (row.quantity != null) {
-            QuantityText(row.quantity)
-        } else if (row.quantityHint != null && !row.checked && !actions.shoppingMode) {
-            val hint = quantityText(row.quantityHint)
-            val label = stringResource(R.string.quantity_hint_use, hint, row.name)
-            TextButton(onClick = { actions.onHintRow?.invoke(row) ?: actions.onQuantityHint(row.id) },
-                modifier = Modifier.semantics { contentDescription = label }) {
-                Text(hint, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+        if (!stacked) {
+            Spacer(modifier = Modifier.width(12.dp))
+            ItemDetails(row, actions, detailStyle)
         }
     }
 }
 
+@Composable
+private fun ItemDetails(row: ListRow, actions: ListActions, detailStyle: TextStyle) {
+    row.grade?.let { grade ->
+        // Its own tap target, so the grade opens the facts behind it instead of checking the row.
+        Box(Modifier.minimumInteractiveComponentSize()
+            .clickable(role = Role.Button, onClickLabel = stringResource(R.string.product_details)) { actions.onProductInfo(row) }
+            .alpha(if (row.checked) 0.5f else 1f), contentAlignment = Alignment.Center) {
+            NutriScoreChip(grade)
+        }
+    }
+    if (row.fromSuggestion && row.repeatEveryDays != null) {
+        Icon(Icons.Outlined.Repeat, stringResource(R.string.repeat_added),
+            tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.padding(top = 7.dp, end = 8.dp).size(18.dp))
+    }
+    if (row.quantity != null) {
+        QuantityText(row.quantity, detailStyle)
+    } else if (row.quantityHint != null && !row.checked && !actions.shoppingMode) {
+        val hint = quantityText(row.quantityHint)
+        val label = stringResource(R.string.quantity_hint_use, hint, row.name)
+        TextButton(onClick = { actions.onHintRow(row) },
+            modifier = Modifier.semantics { contentDescription = label }) {
+            Text(hint, style = detailStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+private fun TextStyle.withFontSize(size: Int): TextStyle =
+    copy(fontSize = size.sp, lineHeight = lineHeight * (size / fontSize.value))
+
 /** "Contains milk" under the name, in amber with an icon, so it reads as a warning without relying on colour. */
 @Composable
-private fun AllergenLine(match: AllergenMatch, checked: Boolean) {
+private fun AllergenLine(match: AllergenMatch, checked: Boolean, style: TextStyle) {
     val contains = allergenList(match.contains)
     val traces = allergenList(match.mayContain)
     val text = when {
@@ -990,16 +1229,16 @@ private fun AllergenLine(match: AllergenMatch, checked: Boolean) {
     val color = if (checked) MaterialTheme.colorScheme.onSurfaceVariant else cautionColor(MaterialTheme.colorScheme.background.luminance() < 0.5f)
     Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Outlined.WarningAmber, null, tint = color, modifier = Modifier.padding(end = 4.dp).size(14.dp))
-        Text(text, style = MaterialTheme.typography.labelMedium, color = color)
+        Text(text, style = style, color = color)
     }
 }
 
 @Composable
-private fun QuantityText(quantity: Quantity) {
+private fun QuantityText(quantity: Quantity, style: TextStyle) {
     val text = quantityText(quantity)
     Text(
         text = text,
-        style = MaterialTheme.typography.labelMedium,
+        style = style,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.background(MaterialTheme.colorScheme.background, RoundedCornerShape(6.dp))
             .padding(horizontal = 9.dp, vertical = 5.dp),
@@ -1030,10 +1269,14 @@ private fun CheckedDivider(
     onClick: () -> Unit,
 ) {
     val label = pluralStringResource(R.plurals.list_checked_count, count, count)
+    val state = stringResource(if (expanded) R.string.settings_expanded else R.string.settings_collapsed)
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .semantics { stateDescription = state }
             .clickable(
+                role = Role.Button,
                 onClickLabel = stringResource(
                     if (expanded) R.string.list_checked_collapse else R.string.list_checked_expand,
                 ),
@@ -1043,10 +1286,8 @@ private fun CheckedDivider(
             .testTag(CheckedDividerTag),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        HorizontalDivider(
-            modifier = Modifier.width(28.dp),
-            color = MaterialTheme.colorScheme.outlineVariant,
-        )
+        Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
@@ -1062,7 +1303,7 @@ private fun CheckedDivider(
 
 /** Voice, keyboard and barcode capture share a reachable bottom dock. */
 @Composable
-private fun CaptureBand(capture: CaptureState, actions: ListActions, autocomplete: List<ItemMemory>) {
+private fun CaptureBand(capture: CaptureState, speechRoute: SpeechRoute, actions: ListActions, autocomplete: List<ItemMemory>) {
     val listening = capture is CaptureState.Listening
     val typing = capture as? CaptureState.Typing
     val current by rememberUpdatedState(actions)
@@ -1078,6 +1319,12 @@ private fun CaptureBand(capture: CaptureState, actions: ListActions, autocomplet
         shape = RoundedCornerShape(22.dp), modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
         BoxWithConstraints(Modifier.fillMaxWidth().padding(10.dp)) {
             val stacked = maxWidth < 308.dp || LocalDensity.current.fontScale > 1.3f
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (typing == null) Text(stringResource(when (speechRoute) {
+                SpeechRoute.DEVICE -> R.string.speech_route_device
+                SpeechRoute.SYSTEM -> R.string.speech_route_system
+                SpeechRoute.UNAVAILABLE -> R.string.speech_route_unavailable
+            }), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (typing != null) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     DraftField(typing, actions, autocomplete, Modifier.weight(1f))
@@ -1089,15 +1336,16 @@ private fun CaptureBand(capture: CaptureState, actions: ListActions, autocomplet
                         CaptureTypeButton(actions.onType, Modifier.weight(1f))
                         CaptureScanButton(actions.onOpenScan)
                     }
-                    CaptureVoiceButton(listening, hold, Modifier.fillMaxWidth())
+                    CaptureVoiceButton(listening, current.onCaptureStart, current.onCaptureEnd, current.onCaptureCancel, Modifier.fillMaxWidth(), hold)
                 }
             } else Row(Modifier.height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 // Hold-to-speak labels run longer than add labels in every language; one that still
                 // wraps must not leave its neighbour shorter.
                 CaptureTypeButton(actions.onType, Modifier.weight(1f).fillMaxHeight())
-                CaptureVoiceButton(listening, hold, Modifier.weight(1.3f).fillMaxHeight())
+                CaptureVoiceButton(listening, current.onCaptureStart, current.onCaptureEnd, current.onCaptureCancel, Modifier.weight(1.3f).fillMaxHeight(), hold)
                 CaptureScanButton(actions.onOpenScan)
+            }
             }
         }
     }
@@ -1116,10 +1364,24 @@ private fun CaptureTypeButton(onType: () -> Unit, modifier: Modifier) {
 }
 
 @Composable
-private fun CaptureVoiceButton(listening: Boolean, hold: Modifier, modifier: Modifier) {
+private fun CaptureVoiceButton(listening: Boolean, start: () -> Unit, stop: () -> Unit, cancel: () -> Unit, modifier: Modifier, hold: Modifier) {
+    val cancelLabel = stringResource(R.string.capture_cancel_voice)
+    val action = stringResource(if (listening) R.string.capture_stop_voice else R.string.capture_start_voice)
     val label = stringResource(if (listening) R.string.capture_listening else R.string.capture_hint)
     Row(modifier.clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.primary).then(hold)
-        .semantics { contentDescription = label }.testTag(CaptureBandTag)
+        .onPreviewKeyEvent { event ->
+            if (event.key == Key.Enter || event.key == Key.Spacebar) {
+                if (event.type == KeyEventType.KeyUp) { if (listening) stop() else start() }
+                true
+            } else false
+        }.focusable().clearAndSetSemantics {
+            contentDescription = label
+            role = Role.Button
+            testTag = CaptureBandTag
+            onClick(label = action) { if (listening) stop() else start(); true }
+            liveRegion = LiveRegionMode.Polite
+            if (listening) customActions = listOf(CustomAccessibilityAction(cancelLabel) { cancel(); true })
+        }
         .heightIn(min = 52.dp).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Outlined.Mic, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(20.dp))
         Text(label,
@@ -1151,7 +1413,9 @@ private fun DraftField(
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
 
+    val fieldLabel = stringResource(R.string.capture_field_label)
     Column(modifier = modifier) {
+        if (typing.unrecognized || typing.incomplete) Text(stringResource(if (typing.incomplete) R.string.capture_incomplete else R.string.capture_unrecognized), color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         if (typing.becauseSpeechIsUnavailable) {
             Text(
                 text = stringResource(R.string.capture_speech_unavailable),
@@ -1167,6 +1431,7 @@ private fun DraftField(
                         text = stringResource(R.string.capture_write_hint),
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.clearAndSetSemantics { },
                     )
                 }
                 BasicTextField(
@@ -1176,6 +1441,7 @@ private fun DraftField(
                         color = MaterialTheme.colorScheme.onSurface,
                     ),
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    // Keep the IME connected while the view model guards edits during a save.
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(
                         capitalization = KeyboardCapitalization.Sentences,
@@ -1185,12 +1451,13 @@ private fun DraftField(
                     modifier = Modifier
                         .fillMaxWidth()
                         .focusRequester(focus)
+                        .semantics { contentDescription = fieldLabel }
                         .testTag(DraftFieldTag),
                 )
             }
             TextButton(
                 onClick = actions.onDraftSubmit,
-                enabled = typing.draft.isNotBlank(),
+                enabled = typing.draft.isNotBlank() && !typing.saving,
             ) {
                 Text(
                     text = stringResource(R.string.capture_add),
@@ -1236,36 +1503,30 @@ private fun HistoryCompletion(choice: ItemMemory, actions: ListActions) {
 
 @Composable
 private fun ListHistoryDialogs(state: ListUiState, actions: ListActions) {
-    val prompt = state.prompt
-    if (prompt != null) {
+    state.prompt?.let { prompt ->
         AlertDialog(
             onDismissRequest = actions.onDismissPrompt,
-            title = { Text(stringResource(if (prompt is ListPrompt.CarryOver) R.string.history_still_needed else R.string.finish_shop_question)) },
-            text = { Text(when (prompt) {
-                ListPrompt.AllChecked -> stringResource(R.string.finish_shop_all_checked)
-                is ListPrompt.Stale -> pluralStringResource(R.plurals.history_stale_question, prompt.ids.size, prompt.ids.size)
-                is ListPrompt.CarryOver -> stringResource(R.string.history_carry_over, prompt.names.joinToString(", "))
-            }) },
+            title = { Text(stringResource(R.string.finish_shop_question)) },
+            text = { Text(pluralStringResource(R.plurals.history_stale_question, prompt.ids.size, prompt.ids.size)) },
             confirmButton = {
                 TextButton(onClick = {
-                    if (prompt is ListPrompt.CarryOver) actions.onDismissPrompt()
-                    else actions.onFinishRows?.invoke(state.checked, (prompt as? ListPrompt.Stale)?.ids) ?: actions.onFinishShop((prompt as? ListPrompt.Stale)?.ids)
-                }) { Text(stringResource(if (prompt is ListPrompt.CarryOver) R.string.history_keep else R.string.finish_shop)) }
+                    actions.onFinishRows?.invoke(state.checked, prompt.ids)
+                        ?: actions.onFinishShop(prompt.ids)
+                }) { Text(stringResource(R.string.finish_shop)) }
             },
             dismissButton = {
-                TextButton(onClick = {
-                    if (prompt is ListPrompt.CarryOver) actions.onRemoveItems(prompt.ids) else actions.onDismissPrompt()
-                }) { Text(stringResource(when (prompt) {
-                    is ListPrompt.CarryOver -> R.string.history_remove
-                    is ListPrompt.Stale -> R.string.history_not_now
-                    ListPrompt.AllChecked -> R.string.finish_shop_keep_open
-                })) }
+                TextButton(onClick = actions.onDismissPrompt) { Text(stringResource(R.string.history_not_now)) }
             },
         )
     }
     if (state.historyError) {
         AlertDialog(onDismissRequest = actions.onDismissHistoryError,
-            text = { Text(stringResource(R.string.history_failed)) },
+            text = { Text(stringResource(when (state.listProblem) {
+                ListProblem.UNDO -> R.string.undo_not_available
+                ListProblem.REMOVAL -> R.string.removal_uncertain
+                ListProblem.PREFERENCES -> R.string.shopping_save_failed
+                null -> R.string.history_failed
+            })) },
             confirmButton = { TextButton(onClick = actions.onDismissHistoryError) { Text(stringResource(R.string.history_dismiss)) } },
         )
     }

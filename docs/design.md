@@ -1,7 +1,7 @@
 # Usuals visual design
 
 Usuals gives everyday shopping the calm confidence of an editorial notebook.
-Three coordinated palettes keep the grocery list in focus. The original Plum
+Four selectable palettes keep the grocery list in focus. The original Plum
 uses warm ivory, aubergine and champagne; Grove adds botanical greens and oat
 tones; Tide pairs ink blue with sea glass. Decoration never competes with names,
 quantities or check states.
@@ -85,9 +85,16 @@ the Android choice, using resource-based colors even when the app is closed.
 
 | Palette | Light background / action | Dark background / action | Character |
 | --- | --- | --- | --- |
-| Plum, default | `#F8F5EF` / `#583D53` | `#1D181E` / `#E2BCD4` | Aubergine, champagne and warm paper |
+| Aubergine, default | `#F6F1E7` / `#764567` | `#292621` / `#D6A2C5` | Warm paper, charcoal and rose |
+| Plum, saved preferences only | `#F8F5EF` / `#583D53` | `#1D181E` / `#E2BCD4` | Aubergine, champagne and warm paper |
 | Grove | `#F3F5ED` / `#36593F` | `#171F19` / `#BCD5AA` | Botanical greens and oat tones |
 | Tide | `#EFF5F7` / `#285D70` | `#151F27` / `#A7D6E5` | Ink blue, sea glass and cool paper |
+| Aegean | `#FAF7EF` / `#25578A` | `#132D42` / `#9AC7E8` | Sea blue, terracotta and slate |
+
+Aegean uses blue for actions, terracotta for secondary labels and badges,
+and slate for supporting text. The browser uses its existing `--gold` and
+`--champagne` tokens for terracotta text and its soft background. List colors
+and category markers remain independent.
 
 The original Plum roles remain:
 

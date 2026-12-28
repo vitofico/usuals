@@ -28,7 +28,7 @@
 </p>
 
 <p align="center">
-  <em>The same shopping list: Grove with Artwork, or Tide with Plain.</em><br>
+  <em>The same shopping list with Grove and Paper collage, or Tide and Plain.</em><br>
   <a href="docs/assets/readme-list-grove-light.png">Grove light</a> · <a href="docs/assets/readme-list-tide-dark.png">Tide dark</a>
 </p>
 
@@ -39,12 +39,12 @@ more context. The Android app works on its own without an account, a server or a
 model. The familiar colour collage stays with your list while names, quantities
 and checkboxes remain easy to read.
 
-Choose **Plum**, **Grove** or **Tide** in **Settings > Appearance** on Android or
+Choose **Aubergine**, **Grove**, **Tide** or **Aegean** in **Settings > Appearance** on Android or
 **Preferences > Appearance** in the browser. Each follows your device's light or
 dark appearance; Android's choice also carries through to the widget.
-Choose **Artwork** for the layered-paper background or **Plain** for quiet
-surfaces, independently of the palette. Both choices stay on this device.
-[Preview the three palettes](docs/assets/palettes.svg).
+Choose **Paper collage**, **Cut-letter print** or **Plain** independently of
+the palette. Both choices stay on this device.
+[Preview the original palettes](docs/assets/palettes.svg).
 
 These everyday shopping tools are available on Android:
 
@@ -79,11 +79,41 @@ Tap the **Replay** arrow beside History above the Android list for
 **Add** saves immediately; **Skip** affects only this review. **Undo last choice**
 restores a skipped card or removes an unchanged item added by this review. Close
 whenever you like, or choose **Review more** at the end. Ranking uses the last
-eight shops, frequency and time since purchase. Current items, purchases from the
+eight shops: frequency, recent-shop coverage for ties, then time since purchase. Current items, purchases from the
 last 24 hours, muted or snoozed items and repeat-rule items are excluded.
 Inferred interval predictions remain disabled until replay over real household
 history beats both comparison baselines. The six-step first-run tour introduces
 this shortcut. Reopen it from **Settings > Help and about > Guided tour**.
+
+In **History**, open the collapsed **Shopping stats** section for saved-shop,
+recorded-item and different-item totals, plus your five most frequent recent
+usuals. Counts belong to the selected list and include imported shops. The same
+section is available in browser History. [How stats are counted](docs/shopping-stats.md).
+
+In browser **History**, export the current list’s purchases as CSV for a
+spreadsheet. The file contains UTC dates, names, quantities, units and stores
+when known. It excludes photos. Use the shopping data export for a restorable copy.
+Keep downloaded files private on shared computers.
+
+Choose a store to set its aisle order in this browser. In shopping mode you can
+tap an item’s name or quantity to check it. Finish waits for your taps to settle
+and shows the number of checked items outside the current store. The browser
+records all stores together. If an add loses its reply, retry it in the same tab
+before submitting a new item. A reload clears the pending request.
+
+In Review, a remembered amount is optional. The browser can pause suggestions
+for one item until a date you choose. This adds a reminder beside matching
+recipe ingredients and leaves manual adds and scheduled repeats available.
+Favourites, aisle order, pauses and hidden suggestions stay on the browser after
+sign-out. Use **Preferences > Forget shopping choices on this browser** to
+clear this account’s local choices, including packs and recovery copies.
+
+Remove a saved shop from **History > Shop options > Delete shop** on Android,
+or **Delete shop** inside a shop in browser History. Confirm the date before
+deleting. This removes the whole shop, all its purchases and any local receipt
+photo, without changing the current list. On shared lists it removes the shop
+for everyone. Deletion cannot be undone. Account lists need a server that
+supports history deletion; Android remembers verified support for offline use.
 
 To move an item, open its editor and choose **More actions > Move or copy to
 another list**. Choose an active list and whether to keep the original. The new
@@ -268,6 +298,8 @@ requirements.
 See the [security model](docs/security-model.md) for the complete trust boundaries.
 
 ## Get started
+
+Usuals requires Android 8.0 (API 26) or newer. [Moving data between phones?](docs/transfer.md)
 
 Download the signed **[Android APK](https://github.com/vitofico/usuals/releases/latest/download/app-release.apk)** from GitHub Releases, or add
 `https://github.com/vitofico/usuals` to **[Obtainium](https://obtainium.imranr.dev/)**

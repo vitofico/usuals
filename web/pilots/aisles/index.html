@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en" data-palette="grove">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Usuals · Aisles</title>
+    <link rel="stylesheet" href="../../assets/theme.css">
+    <link rel="stylesheet" href="./lab.css">
+  </head>
+  <body>
+    <header><img src="../../assets/mark.svg" width="38" height="38" alt="">Usuals
+      <select aria-label="Language" id="language"><option value="en">English</option><option value="de">Deutsch</option><option value="es">Español</option><option value="fr">Français</option><option value="it">Italiano</option></select>
+    </header>
+    <main>
+      <p id="intro"></p>
+      <h1>Market A</h1>
+      <details>
+        <summary id="routeTitle"></summary>
+        <label><input id="mixed" type="checkbox"> <span id="mixedLabel"></span></label>
+        <p id="evidence"></p>
+        <div id="preview"></div>
+        <button id="apply"></button> <button id="reset"></button>
+      </details>
+      <div class="toolbar">
+        <label><input type="checkbox" id="sweep"> <span id="sweepLabel"></span></label>
+        <button id="restart"></button>
+      </div>
+      <p id="progress" role="status"></p>
+      <div id="list"></div>
+      <button id="reorder"></button>
+    </main>
+    <footer hidden>
+      <strong id="next" aria-live="polite"></strong>
+      <div class="actions"><button id="pass"></button><button id="check"></button><button id="undo"></button></div>
+    </footer>
+    <script type="module" src="./lab.mjs"></script>
+  </body>
+</html>

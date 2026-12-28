@@ -37,7 +37,7 @@ class ProductDetailsMigrationTest {
         assertThat(row.ingredients).isNull()
         assertThat(row.brands).isNull()
         assertThat(row.fetchedAt).isEqualTo(123)
-        assertThat(db.openHelper.writableDatabase.version).isEqualTo(10)
+        assertThat(db.openHelper.writableDatabase.version).isEqualTo(11)
         db.close()
         db = UsualsDatabase.build(context, name)
         assertThat(db.qualityDao().find(row.gtin)).isEqualTo(row)

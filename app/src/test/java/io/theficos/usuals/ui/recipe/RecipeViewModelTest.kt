@@ -15,6 +15,23 @@ import org.junit.Test
 
 class RecipeViewModelTest {
     @get:Rule val main = MainDispatcherRule()
+    @Test fun failedScalingKeepsReviewAndShowsTheFailure() = runTest(main.dispatcher) {
+        val quantity = io.theficos.usuals.model.Quantity(200_000.0, io.theficos.usuals.model.MeasureUnit.GRAM)
+        val rows = listOf(IngredientReview("flour", "flour", ParsedItem("flour", quantity), IngredientReason.NONE))
+        val recipe = object : RecipeStore by NoRecipeStore {
+            override suspend fun markdown(text: String, emojiQuantities: Boolean) = RecipeLoad.Review("", null, "1", rows)
+        }
+        val vm = ListViewModel(FakeItemStore(), LocalUtteranceParser(), FakeSpeechSource(false),
+            recipeStore = recipe, compute = main.dispatcher)
+        vm.onSharedText("[ ] flour")
+        vm.onRecipeScale(10_000.0)
+        val review = vm.state.value.recipe!!.result as RecipeLoad.Review
+        assertThat(review.changeFailed).isTrue()
+        assertThat(review.rows).isEqualTo(rows)
+        vm.onRecipeScale(2.0)
+        assertThat((vm.state.value.recipe!!.result as RecipeLoad.Review).changeFailed).isFalse()
+    }
+
     @Test fun `single-line quick shares retain every locally parsed item and require review`() = runTest(main.dispatcher) {
         var proposals = emptyList<ParsedItem>()
         var added = emptyList<ParsedItem>()
@@ -185,5 +202,81 @@ class RecipeViewModelTest {
         vm.onRecipeModel()
         assertThat(calls).isEqualTo(1); assertThat(added).isEmpty()
         vm.onAddRecipe(); assertThat(added).containsExactly(ParsedItem("onion"))
+    }
+
+    @Test fun failed_second_batch_retries_only_the_unsaved_rows() = runTest(main.dispatcher) {
+        val rows = (1..150).map { IngredientReview("item $it", "item $it", ParsedItem("item $it"), IngredientReason.NONE) }
+        var fail = true
+        val saved = mutableListOf<IngredientReview>()
+        val recipe = object : RecipeStore by NoRecipeStore {
+            override suspend fun markdown(text: String, emojiQuantities: Boolean) = RecipeLoad.Review("", null, null, rows)
+            override suspend fun add(rows: List<IngredientReview>, scope: String) {
+                if (saved.isNotEmpty() && fail) error("stop")
+                saved.addAll(rows)
+            }
+        }
+        val vm = ListViewModel(FakeItemStore(), LocalUtteranceParser(), NoSpeechSource, recipeStore = recipe, compute = main.dispatcher)
+        vm.onSharedText("[ ] sample")
+        vm.onAddRecipe()
+        assertThat(vm.imports.value.single().done).isEqualTo(100)
+        assertThat(vm.imports.value.single().failed).isTrue()
+        fail = false
+        vm.resolveImport(true)
+        assertThat(saved).containsExactlyElementsIn(rows).inOrder()
+        assertThat(vm.imports.value).isEmpty()
+    }
+
+    @Test fun changing_pantry_does_not_restore_an_unrelated_deselected_note() = runTest(main.dispatcher) {
+        val rows = listOf(
+            IngredientReview("milk", "milk; bread", ParsedItem("milk"), IngredientReason.NONE, true, setOf(0)),
+            IngredientReview("bread", "bread", ParsedItem("bread"), IngredientReason.NONE, false, setOf(1)),
+        )
+        val recipe = object : RecipeStore by NoRecipeStore {
+            override suspend fun markdown(text: String, emojiQuantities: Boolean) = RecipeLoad.Review("", null, null, rows)
+            override suspend fun pantry(review: RecipeLoad.Review, key: String, keep: Boolean) =
+                review.copy(rows = listOf(rows.first().copy(reason = IngredientReason.PANTRY), rows.last()))
+            override suspend fun revise(review: RecipeLoad.Review, index: Int, item: ParsedItem) =
+                review.copy(rows = listOf(rows.first().copy(checked = false, sourceIndexes = setOf(0, 1))))
+        }
+        val vm = ListViewModel(FakeItemStore(), LocalUtteranceParser(), NoSpeechSource, recipeStore = recipe, compute = main.dispatcher)
+        vm.onSharedText("[x] milk; bread\n[ ] bread")
+        vm.onRecipeToggle(0)
+        vm.onRecipePantry("milk", true)
+        assertThat(vm.state.value.recipe!!.selected).containsExactly(1)
+        vm.onRecipeEdit(1, ParsedItem("milk"))
+        assertThat(vm.state.value.recipe!!.selected).containsExactly(0)
+    }
+
+    @Test fun only_explicit_read_sends_the_edited_excerpt() = runTest(main.dispatcher) {
+        val sent = mutableListOf<String>()
+        val local = mutableListOf<String>()
+        val recipe = object : RecipeStore by NoRecipeStore {
+            override suspend fun read(url: String) = RecipeLoad.Unstructured(url, "Menu\n1 tomato\nComment")
+            override fun disclosure() = ModelDisclosure(true, null, "example")
+            override suspend fun model(url: String, text: String): RecipeLoad {
+                sent += text
+                return RecipeLoad.Failed(modelProblem = RecipeModelProblem.EMPTY)
+            }
+            override suspend fun markdown(text: String, emojiQuantities: Boolean): RecipeLoad {
+                local += text
+                return RecipeLoad.Review("", null, null, emptyList())
+            }
+        }
+        val vm = ListViewModel(FakeItemStore(), LocalUtteranceParser(), NoSpeechSource, recipeStore = recipe, compute = main.dispatcher)
+        vm.onOpenRecipe("https://example.org/recipe")
+        vm.onRecipeExcerpt("1 tomato")
+        vm.onDismissRecipe()
+        vm.onOpenRecipe("https://example.org/recipe")
+        vm.onRecipeExcerpt("1 tomato")
+        vm.onReviewExcerpt()
+        assertThat(local).containsExactly("1 tomato")
+        vm.onOpenRecipe("https://example.org/recipe")
+        vm.onRecipeExcerpt("1 tomato")
+        assertThat(sent).isEmpty()
+        vm.onRecipeModel()
+        assertThat(sent).containsExactly("1 tomato")
+        val retained = vm.state.value.recipe!!.result as RecipeLoad.Unstructured
+        assertThat(retained.text).isEqualTo("1 tomato")
+        assertThat(retained.failure?.modelProblem).isEqualTo(RecipeModelProblem.EMPTY)
     }
 }

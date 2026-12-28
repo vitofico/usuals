@@ -46,12 +46,18 @@ internal fun AppearanceSection(
         Text(stringResource(R.string.appearance_title), style = MaterialTheme.typography.titleMedium)
         Text(stringResource(R.string.appearance_hint), style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (selected == AppPalette.PLUM) {
+            Text(stringResource(R.string.appearance_plum_current), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            AppPalette.entries.forEach { palette ->
+            AppPalette.selectable.forEach { palette ->
                 val (name, description) = when (palette) {
-                    AppPalette.PLUM -> R.string.appearance_plum to R.string.appearance_plum_description
+                    AppPalette.AUBERGINE -> R.string.appearance_aubergine to R.string.appearance_aubergine_description
+                    AppPalette.PLUM -> return@forEach
                     AppPalette.GROVE -> R.string.appearance_grove to R.string.appearance_grove_description
                     AppPalette.TIDE -> R.string.appearance_tide to R.string.appearance_tide_description
+                    AppPalette.AEGEAN -> R.string.appearance_aegean to R.string.appearance_aegean_description
                 }
                 val scheme = paletteScheme(palette, dark)
                 val active = palette == selected
@@ -86,8 +92,11 @@ internal fun AppearanceSection(
         Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             BackgroundStyle.entries.forEach { style ->
                 val active = style == backgroundStyle
-                val name = if (style == BackgroundStyle.ARTWORK) R.string.appearance_artwork else R.string.appearance_plain
-                val description = if (style == BackgroundStyle.ARTWORK) R.string.appearance_artwork_description else R.string.appearance_plain_description
+                val (name, description) = when (style) {
+                    BackgroundStyle.PLAIN -> R.string.appearance_plain to R.string.appearance_plain_description
+                    BackgroundStyle.ARTWORK -> R.string.appearance_artwork to R.string.appearance_artwork_description
+                    BackgroundStyle.CUT_LETTER -> R.string.appearance_cut_letter to R.string.appearance_cut_letter_description
+                }
                 Row(Modifier.fillMaxWidth().heightIn(min = 80.dp)
                     .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(14.dp))
                     .border(1.dp, if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
@@ -113,7 +122,7 @@ private fun BackgroundPreview(style: BackgroundStyle) {
     Box(Modifier.size(width = 60.dp, height = 52.dp).clip(RoundedCornerShape(8.dp))
         .background(MaterialTheme.colorScheme.background)
         .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))) {
-        if (style == BackgroundStyle.ARTWORK) BrandCollage(Modifier.matchParentSize(), softened = true)
+        if (style != BackgroundStyle.PLAIN) BrandCollage(Modifier.matchParentSize(), style = style)
         Column(Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             repeat(3) { Box(Modifier.fillMaxWidth(0.8f).height(6.dp)
                 .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(2.dp))) }

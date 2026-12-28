@@ -11,7 +11,7 @@
     <string name="tutorial_welcome_body">Deine Einkaufsliste funktioniert offline, ohne Konto oder Server. Beginne mit den Dingen, die du brauchst, und gestalte sie nach deinen Wünschen.</string>
     <string name="tutorial_welcome_hint">Du kannst diese Einführung jederzeit in den Einstellungen erneut öffnen.</string>
     <string name="tutorial_capture_title">Gleich hinzufügen.</string>
-    <string name="tutorial_capture_body">Tippe zum Schreiben auf die Tastatur oder halte das Mikrofon zum Sprechen gedrückt. Du kannst mehrere Artikel auf einmal hinzufügen.</string>
+    <string name="tutorial_capture_body">Tippe zum Schreiben auf %1$s oder halte das Mikrofon zum Sprechen gedrückt. Du kannst mehrere Artikel auf einmal hinzufügen.</string>
     <string name="tutorial_capture_hint">Halte einen Artikel gedrückt, um Name, Menge, Kategorie oder Geschäft zu ändern oder eine Wiederholung einzustellen.</string>
     <string name="tutorial_scan_title">Liste oder Rezept importieren.</string>
     <string name="tutorial_scan_body">Öffne das Listenmenü, um eine Textnotiz oder ein Rezept zu importieren. Nutze die Barcode-Taste für verpackte Produkte. Prüfe alles vor dem Hinzufügen.</string>
@@ -22,6 +22,6 @@
     <string name="tutorial_review_body">Nach den ersten Einkäufen erscheint dieser Zugang über deiner Liste. Häufige Käufe kommen zuerst: Wähle für jeden Artikel Hinzufügen oder Überspringen.</string>
     <string name="tutorial_review_hint">Bis zu 10 pro Runde. Schließe jederzeit; Ergänzungen bleiben. Letzte Auswahl rückgängig macht deine letzte Aktion rückgängig.</string>
     <string name="tutorial_share_title">Dein Alltag, gemeinsam.</string>
-    <string name="tutorial_share_body">Öffne Konto in den Einstellungen und melde dich über den Browser an. Dort kannst du ein Konto erstellen. Füge dann über das Teilen-Symbol einer Liste Personen per Name oder E-Mail hinzu.</string>
+    <string name="tutorial_share_body">Öffne Konto in den Einstellungen und melde dich im Browser an. Dort kannst du ein Konto erstellen. Wähle auf der Liste %1$s → %2$s, um Personen per Name oder E-Mail hinzuzufügen.</string>
     <string name="tutorial_share_hint">Zum Teilen müssen die Konten auf demselben Usuals-Server sein. Deine Listen funktionieren offline und werden bei Verbindung synchronisiert.</string>
 </resources>

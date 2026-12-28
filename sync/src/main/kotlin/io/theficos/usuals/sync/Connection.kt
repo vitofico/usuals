@@ -5,6 +5,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.decodeFromJsonElement
 
 @Serializable data class ServiceError(val code: String)
+@Serializable data class InstanceCapabilities(val serverId: String, val historyDeletion: Boolean = false)
+@Serializable data class FeatureCatalog(val serverId: String, val features: List<String>)
 @Serializable data class InstanceInfo(val version: Int = 1, val name: String, val server: ServerInfo, val accounts: Boolean, val ai: Boolean, val occasionPacks: Boolean = false)
 @Serializable data class ConnectStart(val device: DeviceKeys, val verifierHash: String, val offer: OfferClaim? = null)
 /** The secret from a signed-in browser's QR; it lets that account, not this phone's browser, approve the connection. */
@@ -19,6 +21,11 @@ import kotlinx.serialization.json.decodeFromJsonElement
 }
 @Serializable data class ConnectResult(val approved: Boolean, val userId: String? = null, val expiresAt: Long? = null)
 @Serializable data class ConnectView(val id: String, val fingerprint: String, val expiresAt: Long)
+@Serializable data class ConnectionAccount(val id: String, val displayName: String = "", val username: String? = null, val email: String? = null) {
+    val label get() = listOf(displayName, username, email).firstNotNullOfOrNull { it?.trim()?.takeIf(String::isNotEmpty) }
+    val login get() = listOf(username, email).firstNotNullOfOrNull { it?.trim()?.takeIf(String::isNotEmpty) }
+    override fun toString() = "ConnectionAccount([redacted])"
+}
 /** [offered] attempts wait for the browser whose QR was scanned instead of a sign-in on this phone. */
 @Serializable data class PendingConnection(val origin: String, val info: InstanceInfo, val ticket: ConnectTicket, val verifier: String, val device: DeviceSecrets,
     val offered: Boolean = false) {
@@ -26,7 +33,7 @@ import kotlinx.serialization.json.decodeFromJsonElement
     val fingerprint get() = connectionFingerprint(info.server.serverId, ticket.id, device.publicKeys)
     override fun toString() = "PendingConnection([redacted])"
 }
-@Serializable data class ServerConnection(val origin: String, val info: InstanceInfo, val userId: String, val token: String, val expiresAt: Long, val aiEnabled: Boolean = false, val aiRevision: String? = null) {
+@Serializable data class ServerConnection(val origin: String, val info: InstanceInfo, val userId: String, val token: String, val expiresAt: Long, val aiEnabled: Boolean = false, val aiRevision: String? = null, val account: ConnectionAccount? = null, val historyDeletion: Boolean = false) {
     override fun toString() = "ServerConnection([redacted])"
 }
 @Serializable data class AiProfileView(val id: String, val label: String, val model: String, val imageModel: String, val isLocal: Boolean, val baseUrl: String = "")
@@ -61,6 +68,24 @@ fun serverOrigin(link: String): String {
 class ConnectionClient(private val store: SyncStateStore, private val transport: RelayTransport, private val clock: () -> Long = System::currentTimeMillis) {
     fun current() = store.read().connection
     fun pending() = store.read().connecting
+    /** Cached only with this credential. Older servers and offline use retain a previously known name. */
+    suspend fun refreshAccount(): ConnectionAccount? {
+        val saved = current() ?: return null
+        fun same(current: ServerConnection?) = current?.let { it.origin == saved.origin && it.userId == saved.userId && it.token == saved.token } == true
+        try {
+            val account = request<ConnectionAccount>("GET", "/v1/connection/account", expected = saved)
+            require(account.id == saved.userId)
+            store.update { state ->
+                if (same(state.connection)) state.copy(connection = state.connection?.copy(account = account)) else state
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+        catch (failure: Exception) {
+            if (failure is RelayProblem && failure.status in setOf(401, 403)) store.update { state ->
+                if (same(state.connection)) state.copy(connection = state.connection?.copy(account = null)) else state
+            }
+        }
+        return current()?.takeIf(::same)?.account?.takeIf { it.id == saved.userId }
+    }
     suspend fun supportsOccasionPacks(): Boolean {
         val connection = current() ?: return false
         if (connection.info.occasionPacks) return true
@@ -70,6 +95,23 @@ class ConnectionClient(private val store: SyncStateStore, private val transport:
             if (state.connection == connection) state.copy(connection = connection.copy(info = info)) else state
         }
         return current()?.let { it.origin == connection.origin && it.userId == connection.userId && it.info.occasionPacks } == true
+    }
+    suspend fun supportsHistoryDeletion(): Boolean {
+        val connection = current() ?: return false
+        if (connection.historyDeletion) return true
+        val capabilities = try {
+            val catalog = call<FeatureCatalog>(connection.origin, "GET", "/v1/capabilities/2")
+            InstanceCapabilities(catalog.serverId, historyDeletion = "historyDeletion" in catalog.features)
+        } catch (failure: RelayProblem) {
+            if (failure.status != 404) throw failure
+            try { call<InstanceCapabilities>(connection.origin, "GET", "/v1/capabilities") }
+            catch (legacy: RelayProblem) { if (legacy.status == 404) return false else throw legacy }
+        }
+        require(capabilities.serverId == connection.info.server.serverId)
+        store.update { state ->
+            if (state.connection == connection) state.copy(connection = connection.copy(historyDeletion = capabilities.historyDeletion)) else state
+        }
+        return current()?.let { it.origin == connection.origin && it.userId == connection.userId && it.token == connection.token && it.historyDeletion } == true
     }
     suspend fun discover(link: String): Pair<String, InstanceInfo> {
         val origin = serverOrigin(link)
@@ -100,7 +142,7 @@ class ConnectionClient(private val store: SyncStateStore, private val transport:
             val sameAttempt = state.connecting?.let { it.origin == pending.origin && it.info == pending.info &&
                 it.ticket == pending.ticket && it.verifier == pending.verifier && it.device.publicKeys == pending.device.publicKeys } == true
             if (sameAttempt && state.connection == null) {
-                accepted = true; state.copy(connection = connection, connecting = null)
+                accepted = true; state.copy(connection = connection, connecting = null, requiresUploadApproval = true)
             } else {
                 // A concurrent poll may already have committed this same grant and enabled AI.
                 accepted = state.connection?.let { it.origin == connection.origin && it.token == connection.token } == true
@@ -119,7 +161,7 @@ class ConnectionClient(private val store: SyncStateStore, private val transport:
     fun enableAi(enabled: Boolean, revision: String? = null) { store.update { it.copy(connection = it.connection?.copy(aiEnabled = enabled, aiRevision = revision)) } }
     suspend fun disconnect() {
         try { if (current() != null) request<ConnectResult>("POST", "/v1/connection/logout") }
-        finally { store.update { it.copy(connection = null, connecting = null) } }
+        finally { store.update { it.copy(connection = null, connecting = null, requiresUploadApproval = false) } }
     }
     suspend inline fun <reified T> request(method: String, path: String, body: Any? = null, expected: ServerConnection? = null): T =
         decode(requestBytes(method, path, body, expected))
