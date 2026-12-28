@@ -313,7 +313,7 @@ function messageDialog(head, description, confirm, values = {}, cancel = closeDi
     el("button", { type: "submit", class: "primary" }, t("confirm")))), null, null, cancel);
 }
 async function localeLoad(language, active = () => true) {
-  const response = await fetch(`/locales/${language}.json`, { credentials: "same-origin", cache: "no-store", redirect: "error" });
+  const response = await fetch(`/locales/${language}.json`, { credentials: "same-origin", cache: "no-cache", redirect: "error" });
   requireThat(response.ok);
   const next = await response.json();
   if (!active()) return;
@@ -494,18 +494,15 @@ function appearanceDialog() {
 }
 async function loadAccount() {
   const own = generation;
-  const configuration = await api("/auth/config");
+  const [configuration, me] = await Promise.all([api("/auth/config"), api("/api/me").then((value) => {
+    requireThat(value.user && value.user.id && value.csrfToken);
+    return value;
+  }).catch((error) => {
+    if (error.code !== "unauthenticated") throw error;
+    return null;
+  })]);
   if (own !== generation) return;
   config = configuration;
-  let me = null;
-  try {
-    me = await api("/api/me");
-    requireThat(me.user && me.user.id && me.csrfToken);
-  } catch (error) {
-    if (error.code !== "unauthenticated") throw error;
-    me = null;
-  }
-  if (own !== generation) return;
   account = me;
   if (config.emailInvitations) {
     try {

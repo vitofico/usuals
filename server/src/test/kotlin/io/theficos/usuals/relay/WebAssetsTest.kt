@@ -8,9 +8,9 @@ import io.ktor.server.testing.*
 import org.junit.Test
 
 class WebAssetsTest {
-    @Test fun publicFontAndMarkRequireValidationAndPrivateResponsesStayUncached() = testApplication {
+    @Test fun packagedFilesRequireValidationAndThePageAndPrivateResponsesStayUncached() = testApplication {
         application { routing { webAssets() } }
-        for (path in listOf("/assets/manrope.ttf", "/assets/mark.svg")) {
+        for (path in listOf("/assets/manrope.ttf", "/assets/mark.svg", "/assets/styles.css", "/src/wire.mjs", "/locales/en.json", "/api/locale-inventory")) {
             val first = client.get(path)
             val tag = requireNotNull(first.headers["ETag"])
             assertThat(first.headers["Cache-Control"]).isEqualTo("private, no-cache")
@@ -19,11 +19,35 @@ class WebAssetsTest {
             assertThat(same.bodyAsText()).isEmpty()
             assertThat(client.get(path) { header("If-None-Match", "\"old\"") }.status.value).isEqualTo(200)
         }
-        for (path in listOf("/", "/src/wire.mjs", "/model-origins.json")) {
+        for (path in listOf("/", "/model-origins.json")) {
             val response = client.get(path)
             assertThat(response.headers["Cache-Control"]).isEqualTo("no-store")
             assertThat(response.headers["ETag"]).isNull()
         }
+    }
+
+    @Test fun packagedFilesAreCompressedOnlyForBrowsersThatAskForIt() = testApplication {
+        application { routing { webAssets() } }
+        val plain = client.get("/src/app.mjs")
+        assertThat(plain.headers["Content-Encoding"]).isNull()
+        assertThat(client.get("/src/app.mjs") { header("Accept-Encoding", "gzip;q=0") }.headers["Content-Encoding"]).isNull()
+        val packed = client.get("/src/app.mjs") { header("Accept-Encoding", "br, gzip") }
+        assertThat(packed.headers["Content-Encoding"]).isEqualTo("gzip")
+        assertThat(packed.headers["Vary"]).isEqualTo("Accept-Encoding")
+        assertThat(packed.headers["ETag"]).isEqualTo(plain.headers["ETag"])
+        val bytes = packed.readRawBytes()
+        assertThat(java.util.zip.GZIPInputStream(bytes.inputStream()).readBytes()).isEqualTo(plain.readRawBytes())
+        assertThat(bytes.size).isLessThan(plain.readRawBytes().size / 2)
+    }
+
+    @Test fun thePagePreloadsEveryModuleTheAppImports() = testApplication {
+        application { routing { webAssets() } }
+        val page = client.get("/").bodyAsText()
+        val preloaded = Regex("rel=\"modulepreload\" href=\"([^\"]+)\"").findAll(page).map { it.groupValues[1] }.toList()
+        assertThat(preloaded).containsNoDuplicates()
+        // app.mjs, a module it imports, and one only that module imports.
+        assertThat(preloaded).containsAtLeast("/src/app.mjs", "/src/import-dialog.mjs", "/src/photo.mjs")
+        for (path in preloaded) assertThat(client.get(path).status.value).isEqualTo(200)
     }
 
     @Test fun localeInventoryIsIndependentOfCatalogRequestsAndLegacyCodesRemainAvailable() = testApplication {
@@ -34,7 +58,6 @@ class WebAssetsTest {
         assertThat(codes).containsExactlyElementsIn(kotlinx.serialization.json.Json.parseToJsonElement(client.get("/locales.json").bodyAsText()) as kotlinx.serialization.json.JsonArray)
         assertThat(inventory.toString()).contains("nativeName")
         assertThat(inventory.toString()).contains("English")
-        assertThat(client.get("/api/locale-inventory").headers["Cache-Control"]).isEqualTo("no-store")
     }
     @Test fun onlyExplicitModelOriginsEnterTheCspAndNoProviderCredentialsArePublished() = testApplication {
         val config = BrowserModels.fromEnvironment(mapOf("USUALS_WEB_MODEL_ORIGINS" to "[\"https://models.example\"]"))

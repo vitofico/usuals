@@ -86,6 +86,17 @@ val stageWebAssets by tasks.registering(Sync::class) {
                 .joinToString(",", "{", "}") { quote(it) + ":" + quote(values.getProperty(it, "")) }
         }
         destinationDir.resolve("assets/input-language.json").writeText(packs.joinToString(",", "[", "]") + "\n")
+        // Preload what app.mjs imports, directly or not, so the browser fetches it in one round trip and not one per layer.
+        val modules = linkedSetOf(destinationDir.resolve("src/app.mjs"))
+        val pending = ArrayDeque(modules)
+        while (pending.isNotEmpty()) pending.removeFirst().let { file ->
+            Regex("""from\s*"(\.[^"]+)"""").findAll(file.readText()).map { file.parentFile.resolve(it.groupValues[1]).normalize() }
+                .filter(modules::add).forEach(pending::add)
+        }
+        val index = destinationDir.resolve("index.html")
+        index.writeText(index.readText().replace("  </head>", modules.joinToString("") {
+            "    <link rel=\"modulepreload\" href=\"/${it.relativeTo(destinationDir).invariantSeparatorsPath}\" />\n"
+        } + "  </head>"))
     }
 }
 sourceSets.main { resources.srcDir(layout.buildDirectory.dir("generated/web-resources")) }

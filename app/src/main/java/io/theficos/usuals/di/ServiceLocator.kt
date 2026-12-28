@@ -211,7 +211,7 @@ object ServiceLocator {
     // Capture ------------------------------------------------------------
 
     val parser: UtteranceParser by resettable { LocalUtteranceParser() }
-    val categoryClassifier: CategoryClassifier by resettable { CategoryClassifier(InputLanguages.available) }
+    val categoryClassifier: CategoryClassifier by resettable { CategoryClassifier() }
     val historyRanker: HistoryRanker by resettable { HistoryRanker() }
     val repeatPlanner: RepeatPlanner by resettable { RepeatPlanner() }
     val quantityHints: QuantityHints by resettable { QuantityHints() }
