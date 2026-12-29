@@ -376,6 +376,22 @@ class HistoryRepositoryTest {
         assertThat(history.snapshot().purchases.single().id.value).isEqualTo("old")
     }
 
+    @Test fun `a newer copy of a listed item wins over another row of the same thing`() = runTest {
+        val scope = database.listDao().selected()
+        val milk = items.add(ParsedItem("milk")).value
+        val bread = items.add(ParsedItem("bread")).value
+        items.add(ParsedItem("butter"))
+        fun row(id: String, name: String) =
+            """{"id":"$id","listId":"$scope","rawText":"$name","name":"$name","normalizedName":"$name","position":1.0,"createdAt":1,"updatedAt":${Long.MAX_VALUE}}"""
+        val archive = """{"formatVersion":1,"items":[${row("a", "leche")},${row("b", "bread")},${row(milk, "milk")},${row(bread, "butter")}],
+            "aliases":[{"fromKey":"leche","toKey":"milk"}]}"""
+
+        history.importJson(archive)
+
+        assertThat(items.items().map { it.name }).containsExactly("milk", "bread", "butter")
+        assertThat(history.snapshot().aliases).containsExactly(ItemAlias("leche", "milk"))
+    }
+
     @Test fun `an imported alias cannot create a cycle with existing answers`() = runTest {
         history.saveAlias(ItemAlias("a", "b"))
         val archive = """{"formatVersion":1,"aliases":[{"fromKey":"b","toKey":"a"}]}"""

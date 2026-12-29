@@ -254,16 +254,19 @@ class HistoryRepository(
     /**
      * Archive rows are matched by id, so the same groceries can come back under another id. An open row the
      * list already has, or that came earlier in the archive, is left out: a list holds each item open once,
-     * and the aliases that follow are refused while it does not.
+     * and the aliases that follow are refused while it does not. Rows the list knows by id go first, and one
+     * that is left out keeps its present name taken.
      */
     private fun List<ItemEntity>.withoutListed(state: Projection, aliases: Map<String, String>): List<ItemEntity> {
-        val replaced = map { it.id }.toSet()
-        val open = state.rows.values.filter { !it.archived && it.id !in state.tombstones && it.id !in replaced &&
-            it.facts["checked"]?.jsonPrimitive?.booleanOrNull != true }
-            .mapNotNullTo(mutableSetOf()) { row -> row.facts["key"]?.jsonPrimitive?.contentOrNull?.let { ItemIdentity.resolve(it, aliases) } }
-        return filter { item ->
+        val listed = state.rows.filter { (id, row) -> !row.archived && id !in state.tombstones &&
+            row.facts["checked"]?.jsonPrimitive?.booleanOrNull != true }
+            .mapValues { (_, row) -> row.facts["key"]?.jsonPrimitive?.contentOrNull?.let { ItemIdentity.resolve(it, aliases) } }
+        val open = (listed - map { it.id }.toSet()).values.filterNotNullTo(mutableSetOf())
+        return sortedByDescending { it.id in state.rows }.filter { item ->
             val key = ItemIdentity.key(item.toItem(), aliases)
-            item.deletedAt != null || item.checked || key.isBlank() || open.add(key)
+            val kept = item.deletedAt != null || item.checked || key.isBlank() || open.add(key)
+            if (!kept) listed[item.id]?.let(open::add)
+            kept
         }
     }
 
