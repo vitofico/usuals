@@ -162,7 +162,8 @@ fun ReceiptSheet(editor: ReceiptEditor) {
                 }
             }
             if (current.busy) LinearProgressIndicator(Modifier.fillMaxWidth().testTag("receipt_busy"))
-            current.problem?.let { problem -> Text(stringResource(when (problem) {
+            current.problem?.let { problem -> Text(current.callProblem?.takeIf { problem == ReceiptProblem.MODEL }
+                ?.let { io.theficos.usuals.ui.settings.modelProblemText(it) } ?: stringResource(when (problem) {
                 ReceiptProblem.NOT_CONFIGURED -> R.string.recipe_model_missing
                 ReceiptProblem.NO_IMAGES -> R.string.recipe_no_images
                 ReceiptProblem.UNREACHABLE -> R.string.model_problem_unreachable

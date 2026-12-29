@@ -1,6 +1,8 @@
 package io.theficos.usuals.ui.history
 
+import io.theficos.usuals.llm.ModelCallException
 import io.theficos.usuals.llm.ModelImage
+import io.theficos.usuals.llm.ModelProblem
 import io.theficos.usuals.ui.recipe.ImportFailure
 import io.theficos.usuals.ui.recipe.ImportProblem
 import kotlinx.coroutines.*
@@ -11,11 +13,14 @@ import java.time.ZoneId
 import java.util.UUID
 
 enum class ReceiptProblem { READ, PHOTO_TOO_LARGE, PHOTO_INVALID, SAVE, NOT_CONFIGURED, NO_IMAGES, UNREACHABLE, NO_STRUCTURE, BUDGET, EMPTY, DATE, SCOPE, MODEL, CONNECTION_CHANGED }
-class ReceiptFailure(val problem: ReceiptProblem) : Exception(problem.name)
+/** [call] is why a model that was asked did not answer, for [ReceiptProblem.MODEL]. */
+class ReceiptFailure(val problem: ReceiptProblem, val call: ModelProblem? = null) : Exception(problem.name)
 
 data class ReceiptDraft(val id: String = UUID.randomUUID().toString(), val scope: String, val trip: String? = null,
     val date: String, val image: ModelImage? = null, val text: String? = null, val busy: Boolean = false,
     val saving: Boolean = false, val existing: Boolean = false, val problem: ReceiptProblem? = null,
+    /** The reason behind [ReceiptProblem.MODEL], when one is known. */
+    val callProblem: ModelProblem? = null,
     /** The photo was copied to a document the person chose. */
     val exported: Boolean = false,
     val previewPending: Boolean = false, val preview: List<ReceiptLinePreview> = emptyList(), val disclosure: io.theficos.usuals.ui.recipe.ModelDisclosure = io.theficos.usuals.ui.recipe.ModelDisclosure())
@@ -90,7 +95,9 @@ class ReceiptEditor(private val scope: CoroutineScope, private val store: Receip
     }
     fun cameraUri(): String? = try { store.cameraUri() } catch (_: Exception) { failed(ReceiptProblem.READ); null }
     fun releaseCamera(uri: String) = store.releaseCamera(uri)
-    fun failed(problem: ReceiptProblem = ReceiptProblem.READ) { mutable.value = mutable.value?.copy(busy = false, saving = false, problem = problem) }
+    fun failed(problem: ReceiptProblem = ReceiptProblem.READ, call: ModelProblem? = null) {
+        mutable.value = mutable.value?.copy(busy = false, saving = false, problem = problem, callProblem = call)
+    }
     /** Copies the photo of draft [id] to a document the person chose. */
     fun export(id: String?, uri: String) {
         val draft = mutable.value?.takeIf { it.id == id } ?: return
@@ -124,6 +131,7 @@ class ReceiptEditor(private val scope: CoroutineScope, private val store: Receip
             val text = try { store.read(image) }
                 catch (cancelled: CancellationException) { throw cancelled }
                 catch (failure: ReceiptFailure) { throw failure }
+                catch (failure: ModelCallException) { throw ReceiptFailure(ReceiptProblem.MODEL, failure.problem) }
                 catch (_: Exception) { throw ReceiptFailure(ReceiptProblem.MODEL) }
             val lines = if (shortPreview(text)) store.preview(text)
                 else withContext(Dispatchers.Default) { store.preview(text) }
@@ -152,7 +160,7 @@ class ReceiptEditor(private val scope: CoroutineScope, private val store: Receip
         job = scope.launch {
             try { val result = action(); currentCoroutineContext().ensureActive(); if (mutable.value?.id == draft.id) mutable.value = result }
             catch (cancelled: CancellationException) { throw cancelled }
-            catch (failure: Exception) { if (mutable.value?.id == draft.id) failed(problemOf(failure, draft.saving)) }
+            catch (failure: Exception) { if (mutable.value?.id == draft.id) failed(problemOf(failure, draft.saving), (failure as? ReceiptFailure)?.call) }
         }
     }
     private fun problemOf(failure: Exception, saving: Boolean): ReceiptProblem = when {

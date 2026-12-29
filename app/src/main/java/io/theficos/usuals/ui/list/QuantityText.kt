@@ -12,7 +12,10 @@ internal fun editableAmount(quantity: Quantity?, locale: java.util.Locale): Stri
     quantity?.let {
         // Shared lines and edited amounts use the same dot/comma grammar as the line importer.
         val separator = java.text.DecimalFormatSymbols.getInstance(locale).decimalSeparator
-        java.math.BigDecimal.valueOf(it.amount).stripTrailingZeros().toPlainString()
+        val amount = java.math.BigDecimal.valueOf(it.amount).stripTrailingZeros()
+        // That grammar reads "1.125 g" as over a kilo, so there three decimals are written as four.
+        val grouped = amount.scale() == 3 && it.unit != MeasureUnit.KILOGRAM && it.unit != MeasureUnit.LITRE
+        (if (grouped) amount.setScale(4) else amount).toPlainString()
             .replace('.', if (separator == ',') ',' else '.')
     }.orEmpty()
 

@@ -279,4 +279,18 @@ class RecipeViewModelTest {
         assertThat(retained.text).isEqualTo("1 tomato")
         assertThat(retained.failure?.modelProblem).isEqualTo(RecipeModelProblem.EMPTY)
     }
+
+    @Test fun a_model_that_refuses_says_why() = runTest(main.dispatcher) {
+        val spent = io.theficos.usuals.llm.ModelProblem(io.theficos.usuals.llm.ModelProblem.Kind.MONTHLY_BUDGET_EXHAUSTED, 429)
+        val recipe = object : RecipeStore by NoRecipeStore {
+            override suspend fun read(url: String) = RecipeLoad.Unstructured(url, "1 tomato")
+            override fun disclosure() = ModelDisclosure(true, null, "example")
+            override suspend fun model(url: String, text: String): RecipeLoad = throw io.theficos.usuals.llm.ModelCallException(spent)
+        }
+        val vm = ListViewModel(FakeItemStore(), LocalUtteranceParser(), NoSpeechSource, recipeStore = recipe, compute = main.dispatcher)
+        vm.onOpenRecipe("https://example.org/recipe")
+        vm.onRecipeModel()
+        val retained = vm.state.value.recipe!!.result as RecipeLoad.Unstructured
+        assertThat(retained.failure).isEqualTo(RecipeLoad.Failed(callProblem = spent))
+    }
 }

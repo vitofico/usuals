@@ -78,9 +78,10 @@ fun ScanNameSheet(offer: ScanNameOffer, remaining: Int, busy: Boolean, onConfirm
                     ScanNameProblem.NOT_FOUND -> R.string.scan_name_not_found
                     ScanNameProblem.NOT_FOOD -> R.string.product_not_food
                     ScanNameProblem.UNAVAILABLE -> R.string.scan_name_unavailable
+                    ScanNameProblem.RATE_LIMITED -> R.string.scan_name_rate_limited
                     ScanNameProblem.RESTRICTED -> R.string.scan_name_restricted
                 }, stringResource(R.string.app_name)), style = MaterialTheme.typography.bodyMedium)
-                if (problem == ScanNameProblem.UNAVAILABLE && onRetry != null) {
+                if (problem in setOf(ScanNameProblem.UNAVAILABLE, ScanNameProblem.RATE_LIMITED) && onRetry != null) {
                     TextButton(onClick = { onRetry(draft()) }, enabled = !busy) { Text(stringResource(R.string.scan_name_retry)) }
                 }
               }

@@ -561,6 +561,7 @@ class ListViewModel(
         recipeJob = viewModelScope.launch {
             val result = try { read() }
                 catch (cancelled: CancellationException) { throw cancelled }
+                catch (failure: io.theficos.usuals.llm.ModelCallException) { RecipeLoad.Failed(callProblem = failure.problem) }
                 catch (_: Exception) { RecipeLoad.Failed(RecipeProblem.UNREACHABLE) }
             val selected = (result as? RecipeLoad.Review)?.rows?.mapIndexedNotNull { i, row ->
                 i.takeIf { row.reason == IngredientReason.NONE }

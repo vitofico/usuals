@@ -46,4 +46,14 @@ class ModelBudgetWiringTest {
         assertThat(probe.probe(allowed).problem!!.kind).isEqualTo(ModelProblem.Kind.BUDGET_EXHAUSTED)
         assertThat(probes).isEqualTo(1)
     }
+    @Test fun `an address without a scheme is told apart from a missing one`() = runTest {
+        val probe = OpenAiModelProbe(apiKey = { null }, clients = { error("nothing to dial") })
+        for ((address, kind) in listOf(
+            "" to ModelProblem.Kind.MISSING_ENDPOINT,
+            "localhost:11434" to ModelProblem.Kind.INVALID_ENDPOINT,
+            "192.168.1.5:11434" to ModelProblem.Kind.INVALID_ENDPOINT,
+            "https://" to ModelProblem.Kind.INVALID_ENDPOINT,
+            "http://192.168.1.5:11434" to ModelProblem.Kind.INCOMPLETE_CONFIGURATION,
+        )) assertThat(probe.probe(ProviderSettings.ollama(address, "fake", isLocal = true)).problem!!.kind).isEqualTo(kind)
+    }
 }

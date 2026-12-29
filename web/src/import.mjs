@@ -61,34 +61,101 @@ export function leadingFraction(value, known) {
   const vulgar = /^(\d{0,6})\s*([½¼¾⅓⅔⅛⅜⅝⅞])/.exec(value), match = vulgar ?? /^(?:(\d{1,6})\s+)?(\d{1,3})\/(\d{1,3})(?=\s|$|[a-zA-Z])/.exec(value);
   if (!match) return null;
   const rest = value.slice(match[0].length), glued = !vulgar && /^\p{L}+/u.exec(rest)?.[0];
-  if (glued && !known(token(glued)) || !vulgar && Number(match[3]) === 0) return null;
+  if (glued && !known(token(glued)) || !vulgar && Number(match[2]) * Number(match[3]) === 0) return null;
   const part = vulgar ? vulgarFractions[vulgar[2]] : Number(match[2]) / Number(match[3]);
   return { written: match[0], amount: Number(match[1] || 0) + part, rest: rest.trimStart() };
+}
+/** Digits with either separator, or null. */
+export const decimal = word => /^\d+(?:[.,]\d+)?$/.test(word ?? "") ? Number(word.replace(",", ".")) : null;
+/**
+ * "1.000 g" and "1,000 g" are a thousand grams. Kilograms and litres keep the decimal reading, because 1.250 kg is
+ * how a scale prints a kilo and a quarter. Call it on typed words only: a computed 1.125 is not 1125.
+ */
+export const ungroup = (tokens, units) => tokens.map((word, i) => {
+  const match = /^([1-9]\d{0,2})[.,](\d{3})([a-zñ]*)$/u.exec(word), unit = match && units.get(match[3] || tokens[i + 1])?.unit;
+  return !match || unit === "KILOGRAM" || unit === "LITRE" ? word : match[1] + match[2] + match[3];
+});
+/**
+ * Amounts in words or digits, over folded tokens. Spelled numbers combine ("twenty one", "two hundred", "treinta y
+ * cinco") and a whole number can end in a half ("two and a half litres"). An amount is above zero, because "zero
+ * sugar coke" is a name and nobody asks for none of a thing.
+ */
+export function amountReader(packs) {
+  const numbers = new Map([...pairs(packs, "numbers")].map(([word, value]) => [word, Number(value)]));
+  const conjunctions = new Set(words(packs, "conjunctions")), articles = new Set(words(packs, "articles")), noise = new Set(words(packs, "noise"));
+  const units = unitWords(packs), multipliers = pairs(packs, "multipliers");
+  const isUnit = word => units.has(word) || multipliers.has(word) || units.has(/^\d+(?:[.,]\d+)?([a-zñ]+)$/u.exec(word ?? "")?.[1]);
+  const combine = (a, b) => b === 100 && a >= 1 && a < 10 ? a * 100
+    : b >= 1 && (a % 100 >= 20 && a % 10 === 0 && b < 10 || a >= 100 && a % 100 === 0 && b < 100) ? a + b : null;
+  const spelled = word => numbers.get(word) ?? (word?.includes("-")
+    ? word.split("-").map(part => numbers.get(part) ?? null).reduce((a, b) => a == null || b == null ? null : combine(a, b)) : null);
+  /** How many tokens "and a half" takes at `at`; 0 when it is not there. */
+  const half = (tokens, at) => !conjunctions.has(tokens[at]) ? 0 : numbers.get(tokens[at + 1]) === .5 ? 2
+    : articles.has(tokens[at + 1]) && numbers.get(tokens[at + 2]) === .5 ? 3 : 0;
+  /** The same behind a unit, unless the half opens the next amount, as in "a litre and half a kilo". */
+  const unitHalf = (tokens, at) => {
+    const used = half(tokens, at), next = at + used;
+    return isUnit(tokens[next]) || articles.has(tokens[next]) && isUnit(tokens[next + 1]) ? 0 : used;
+  };
+  /** The amount that starts at `at` and how many tokens it took, or null. */
+  function amountAt(tokens, at = 0) {
+    const word = spelled(tokens[at]);
+    let amount = word ?? decimal(tokens[at]), used = 1;
+    if (!(amount > 0)) return null;
+    while (word != null) {
+      const joined = conjunctions.has(tokens[at + used]) ? 1 : 0, next = numbers.get(tokens[at + used + joined]);
+      const sum = next == null || joined && next >= 100 ? null : combine(amount, next);
+      if (sum == null) break;
+      amount = sum; used += 1 + joined;
+    }
+    const extra = Number.isInteger(amount) ? half(tokens, at + used) : 0;
+    return extra && !articles.has(tokens[at + used + extra]) ? { amount: amount + .5, used: used + extra } : { amount, used };
+  }
+  /** Whether the conjunction at `at` stands inside one amount, so that it does not separate two items. */
+  function insideAmount(tokens, at) {
+    const last = tokens[at - 1], used = unitHalf(tokens, at);
+    const opening = () => tokens.slice(0, at).every(word => numbers.has(word) || isUnit(word) || articles.has(word) || noise.has(word) || amountAt([word]));
+    if (amountAt([last])) return amountAt(tokens, at - 1).used > 1 && opening();
+    if (!used || !isUnit(last)) return false;
+    // Behind a name, only a half that ends the segment belongs to it: "milk 2 l and half bread" is two items.
+    const ends = at + used === tokens.length || conjunctions.has(tokens[at + used]);
+    return ends && (/^\d/.test(last) || amountAt([tokens[at - 2]]) != null) || opening();
+  }
+  return { amountAt, unitHalf, insideAmount };
 }
 export const stripElision = word => word.replace(/^d['’](?=\p{L})/iu, "");
 export const isChiliProduct = (tokens, index, connectors) =>
   token(tokens[index]) === "chili" && !connectors.has(token(tokens[index + 1] ?? ""));
 export function ingredient(line, packs) {
-  const original = line, numbers = pairs(packs, "numbers"), units = unitWords(packs), multipliers = pairs(packs, "multipliers"), measures = words(packs, "recipe-measures").map(x => x.split(" ")).sort((a,b) => b.length-a.length);
+  const original = line, units = unitWords(packs), multipliers = pairs(packs, "multipliers"), measures = words(packs, "recipe-measures").map(x => x.split(" ")).sort((a,b) => b.length-a.length);
+  const { amountAt, unitHalf } = amountReader(packs);
   const connectors = new Set(words(packs, "connectors"));
-  let value = line.trim().replace(/^\.(?=\d)/, "0."), quantity = null, unit = null;
+  let value = line.trim().replace(/^\.(?=\d)/, "0."), quantity = null, unit = null, half = 0;
   const count = /^(.+?)\s+(?:·\s*)?[×x](\d+)$/iu.exec(value);
   if (count && Number(count[2]) > 0) { value = count[1]; quantity = Number(count[2]); unit = "PIECE"; }
   const fraction = leadingFraction(value, word => units.has(word) || measures.some(parts => parts.length === 1 && parts[0] === word));
   if (fraction) value = `${fraction.amount} ${fraction.rest}`;
+  else {
+    const typed = value.split(/\s+/), keys = ungroup(typed.map(token), units), read = amountAt(keys);
+    if (read && read.amount !== decimal(keys[0]) && typed.length > read.used) value = [read.amount, ...typed.slice(read.used)].join(" ");
+    else if (keys[0] !== token(typed[0])) value = [keys[0], ...typed.slice(1)].join(" ");
+  }
   const tokens = value.split(/\s+/), prefix = /^(\d+(?:[.,]\d+)?)\s*([\p{L}]+)\b/iu.exec(value);
-  if (prefix && units.has(token(prefix[2])) && !(token(prefix[2]) === "chili" && isChiliProduct(tokens, 1, connectors))) {
-    ({ amount: quantity, unit } = measured(Number(prefix[1].replace(",", ".")), units.get(token(prefix[2])))); value = value.slice(prefix[0].length).trim();
+  if (prefix && decimal(prefix[1]) > 0 && units.has(token(prefix[2])) && !(token(prefix[2]) === "chili" && isChiliProduct(tokens, 1, connectors))) {
+    const word = units.get(token(prefix[2]));
+    ({ amount: quantity, unit } = measured(decimal(prefix[1]), word)); half = measured(.5, word).amount; value = value.slice(prefix[0].length).trim();
   } else {
-    const numeric = tokens[0]?.replace(",", "."), n = /^\d+(?:\.\d+)?$/.test(numeric) ? Number(numeric) : Number(numbers.get(token(tokens[0] ?? "")));
-    if (Number.isFinite(n) && tokens.length > 1) {
+    const n = decimal(tokens[0]);
+    if (n > 0 && tokens.length > 1) {
       const second = token(tokens[1]), measure = measures.find(parts => parts.every((part,i) => token(tokens[i+1] ?? "") === part));
-      if (units.has(second) && !isChiliProduct(tokens, 1, connectors)) { ({ amount: quantity, unit } = measured(n, units.get(second))); value = tokens.slice(2).join(" "); }
-      else if (multipliers.has(second)) { quantity = n * Number(multipliers.get(second)); unit = "PIECE"; value = tokens.slice(2).join(" "); }
+      if (units.has(second) && !isChiliProduct(tokens, 1, connectors)) { ({ amount: quantity, unit } = measured(n, units.get(second))); half = measured(.5, units.get(second)).amount; value = tokens.slice(2).join(" "); }
+      else if (multipliers.has(second)) { quantity = n * Number(multipliers.get(second)); half = Number(multipliers.get(second)) / 2; unit = "PIECE"; value = tokens.slice(2).join(" "); }
       else if (measure) value = tokens.slice(1 + measure.length).join(" ");
       else { quantity = n; unit = "PIECE"; value = tokens.slice(1).join(" "); }
     }
   }
+  const andHalf = half ? unitHalf(value.split(" ").map(token), 0) : 0;
+  if (andHalf) { quantity += half; value = value.split(" ").slice(andHalf).join(" "); }
   if (connectors.has(token(value.split(" ")[0] ?? ""))) value = value.slice(value.indexOf(" ") + 1);
   else if (value !== original) value = stripElision(value);
   if (!Number.isFinite(quantity) || quantity <= 0 || quantity > 1e9) { quantity = null; unit = null; }
@@ -129,8 +196,10 @@ export function combineIngredient(first, next) {
 
 // A plain-text share should also be readable by the Markdown importer.
 export function sharedLine(item, details, locale, t) {
+  // The importer reads "1.125 g" as over a kilo, so there three decimals are written as four.
+  const grouped = item.unit !== "KILOGRAM" && item.unit !== "LITRE" && /\.\d{3}$/.test(String(Number(item.quantity)));
   const quantity = item.quantity == null ? "" : new Intl.NumberFormat(locale, {
-    useGrouping: false, maximumFractionDigits: 15,
+    useGrouping: false, minimumFractionDigits: grouped ? 4 : 0, maximumFractionDigits: 15,
   }).format(Number(item.quantity)) + " " + t(item.unit) + " ";
   const more = details ? [item.store, item.note].filter(Boolean).join(" · ") : "";
   return ((item.checked ? "☑ " : "☐ ") + quantity + item.name + (more ? " (" + more + ")" : "")).replace(/[\r\n\u2028\u2029]+/g, " ");

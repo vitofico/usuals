@@ -104,6 +104,7 @@ class RepositoryScanStoreTest {
             QualityLookup.Missing(code) to ScanNameProblem.NOT_FOUND,
             QualityLookup.Found(code, ProductQuality.EMPTY) to ScanNameProblem.NOT_FOUND,
             QualityLookup.Failed(code, FailureReason.UNREACHABLE) to ScanNameProblem.UNAVAILABLE,
+            QualityLookup.Failed(code, FailureReason.RATE_LIMITED) to ScanNameProblem.RATE_LIMITED,
             QualityLookup.Skipped(code, SkipReason.RESTRICTED_CIRCULATION) to ScanNameProblem.RESTRICTED,
             QualityLookup.Skipped(code, SkipReason.OPTED_OUT) to ScanNameProblem.LOOKUP_DISABLED,
         )

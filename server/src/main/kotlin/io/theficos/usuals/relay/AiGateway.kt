@@ -51,11 +51,14 @@ class AiConfiguration(val profiles: List<AiProvider> = emptyList(), val default:
     }
 }
 
+/** Phones that have not updated refuse a longer answer as a whole, so this rises only once they have. */
+private const val ITEMS_PER_ANSWER = 50
+
 /** Fixed operator destinations prevent user credentials turning the gateway into an open proxy. */
 class AiGateway(private val db: Database, val configuration: AiConfiguration,
     private val clock: () -> Long = System::currentTimeMillis,
     private val accountLimits: AccountLimits = AccountLimits(clock = clock),
-    private val build: (ProviderConfig) -> LlmClient = { OpenAiCompatibleClient(it, failOnError = true) }) {
+    private val build: (ProviderConfig) -> LlmClient = { OpenAiCompatibleClient(it, maxItems = ITEMS_PER_ANSWER) }) {
     private data class Choice(val profile: AiProvider, val model: String?, val key: String?, val revision: String) {
         override fun toString() = "Choice([redacted])"
     }

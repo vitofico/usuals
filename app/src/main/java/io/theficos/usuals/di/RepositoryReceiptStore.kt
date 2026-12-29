@@ -55,6 +55,7 @@ internal class RepositoryReceiptStore(private val database: UsualsDatabase, priv
         current()
         if (!selected.serverManaged && budget.remaining() < imageCapabilities.requiredCalls(selected.client)) throw ReceiptFailure(ReceiptProblem.BUDGET)
         val capability = imageCapabilities.check(selected.client) { consume(); true } ?: throw ReceiptFailure(ReceiptProblem.BUDGET)
+        capability.problem?.let { throw ReceiptFailure(ReceiptProblem.MODEL, it) }
         if (!capability.reachable) throw ReceiptFailure(ReceiptProblem.UNREACHABLE)
         if (!capability.supportsImages) throw ReceiptFailure(ReceiptProblem.NO_IMAGES)
         if (!capability.supportsStructuredOutput) throw ReceiptFailure(ReceiptProblem.NO_STRUCTURE)
@@ -67,7 +68,7 @@ internal class RepositoryReceiptStore(private val database: UsualsDatabase, priv
         return rows.joinToString("\n") { row -> row.quantity?.let { quantity ->
             val unit = when (quantity.unit) { MeasureUnit.PIECE -> "pieces"; MeasureUnit.GRAM -> "g"; MeasureUnit.KILOGRAM -> "kg"
                 MeasureUnit.MILLILITRE -> "ml"; MeasureUnit.LITRE -> "l"; MeasureUnit.PACK -> "pack" }
-            listOf(java.math.BigDecimal.valueOf(quantity.amount).stripTrailingZeros().toPlainString(), unit, row.name).filter { it.isNotBlank() }.joinToString(" ")
+            listOf(io.theficos.usuals.ui.list.editableAmount(quantity, java.util.Locale.ROOT), unit, row.name).filter { it.isNotBlank() }.joinToString(" ")
         } ?: row.name }
     }
     override fun preview(text: String): List<ReceiptLinePreview> = text.lineSequence().mapIndexedNotNull { index, line ->

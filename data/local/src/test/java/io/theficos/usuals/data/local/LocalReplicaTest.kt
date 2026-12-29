@@ -7,6 +7,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import io.theficos.usuals.model.*
 import io.theficos.usuals.parse.ParsedItem
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 import app.cash.turbine.test
@@ -59,6 +60,28 @@ class LocalReplicaTest {
         assertThat(items.items().map { it.name }).containsExactly("Milk")
         assertThat(db.syncDao().pending(LOCAL_LIST_ID)).hasSize(count)
         db.close(); context.deleteDatabase("replica-restart")
+    }
+    @Test fun aLocalListKeepsOnlyItsLatestIntentsAndStillSignalsEachEdit() = runTest {
+        val db = memory()
+        db.listDao().insert(ListEntity(LOCAL_LIST_ID, ""))
+        val items = ItemRepository(db)
+        val replica = LocalReplica(db)
+        items.add(ParsedItem("Milk"))
+        val horizon = io.theficos.usuals.sync.Reducer.RESEND_HORIZON
+        for (ordinal in 2L..horizon + 5L) db.syncDao().enqueue(OutboxEntity(LOCAL_LIST_ID, "settled-$ordinal", ordinal, "{}", acknowledged = true))
+        // A rename made against a name the list no longer has stays on screen as a conflict.
+        replica.submitTo(LOCAL_LIST_ID, "list_name", kotlinx.serialization.json.buildJsonObject {
+            put("expected", kotlinx.serialization.json.JsonPrimitive("stale")); put("name", kotlinx.serialization.json.JsonPrimitive("Kitchen"))
+        })
+        assertThat(db.syncDao().pending(LOCAL_LIST_ID)).hasSize(horizon)
+        val before = db.syncDao().observeOutgoing().first()
+
+        items.add(ParsedItem("Bread"))
+
+        assertThat(db.syncDao().pending(LOCAL_LIST_ID)).hasSize(horizon)
+        assertThat(db.syncDao().observeOutgoing().first()).isNotEqualTo(before)
+        assertThat(replica.observeStatus(LOCAL_LIST_ID).first().conflicts.single().kind).isEqualTo("list_name")
+        db.close()
     }
     @Test fun syncedTombstonesNeverExpireAndPrivateMutesStayOutOfIntents() = runTest {
         val db = memory()

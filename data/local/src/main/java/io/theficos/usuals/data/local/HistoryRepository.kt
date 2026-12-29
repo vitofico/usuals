@@ -227,7 +227,7 @@ class HistoryRepository(
             else database.itemDao().find(item.id, scope)?.let { existing ->
                 maxOf(item.updatedAt, item.deletedAt ?: Long.MIN_VALUE) > maxOf(existing.updatedAt, existing.deletedAt ?: Long.MIN_VALUE)
             } ?: true
-        }
+        }.withoutListed(state, aliases)
         val patches = changed.map { item -> buildJsonObject {
             val row = state.rows[item.id]
             put("id", item.id); put("facts", item.facts(aliases))
@@ -249,6 +249,22 @@ class HistoryRepository(
             put("expected", replica.projection(scope).aliasRevision?.let(::JsonPrimitive) ?: JsonNull)
             put("delta", JsonObject(archive.aliases.associate { it.fromKey to JsonPrimitive(it.toKey) }))
         }).outcome == Outcome.APPLIED)
+    }
+
+    /**
+     * Archive rows are matched by id, so the same groceries can come back under another id. An open row the
+     * list already has, or that came earlier in the archive, is left out: a list holds each item open once,
+     * and the aliases that follow are refused while it does not.
+     */
+    private fun List<ItemEntity>.withoutListed(state: Projection, aliases: Map<String, String>): List<ItemEntity> {
+        val replaced = map { it.id }.toSet()
+        val open = state.rows.values.filter { !it.archived && it.id !in state.tombstones && it.id !in replaced &&
+            it.facts["checked"]?.jsonPrimitive?.booleanOrNull != true }
+            .mapNotNullTo(mutableSetOf()) { row -> row.facts["key"]?.jsonPrimitive?.contentOrNull?.let { ItemIdentity.resolve(it, aliases) } }
+        return filter { item ->
+            val key = ItemIdentity.key(item.toItem(), aliases)
+            item.deletedAt != null || item.checked || key.isBlank() || open.add(key)
+        }
     }
 
     private fun purchase(item: ItemEntity, trip: TripEntity, aliases: Map<String, String>): PurchaseEntity {

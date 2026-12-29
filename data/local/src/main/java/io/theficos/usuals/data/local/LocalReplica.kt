@@ -112,7 +112,7 @@ class LocalReplica(private val database: UsualsDatabase, private val reducer: Re
         val writing = if (measure == null) 0L else System.nanoTime()
         save(scope, optimistic = true, encoded, after)
         // A synced list's confirmed copy changes only with a server answer, and both copies are stored together.
-        if (!synced) save(scope, optimistic = false, encoded) else if (saved == null) save(scope, optimistic = false, json.encodeToString(before))
+        if (!synced) { save(scope, optimistic = false, encoded); prune(scope, after) } else if (saved == null) save(scope, optimistic = false, json.encodeToString(before))
         measure?.let { record ->
             val end = System.nanoTime()
             record("reduceAndEnqueue", reduced - started)
@@ -361,9 +361,11 @@ class LocalReplica(private val database: UsualsDatabase, private val reducer: Re
         val encoded = json.encodeToString(optimistic)
         if (newer || saved == null) save(server.id, optimistic = false, if (confirmed === optimistic) encoded else json.encodeToString(confirmed))
         save(server.id, optimistic = true, encoded, optimistic)
-        // Settled intents leave the outbox, except those a conflict still shows; the newest stay as far back as the server remembers.
-        database.syncDao().prune(server.id, listOf(confirmed, optimistic).flatMap { it.conflicts.keys + it.rejected.keys }.toSet(), Reducer.RESEND_HORIZON)
+        prune(server.id, confirmed, optimistic)
     }
+    /** Settled intents leave the outbox, except those a conflict still shows; the newest stay as far back as the server remembers. */
+    private suspend fun prune(scope: String, vararg shown: Projection) =
+        database.syncDao().prune(scope, shown.flatMap { it.conflicts.keys + it.rejected.keys }.toSet(), Reducer.RESEND_HORIZON)
     private suspend fun rebase(scope: String, confirmed: Projection): Projection {
         val dao = database.syncDao()
         val dismissed = dao.dismissals(scope).toSet()

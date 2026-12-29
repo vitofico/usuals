@@ -56,8 +56,9 @@ class ImageImportTest {
         MockWebServer().use { source -> MockWebServer().use { other ->
             source.start(); other.start()
             source.enqueue(MockResponse().setResponseCode(307).setHeader("Location", other.url("/stolen")))
-            val result = OpenAiCompatibleClient(ProviderConfig.ollama("vision", source.url("/v1").toString(), allowLocalHttp = true)).parseImage(VisionChallenge.create().image)
-            assertThat(result).isEmpty()
+            val client = OpenAiCompatibleClient(ProviderConfig.ollama("vision", source.url("/v1").toString(), allowLocalHttp = true))
+            val problem = try { client.parseImage(VisionChallenge.create().image); null } catch (failure: ModelCallException) { failure.problem }
+            assertThat(problem?.httpCode).isEqualTo(307)
             assertThat(other.requestCount).isEqualTo(0)
         } }
     }

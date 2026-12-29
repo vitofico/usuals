@@ -53,6 +53,18 @@ class ReceiptEditorTest {
         assertThat(editor.state.value!!.text).isNull()
     }
 
+    @Test fun a_model_that_refuses_the_receipt_says_why() = runTest {
+        val spent = io.theficos.usuals.llm.ModelProblem(io.theficos.usuals.llm.ModelProblem.Kind.MONTHLY_BUDGET_EXHAUSTED, 429)
+        val store = object : ReceiptStore by Store() {
+            override suspend fun read(image: ModelImage): String = throw io.theficos.usuals.llm.ModelCallException(spent)
+        }
+        val editor = ReceiptEditor(this, store, { "2026-10-25" }, ZoneId.of("UTC")) {}
+        editor.open("list"); editor.photo("content://qa/receipt"); runCurrent()
+        editor.read(); runCurrent()
+        assertThat(editor.state.value!!.problem).isEqualTo(ReceiptProblem.MODEL)
+        assertThat(editor.state.value!!.callProblem).isEqualTo(spent)
+    }
+
     @Test fun outage_preserves_the_prepared_photo_and_requires_a_new_read() = runTest {
         var attempts = 0
         val store = object : ReceiptStore by Store() {

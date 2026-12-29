@@ -265,6 +265,7 @@ private fun EmojiQuantitySwitch(checked: Boolean, onChange: (Boolean) -> Unit, e
 
 @Composable
 private fun recipeProblem(result: RecipeLoad.Failed): String {
+    result.callProblem?.let { return io.theficos.usuals.ui.settings.modelProblemText(it) }
     result.importProblem?.let { return stringResource(when (it) {
         ImportProblem.READ -> R.string.recipe_file_failed
         ImportProblem.TOO_LARGE -> R.string.recipe_file_large

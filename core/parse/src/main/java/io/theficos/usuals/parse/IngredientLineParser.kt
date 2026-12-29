@@ -31,9 +31,9 @@ class IngredientLineParser(
         }
         if (parenthesis.isNotEmpty()) notes += parenthesis.toString()
         var text = main.toString().replace(Regex("\\s+"), " ").trim()
-        grammar.leadingFraction(text)?.let { text = "${it.amount} ${it.rest}" }
         var measure: String? = null
-        val words = text.split(' ')
+        // Only a measure needs the fraction worked out here. The line itself goes on as the author wrote it.
+        val words = (grammar.leadingFraction(text)?.let { "${it.amount} ${it.rest}" } ?: text).split(' ')
         val amount = words.firstOrNull().orEmpty()
         val hasAmount = foldToken(amount) in grammar.numbers || Regex("^[0-9]+(?:[.,][0-9]+)?$").matches(amount)
         // The last word is left out of the search, because the ingredient still needs a name.

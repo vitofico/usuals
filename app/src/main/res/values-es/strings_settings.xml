@@ -72,6 +72,11 @@
     <string name="model_problem_model">Introduce el nombre del modelo.</string>
     <string name="model_problem_configuration">Completa los ajustes del proveedor y vuelve a intentarlo.</string>
     <string name="model_problem_budget">Se ha alcanzado el límite de llamadas de hoy o las llamadas están desactivadas.</string>
+    <string name="model_problem_timeout">El modelo ha tardado demasiado en responder. Puede que aún se esté cargando: vuelve a intentarlo en un momento y comprueba la dirección si sigue pasando.</string>
+    <string name="model_problem_failed">El proveedor no ha podido responder. Inténtalo más tarde.</string>
+    <string name="model_problem_cut">La respuesta era demasiado larga y se ha cortado. Prueba con un texto más corto o con una foto de una parte del ticket.</string>
+    <string name="model_problem_endpoint_scheme">Empieza la dirección con https:// o http://.</string>
+    <string name="model_problem_monthly_budget">Se ha agotado la asignación de IA de este mes. Se renueva el mes que viene.</string>
     <string name="settings_model_http_consent">Permitir solicitudes sin cifrar a este servidor local. Otras personas en la red podrían leer los datos enviados.</string>
     <string name="settings_model_https_required">Usa HTTPS para servidores remotos y para cualquier servidor con clave de API.</string>
 </resources>

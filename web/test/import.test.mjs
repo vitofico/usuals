@@ -183,6 +183,13 @@ test("Android and browser shares agree on pieces, packs and decimal litres", () 
   }
 });
 
+test("a shared amount with three decimals is not read back as thousands", () => {
+  for (const locale of ["en", "de"]) {
+    const line = sharedLine({ name: "flour", unit: "GRAM", quantity: 1.125 }, false, locale, () => "g");
+    assert.equal(ingredient(markdownDocument(line, packs).entries[0], packs).quantity, 1.125);
+  }
+});
+
 test("standalone rules and a shopping list named Notes preserve open rows", () => {
   assert.deepEqual(markdownDocument("---\n\n- milk\n- flour", packs).entries, ["milk", "flour"]);
   assert.deepEqual(markdownDocument("# Notes\n- [ ] milk\n- [x] flour", packs).entries, ["milk"]);

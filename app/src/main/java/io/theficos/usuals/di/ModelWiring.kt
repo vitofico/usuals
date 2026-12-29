@@ -179,6 +179,8 @@ internal fun unusableProblem(settings: ProviderSettings): ModelProblem = ModelPr
 
     settings.baseUrl.isBlank() -> ModelProblem.Kind.MISSING_ENDPOINT
 
+    !ModelEndpoint.isWebAddress(settings.baseUrl.trim()) -> ModelProblem.Kind.INVALID_ENDPOINT
+
     settings.model.isBlank() -> ModelProblem.Kind.MISSING_MODEL
 
     else -> ModelProblem.Kind.INCOMPLETE_CONFIGURATION

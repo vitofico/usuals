@@ -359,6 +359,23 @@ class HistoryRepositoryTest {
         assertThat(open.map { it.normalizedName }.distinct()).hasSize(open.size)
     }
 
+    @Test fun `restoring open items the list already has keeps one of each`() = runTest {
+        val scope = database.listDao().selected()
+        val listed = items.add(ParsedItem("milk"))
+        fun row(id: String, name: String, checked: Boolean = false) =
+            """{"id":"$id","listId":"$scope","rawText":"$name","name":"$name","normalizedName":"$name","checked":$checked,"position":1.0,"createdAt":1,"updatedAt":1}"""
+        val archive = """{"formatVersion":1,"items":[${row("a", "milk")},${row("b", "leche")},${row("c", "bread")},${row("d", "bread")},${row("e", "milk", true)}],
+            "aliases":[{"fromKey":"leche","toKey":"milk"}],"trips":[{"id":"shop","closedAt":8}],
+            "purchases":[{"id":"old","tripId":"shop","name":"milk","key":"milk","boughtAt":7}]}"""
+
+        history.importJson(archive)
+
+        assertThat(items.items().filter { !it.checked }.map { it.id.value }).containsExactly(listed.value, "c")
+        assertThat(items.items().single { it.checked }.id.value).isEqualTo("e")
+        assertThat(history.snapshot().aliases).containsExactly(ItemAlias("leche", "milk"))
+        assertThat(history.snapshot().purchases.single().id.value).isEqualTo("old")
+    }
+
     @Test fun `an imported alias cannot create a cycle with existing answers`() = runTest {
         history.saveAlias(ItemAlias("a", "b"))
         val archive = """{"formatVersion":1,"aliases":[{"fromKey":"b","toKey":"a"}]}"""

@@ -52,13 +52,20 @@ internal data class UnitWord(val unit: MeasureUnit, val factor: Double) {
 /** A fraction at the start of a line: the way it was [written], its value, and the text after it. */
 internal class LeadingFraction(val written: String, val amount: Double, val rest: String)
 
+/** An amount and how many tokens it took. */
+internal class ReadAmount(val value: Double, val used: Int)
+
 internal class InputGrammar(private val packs: List<InputLanguage>) {
     private fun words(key: String) = packs.flatMap { it.words(key) }.toSet()
+    private fun spokenPhrases(key: String) = words(key).map { it.split(' ').map(::foldSpoken) }.sortedByDescending { it.size }
     private fun pairs(key: String) = packs.flatMap { it.pairs(key).entries }.associate { it.toPair() }
     val noise = words("noise")
     val connectors = words("connectors")
     val articles = words("articles")
     val conjunctions = words("conjunctions")
+    /** Spoken around an item without naming it: "to the list" behind it, "un po' di" before it. */
+    val closingNoise = spokenPhrases("closing-noise")
+    val partitives = spokenPhrases("partitives")
     val nonNames = connectors + articles + conjunctions + words("non-names")
     val noteMarkers = words("note-markers").map { " $it " }
     val numbers = pairs("numbers").mapValues { it.value.toDouble() }
@@ -83,6 +90,85 @@ internal class InputGrammar(private val packs: List<InputLanguage>) {
         phrases.firstOrNull { it == folded.subList(start, minOf(start + it.size, folded.size)) }?.let { start until start + it.size }
     }
 
+    private fun isUnit(token: String?): Boolean = token != null && (token in units || token in multipliers ||
+        GLUED_QUANTITY.matchEntire(token)?.let { it.groupValues[2] in units } == true)
+
+    private fun combine(a: Double, b: Double): Double? = when {
+        b == 100.0 && a >= 1 && a < 10 -> a * 100
+        b >= 1 && (a % 100 >= 20 && a % 10 == 0.0 && b < 10 || a >= 100 && a % 100 == 0.0 && b < 100) -> a + b
+        else -> null
+    }
+
+    private fun spelledNumber(token: String): Double? = numbers[token] ?: token.takeIf { '-' in it }
+        ?.split('-')?.map { numbers[it] }?.reduce { a, b -> if (a == null || b == null) null else combine(a, b) }
+
+    /** How many tokens "and a half" takes at [at]; 0 when it is not there. */
+    private fun half(folded: List<String>, at: Int): Int = when {
+        folded.getOrNull(at) !in conjunctions -> 0
+        numbers[folded.getOrNull(at + 1)] == 0.5 -> 2
+        folded.getOrNull(at + 1) in articles && numbers[folded.getOrNull(at + 2)] == 0.5 -> 3
+        else -> 0
+    }
+
+    /** The same behind a unit, unless the half opens the next amount, as in "a litre and half a kilo". */
+    fun unitHalf(folded: List<String>, at: Int): Int {
+        val used = half(folded, at)
+        val next = folded.getOrNull(at + used)
+        return if (isUnit(next) || next in articles && isUnit(folded.getOrNull(at + used + 1))) 0 else used
+    }
+
+    /**
+     * The amount in words or digits that starts at [at]. Spelled numbers combine
+     * ("twenty one", "two hundred", "treinta y cinco") and a whole number can end
+     * in a half ("two and a half litres"). An amount is above zero, because "zero
+     * sugar coke" is a name and nobody asks for none of a thing.
+     */
+    fun amountAt(folded: List<String>, at: Int = 0): ReadAmount? {
+        val first = folded.getOrNull(at) ?: return null
+        val word = spelledNumber(first)
+        var amount = (word ?: parseDecimal(first))?.takeIf { it > 0 } ?: return null
+        var used = 1
+        while (word != null) {
+            val joined = if (folded.getOrNull(at + used) in conjunctions) 1 else 0
+            val next = numbers[folded.getOrNull(at + used + joined)] ?: break
+            amount = (if (joined == 1 && next >= 100) null else combine(amount, next)) ?: break
+            used += 1 + joined
+        }
+        val extra = if (amount % 1 == 0.0) half(folded, at + used) else 0
+        if (extra == 0 || folded.getOrNull(at + used + extra) in articles) return ReadAmount(amount, used)
+        return ReadAmount(amount + 0.5, used + extra)
+    }
+
+    /** Whether the conjunction at [at] stands inside one amount, so that it does not separate two items. */
+    private fun insideAmount(folded: List<String>, at: Int): Boolean {
+        val last = folded[at - 1]
+        fun opening() = folded.subList(0, at).all { it in numbers || isUnit(it) || it in articles || it in noise || amountAt(listOf(it)) != null }
+        if (amountAt(listOf(last)) != null) return amountAt(folded, at - 1)!!.used > 1 && opening()
+        val used = unitHalf(folded, at)
+        if (used == 0 || !isUnit(last)) return false
+        // Behind a name, only a half that ends the segment belongs to it: "milk 2 l and half bread" is two items.
+        val ends = at + used == folded.size || folded[at + used] in conjunctions
+        return ends && (last.first().isDigit() || at >= 2 && amountAt(listOf(folded[at - 2])) != null) || opening()
+    }
+
+    private fun joinsAmount(text: String, start: Int, join: IntRange): Boolean {
+        fun tokens(part: String) = part.split(WHITESPACE).filter(String::isNotEmpty).map(::quantityToken)
+        val before = tokens(text.substring(start, join.first)).ifEmpty { return false }
+        val after = tokens(text.substring(join.last + 1).takeWhile { it !in ",;\r\n" })
+        return insideAmount(before + foldToken(text.substring(join).trim()) + after, before.size)
+    }
+
+    /**
+     * "1.000 g" and "1,000 g" are a thousand grams. Kilograms and litres keep the
+     * decimal reading, because 1.250 kg is how a scale prints a kilo and a quarter.
+     * Only for words as they were typed: a computed 1.125 is not 1125.
+     */
+    fun ungroup(folded: List<String>): List<String> = folded.mapIndexed { index, word ->
+        val (whole, thousands, glued) = GROUPED.matchEntire(word)?.destructured ?: return@mapIndexed word
+        val unit = units[glued.ifEmpty { folded.getOrNull(index + 1) }]?.unit
+        if (unit == MeasureUnit.KILOGRAM || unit == MeasureUnit.LITRE) word else whole + thousands + glued
+    }
+
     /** Reads "1/2", "1 1/2", "½" and "1½" off the front. Letters glued to it must be a unit or a measure. */
     fun leadingFraction(raw: String): LeadingFraction? {
         val vulgar = VULGAR_FRACTION.find(raw)
@@ -93,7 +179,7 @@ internal class InputGrammar(private val packs: List<InputLanguage>) {
             val glued = rest.takeWhile { it.isLetter() }
             if (glued.isNotEmpty() && foldToken(glued).let { it !in units && it !in measures }) return null
             val divisor = match.groupValues[3].toDouble()
-            if (divisor == 0.0) return null
+            if (divisor == 0.0 || match.groupValues[2].toInt() == 0) return null
             match.groupValues[2].toDouble() / divisor
         }
         return LeadingFraction(match.value, (match.groupValues[1].toDoubleOrNull() ?: 0.0) + part, rest.trimStart())
@@ -124,7 +210,8 @@ internal class InputGrammar(private val packs: List<InputLanguage>) {
             if (depth == 0) {
                 val decimal = ch == ',' && text.getOrNull(index - 1)?.isDigit() == true && text.getOrNull(index + 1)?.isDigit() == true
                 if (noteMarkers.any { text.regionMatches(index, it, 0, it.length, ignoreCase = true) }) inNote = true
-                val join = if (!inNote && ch.isWhitespace()) conjunction.matchAt(text, index)?.takeUnless { insidePhrase(text, start, it.range) } else null
+                val join = if (!inNote && ch.isWhitespace()) conjunction.matchAt(text, index)
+                    ?.takeUnless { insidePhrase(text, start, it.range) || joinsAmount(text, start, it.range) } else null
                 if (ch == ';' || ch == ',' && !decimal || ch == '\n' || ch == '\r' || join != null) {
                     result += text.substring(start, index)
                     index = join?.range?.last?.plus(1) ?: (index + 1)
@@ -138,6 +225,24 @@ internal class InputGrammar(private val packs: List<InputLanguage>) {
         result += text.substring(start)
         return result
     }
+}
+
+internal val WHITESPACE = Regex("\\s+")
+internal val GLUED_QUANTITY = Regex("(\\d+(?:[.,]\\d+)?)([a-zñ]+)")
+private val DECIMAL = Regex("\\d+(?:[.,]\\d+)?")
+private val GROUPED = Regex("([1-9]\\d{0,2})[.,](\\d{3})([a-zñ]*)")
+
+/** Digits with either separator, since a phone keyboard and a dictation disagree. */
+internal fun parseDecimal(token: String): Double? =
+    if (DECIMAL.matches(token)) token.replace(',', '.').toDoubleOrNull() else null
+
+internal fun quantityToken(raw: String): String =
+    foldToken(if (raw.startsWith('.') && raw.getOrNull(1)?.isDigit() == true) "0$raw" else raw)
+
+/** [foldToken] with one kind of apostrophe, kept where a word is elided: "dell'". */
+internal fun foldSpoken(raw: String): String {
+    val straight = raw.replace('’', '\'')
+    return foldToken(straight) + if (straight.length > 1 && straight.endsWith('\'')) "'" else ""
 }
 
 private val PHRASE_BREAK = Regex("[\\s,;]+")

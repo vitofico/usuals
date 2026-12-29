@@ -134,6 +134,8 @@ object ServiceLocator {
                     receiptFiles.clear()
                     recipeChoices.clear()
                     captureMatchMemory.clear()
+                    // Every product looked up for the account's lists, by barcode and name.
+                    qualityCache.clear()
                 }
             },
             onListRemapped = { source, dest ->

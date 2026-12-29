@@ -14,6 +14,7 @@
     <string name="scan_name_enable">Enable product names</string>
     <string name="scan_name_not_found">Open Food Facts has no name for this barcode. You can name it once and %1$s will remember it.</string>
     <string name="scan_name_unavailable">Product name lookup could not finish. Check your connection and retry, or name the item yourself.</string>
+    <string name="scan_name_rate_limited">Open Food Facts is busy. Name the item yourself, or try again in a minute.</string>
     <string name="scan_name_restricted">This is a store-specific barcode. Its product name cannot be looked up in Open Food Facts.</string>
     <string name="scan_name_retry">Retry name lookup</string>
     <string name="scan_saved_name">Added %1$s. The camera is paused.</string>

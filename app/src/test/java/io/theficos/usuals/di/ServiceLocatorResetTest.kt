@@ -32,6 +32,19 @@ class ServiceLocatorResetTest {
         ServiceLocator.init(ApplicationProvider.getApplicationContext())
 
     @Test
+    fun signing_out_forgets_the_products_looked_up() = runBlocking {
+        ServiceLocator.reset()
+        init()
+        val dao = ServiceLocator.database.qualityDao()
+        ServiceLocator.qualityCache.put(io.theficos.usuals.enrich.QualityLookup.Missing(io.theficos.usuals.model.Gtin.parse("4006381333931")!!))
+        assertThat(dao.size()).isEqualTo(1)
+
+        ServiceLocator.listSync.signOut(force = true)
+
+        assertThat(dao.size()).isEqualTo(0)
+    }
+
+    @Test
     fun reset_replaces_the_graph_and_closes_the_old_database() {
         ServiceLocator.reset()
         init()

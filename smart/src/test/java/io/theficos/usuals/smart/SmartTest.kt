@@ -38,13 +38,16 @@ class SmartTest {
     @Test fun `category seeds classify names across input languages`() {
         val classifier = CategoryClassifier(InputLanguages.available)
         val namesByCategory = mapOf(
-            Category.DAIRY to listOf("milk", "yoghurt", "leche", "yogur", "queso", "latte", "lait", "Milch"),
-            Category.PRODUCE to listOf("tomatoes", "manzanas", "zanahorias", "bananas", "mele", "pommes", "Äpfel"),
+            Category.DAIRY to listOf("milk", "yoghurt", "leche", "yogur", "queso", "latte", "lait", "Milch", "tofu", "hummus", "houmous"),
+            Category.PRODUCE to listOf("tomatoes", "manzanas", "zanahorias", "bananas", "mele", "pommes", "Äpfel", "pears", "lemons", "onions", "spring onions", "avocadoes"),
             Category.BAKERY to listOf("bread", "pane", "pain", "Brot"),
-            Category.HOUSEHOLD to listOf("lavavajillas", "carta igienica", "papier toilette", "Toilettenpapier"),
-            Category.DRINKS to listOf("apple juice"),
-            Category.PERSONAL_CARE to listOf("hand cream"),
-            Category.FROZEN to listOf("frozen peas"),
+            Category.HOUSEHOLD to listOf("lavavajillas", "carta igienica", "papier toilette", "Toilettenpapier",
+                "toilet roll", "washing powder", "coffee filters", "dishwasher salt", "Küchenpapier", "servilletas", "filtri caffè", "liquide de rinçage"),
+            Category.DRINKS to listOf("apple juice", "beers", "jus d'orange"),
+            Category.PANTRY to listOf("cereal", "tomato soup", "vegetable oil", "coconut milk", "lemon juice", "aceite", "Kokosmilch",
+                "latte di cocco", "soupe"),
+            Category.PERSONAL_CARE to listOf("hand cream", "lip balm", "shaving cream", "face cream", "Pflaster", "tiritas", "crema viso", "crème visage"),
+            Category.FROZEN to listOf("frozen peas", "pizza", "Pizzen"),
             Category.OTHER to listOf("unknown item"),
         )
         for ((category, names) in namesByCategory) {

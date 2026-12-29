@@ -14,11 +14,14 @@ import io.theficos.usuals.model.Quantity
  *
  * What it handles, deliberately and no more:
  *
- * - Leading verbs and politeness: "añade", "apunta", "hay que comprar", "add".
+ * - Leading verbs and politeness: "añade", "apunta", "hay que comprar", "add",
+ *   and what closes the sentence: "please", "a la lista".
+ * - A leading partitive, which names no amount: "du lait", "un po' di pane".
  * - Quantities with units, written or spoken: "dos litros de", "medio kilo de",
  *   "500 g", "1,5 l", "500g", "half a litre of".
- * - Counts, in digits or words up to twenty, plus "medio", "docena" and "par",
- *   and fractions and multiples: "1/2 kg", "1½ l", "2x milk", "milk x2".
+ * - Counts, in digits or words below a thousand, plus "medio", "docena" and
+ *   "par", and fractions and multiples: "1/2 kg", "1½ l", "2x milk", "milk x2".
+ * - A half behind a unit or a number: "un litro y medio", "two and a half kilos".
  * - Measures it does not convert, kept as a note: "2 lb chicken".
  * - Fixed product names that look like grammar: "bolsa de basura", "7 up".
  * - Several items in one breath, separated by a comma, "y" or "and".
@@ -54,7 +57,7 @@ class LocalUtteranceParser(
     private fun parseSegment(segment: String): ParsedItem? {
         val notes = mutableListOf<String>()
         var text = takeParentheticals(segment.trim(), notes)
-        text = takeTrailingNote(text, notes)
+        text = dropClosing(takeTrailingNote(dropClosing(text), notes))
 
         var words = text.split(WHITESPACE).filter { it.isNotBlank() }
         if (words.isEmpty()) return null
@@ -63,6 +66,7 @@ class LocalUtteranceParser(
         if (words.isEmpty()) return null
 
         // A fixed product name stays whole: only what stands around it is read as a quantity.
+        if (grammar.phraseIn(words.map(::foldToken))?.first != 0) words = dropPartitive(words)
         val phrase = grammar.phraseIn(words.map(::foldToken))
         val fixedName = phrase?.let { words.drop(it.first) }.orEmpty()
         words = words.dropLast(fixedName.size)
@@ -71,7 +75,7 @@ class LocalUtteranceParser(
         if (fraction != null) words = "${fraction.amount} ${fraction.rest}".trim().split(' ')
 
         var quantity: Quantity? = null
-        val folded = words.map(::quantityToken)
+        val folded = if (fraction == null) grammar.ungroup(words.map(::quantityToken)) else words.take(1) + words.drop(1).map(::quantityToken)
         val measure = leadingMeasure(folded).takeIf { it < words.size + fixedName.size } ?: 0
         val leading = if (measure == 0) leadingQuantity(folded) else null
         if (measure > 0 || leading != null) {
@@ -88,7 +92,7 @@ class LocalUtteranceParser(
             words = words + fixedName
         } else {
             words = words + fixedName
-            val trailing = trailingQuantity(words.drop(phrase?.last?.plus(1) ?: 0).map(::quantityToken))
+            val trailing = trailingQuantity(grammar.ungroup(words.drop(phrase?.last?.plus(1) ?: 0).map(::quantityToken)))
             if (trailing != null && words.size > trailing.consumed) {
                 quantity = trailing.quantity
                 words = words.dropLast(trailing.consumed)
@@ -105,8 +109,44 @@ class LocalUtteranceParser(
         )
     }
 
-    /** A quantity and how many tokens of the segment it accounted for. */
-    private class Taken(val quantity: Quantity, val consumed: Int)
+    /**
+     * A quantity and how many tokens of the segment it accounted for. [half] is
+     * what "and a half" behind them adds: half a kilo, or six of a dozen.
+     */
+    private class Taken(val quantity: Quantity, val consumed: Int, val half: Double = 0.0) {
+        fun andHalf(tokens: Int) = Taken(quantity.copy(amount = quantity.amount + half), consumed + tokens)
+    }
+
+    private fun UnitWord.taken(amount: Double, consumed: Int) = Taken(of(amount), consumed, of(0.5).amount)
+
+    /** "please" and "to the list" at the end of what was said, as long as something else was said too. */
+    private fun dropClosing(text: String): String {
+        val said = text.split(WHITESPACE).filter { it.isNotBlank() }
+        val keys = said.map(::foldSpoken)
+        var end = said.size
+        while (true) {
+            val closing = grammar.closingNoise.firstOrNull { end > it.size && keys.subList(end - it.size, end) == it } ?: break
+            end -= closing.size
+        }
+        return if (end < said.size) said.take(end).joinToString(" ") else text
+    }
+
+    /**
+     * "du lait", "un po' di pane" and "a few eggs" name the thing and no amount.
+     * An elided article is part of a word: "dell'olio".
+     */
+    private fun dropPartitive(words: List<String>): List<String> {
+        val keys = words.map(::foldSpoken)
+        for (phrase in grammar.partitives) {
+            if (phrase.size > words.size || keys.subList(0, phrase.size - 1) != phrase.dropLast(1)) continue
+            val last = phrase.last()
+            val key = keys[phrase.size - 1]
+            if (last.endsWith('\'') && key.startsWith(last) && key.length > last.length)
+                return listOf(words[phrase.size - 1].replace('’', '\'').substringAfter('\'')) + words.drop(phrase.size)
+            if (key == last && words.size > phrase.size) return words.drop(phrase.size)
+        }
+        return words
+    }
 
     /**
      * Number of leading tokens that are verb or politeness noise. Stops at the
@@ -127,9 +167,6 @@ class LocalUtteranceParser(
         return i
     }
 
-    private fun quantityToken(raw: String): String =
-        foldToken(if (raw.startsWith('.') && raw.getOrNull(1)?.isDigit() == true) "0$raw" else raw)
-
     /**
      * Leading tokens that hold an amount in a measure the app does not convert,
      * such as "2 lb", "8oz" or "half a pound"; 0 for none.
@@ -137,8 +174,8 @@ class LocalUtteranceParser(
     private fun leadingMeasure(folded: List<String>): Int {
         if (folded.isEmpty()) return 0
         GLUED_QUANTITY.matchEntire(folded.first())?.let { return if (it.groupValues[2] in grammar.measures) 1 else 0 }
-        if (numberValue(folded.first()) == null) return 0
-        val start = if (folded.getOrNull(1) in grammar.articles) 2 else 1
+        val amount = grammar.amountAt(folded) ?: return 0
+        val start = amount.used + if (folded.getOrNull(amount.used) in grammar.articles) 1 else 0
         val length = grammar.measureLength(folded.drop(start))
         return if (length == 0) 0 else start + length
     }
@@ -163,19 +200,26 @@ class LocalUtteranceParser(
      * ("500g"), a number followed by a unit or a multiplier ("dos litros", "una
      * docena"), a bare number ("tres manzanas"), and a bare unit standing in
      * for one of it ("pack de cervezas"). A bare unit only counts when a
-     * connector follows, otherwise an item called "bolsas" would parse as a
+     * connector or a half follows, otherwise an item called "bolsas" would parse as a
      * quantity with nothing left to buy.
      */
     private fun leadingQuantity(folded: List<String>): Taken? {
+        val read = leadingAmount(folded) ?: return null
+        val more = if (read.half > 0) grammar.unitHalf(folded, read.consumed) else 0
+        return if (more > 0) read.andHalf(more) else read
+    }
+
+    private fun leadingAmount(folded: List<String>): Taken? {
         if (folded.isEmpty()) return null
 
-        gluedQuantity(folded.first())?.let { return Taken(it, 1) }
+        gluedQuantity(folded.first())?.let { return it }
         timesCount(folded.first(), folded.getOrNull(1))?.let { return it }
 
-        val amount = numberValue(folded.first())
+        val read = grammar.amountAt(folded)
+        val amount = read?.value
+        var cursor = read?.used ?: 0
         // "2 % milk" names the milk, not two of it.
-        if (amount != null && folded.getOrNull(1)?.startsWith('%') == true) return null
-        var cursor = if (amount != null) 1 else 0
+        if (amount != null && folded.getOrNull(cursor)?.startsWith('%') == true) return null
         if (amount == null && folded.first() !in grammar.multipliers && folded.first() !in grammar.units) return null
 
         // "half a litre": English slips an article between the number and the
@@ -192,17 +236,17 @@ class LocalUtteranceParser(
         if (cursor < folded.size) {
             val multiplier = grammar.multipliers[folded[cursor]]
             if (multiplier != null) {
-                return Taken(Quantity((amount ?: 1.0) * multiplier, MeasureUnit.PIECE), cursor + 1)
+                return Taken(Quantity((amount ?: 1.0) * multiplier, MeasureUnit.PIECE), cursor + 1, multiplier / 2)
             }
+            val followed = folded.getOrNull(cursor + 1) in grammar.connectors || grammar.unitHalf(folded, cursor + 1) > 0
             // Italian “chili di” is a mass. English “chili peppers” is a product.
-            if (folded[cursor] == "chili" && folded.getOrNull(cursor + 1) !in grammar.connectors) {
+            if (folded[cursor] == "chili" && !followed) {
                 return amount?.let { Taken(Quantity(it, MeasureUnit.PIECE), cursor) }
             }
             val unit = grammar.units[folded[cursor]]
             if (unit != null) {
-                val followedByConnector = cursor + 1 < folded.size && folded[cursor + 1] in grammar.connectors
-                if (amount == null && !followedByConnector) return null
-                return Taken(unit.of(amount ?: 1.0), cursor + 1)
+                if (amount == null && !followed) return null
+                return unit.taken(amount ?: 1.0, cursor + 1)
             }
         }
 
@@ -221,30 +265,28 @@ class LocalUtteranceParser(
         timesCount(last, null)?.let { return it }
         if (folded.size >= 2) timesCount(folded[folded.size - 2], last)?.let { if (it.consumed == 2) return it }
 
-        gluedQuantity(last)?.let { return Taken(it, 1) }
+        gluedQuantity(last)?.let { return it }
 
-        if (folded.size >= 2) {
-            val unit = grammar.units[last]
-            val amount = numberValue(folded[folded.size - 2])
-            if (unit != null && amount != null) return Taken(unit.of(amount), 2)
+        // "leche un litro y medio": read what stands before the half, then add it.
+        (2..3).firstOrNull { it < folded.size && grammar.unitHalf(folded, folded.size - it) == it }?.let { more ->
+            return trailingQuantity(folded.dropLast(more))?.takeIf { it.half > 0 }?.andHalf(more)
+        }
+
+        val unit = grammar.units[last] ?: return null
+        val at = folded.size - 1
+        for (start in maxOf(0, at - LONGEST_AMOUNT) until at) {
+            val read = grammar.amountAt(folded, start) ?: continue
+            if (read.used == at - start) return unit.taken(read.value, read.used + 1)
         }
         return null
     }
 
     /** "500g", "1,5l", "750ml": a number with its unit written against it. */
-    private fun gluedQuantity(token: String): Quantity? {
+    private fun gluedQuantity(token: String): Taken? {
         val match = GLUED_QUANTITY.matchEntire(token) ?: return null
-        val amount = parseDecimal(match.groupValues[1]) ?: return null
+        val amount = parseDecimal(match.groupValues[1])?.takeIf { it > 0 } ?: return null
         val unit = grammar.units[match.groupValues[2]] ?: return null
-        return unit.of(amount)
-    }
-
-    private fun numberValue(token: String): Double? = grammar.numbers[token] ?: parseDecimal(token)
-
-    /** Digits with either separator, since a phone keyboard and a dictation disagree. */
-    private fun parseDecimal(token: String): Double? {
-        if (!DECIMAL.matches(token)) return null
-        return token.replace(',', '.').toDoubleOrNull()
+        return unit.taken(amount, 1)
     }
 
     private fun takeParentheticals(text: String, notes: MutableList<String>): String {
@@ -297,9 +339,8 @@ class LocalUtteranceParser(
 internal fun stripElision(word: String): String =
     if (word.length > 2 && word[0].equals('d', ignoreCase = true) && word[1] in "'’" && word[2].isLetter()) word.drop(2) else word
 
-private val WHITESPACE = Regex("\\s+")
-private val DECIMAL = Regex("\\d+(?:[.,]\\d+)?")
-private val GLUED_QUANTITY = Regex("(\\d+(?:[.,]\\d+)?)([a-zñ]+)")
+/** "two hundred and fifty five" and a half word. */
+private const val LONGEST_AMOUNT = 6
 private val TIMES = setOf("x", "×")
 private val TIMES_COUNT = Regex("[x×](\\d+)|(\\d+)[x×]")
 private const val EDGE_PUNCTUATION = ".,;:!?¡¿\"'`()[]{}*·•_/\\|-"

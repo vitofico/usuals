@@ -14,6 +14,7 @@
     <string name="scan_name_enable">Activar nombres de productos</string>
     <string name="scan_name_not_found">Open Food Facts no tiene un nombre para este código. Puedes nombrarlo una vez y %1$s lo recordará.</string>
     <string name="scan_name_unavailable">No se pudo completar la búsqueda del nombre. Comprueba tu conexión y reinténtalo, o nombra el artículo tú mismo.</string>
+    <string name="scan_name_rate_limited">Open Food Facts está ocupado. Nombra el artículo tú mismo o reinténtalo en un minuto.</string>
     <string name="scan_name_restricted">Este código es específico de una tienda. No se puede buscar su nombre en Open Food Facts.</string>
     <string name="scan_name_retry">Reintentar búsqueda del nombre</string>
     <string name="scan_saved_name">%1$s añadido. La cámara está en pausa.</string>
