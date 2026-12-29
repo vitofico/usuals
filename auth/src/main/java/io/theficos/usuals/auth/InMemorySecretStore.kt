@@ -11,9 +11,8 @@ class InMemorySecretStore(initialModelKey: String? = null) : SecretStore {
     private var key: String? = initialModelKey?.trim()?.takeIf { it.isNotEmpty() }
 
     override fun putModelKey(key: String) {
-        val trimmed = key.trim()
-        require(trimmed.isNotEmpty()) { "model key must not be blank" }
-        synchronized(lock) { this.key = trimmed }
+        val cleaned = SecretStore.cleanModelKey(key)
+        synchronized(lock) { this.key = cleaned }
     }
 
     override fun modelKey(): String? = synchronized(lock) { key }

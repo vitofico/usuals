@@ -5,11 +5,7 @@ class IngredientLineParser(
     private val parser: LocalUtteranceParser = LocalUtteranceParser(),
     packs: List<InputLanguage> = InputLanguages.available,
 ) {
-    private val measures = packs.flatMap { it.words("recipe-measures") }.map(::foldToken).toSet()
-    private val measureWords = measures.maxOfOrNull { it.split(' ').size } ?: 0
-    private val numberWords = packs.flatMap { it.pairs("numbers").keys }.toSet()
-    private val unitWords = packs.flatMap { it.pairs("units").keys }.toSet()
-    private val connectors = packs.flatMap { it.words("connectors") }.toSet()
+    private val grammar = InputGrammar(packs)
 
     fun parse(line: String): ParsedItem? {
         val notes = mutableListOf<String>()
@@ -34,18 +30,18 @@ class IngredientLineParser(
             }
         }
         if (parenthesis.isNotEmpty()) notes += parenthesis.toString()
-        var text = fractions(main.toString().replace(Regex("\\s+"), " ").trim())
+        var text = main.toString().replace(Regex("\\s+"), " ").trim()
+        grammar.leadingFraction(text)?.let { text = "${it.amount} ${it.rest}" }
         var measure: String? = null
         val words = text.split(' ')
         val amount = words.firstOrNull().orEmpty()
-        val hasAmount = foldToken(amount) in numberWords || Regex("^[0-9]+(?:[.,][0-9]+)?$").matches(amount)
-        val count = if (hasAmount) (minOf(measureWords, words.size - 2) downTo 1).firstOrNull {
-            foldToken(words.drop(1).take(it).joinToString(" ")) in measures
-        } else null
-        if (count != null) {
+        val hasAmount = foldToken(amount) in grammar.numbers || Regex("^[0-9]+(?:[.,][0-9]+)?$").matches(amount)
+        // The last word is left out of the search, because the ingredient still needs a name.
+        val count = if (hasAmount) grammar.measureLength(words.drop(1).dropLast(1).map(::foldToken)) else 0
+        if (count > 0) {
             measure = words.take(count + 1).joinToString(" ")
             text = words.drop(count + 1).joinToString(" ").trimStart('/', ' ')
-            if (foldToken(text.substringBefore(' ')) in connectors) text = text.substringAfter(' ', "")
+            if (foldToken(text.substringBefore(' ')) in grammar.connectors) text = text.substringAfter(' ', "")
             else text = stripElision(text)
         }
         var parsed = parser.parseIngredientLine(text) ?: return null
@@ -55,22 +51,5 @@ class IngredientLineParser(
             if (metric != null) parsed = parser.parseIngredientLine("$metric ${parsed.name}") ?: parsed
         }
         return parsed.copy(note = (listOfNotNull(measure, parsed.note) + notes).filter { it.isNotBlank() }.joinToString(", ").ifBlank { null })
-    }
-
-    private fun fractions(raw: String): String {
-        val unicode = Regex("^(\\d*)\\s*([½¼¾⅓⅔⅛⅜⅝⅞])").find(raw)
-        if (unicode != null) {
-            val part = mapOf('½' to 0.5, '¼' to 0.25, '¾' to 0.75, '⅓' to 1.0 / 3, '⅔' to 2.0 / 3,
-                '⅛' to 0.125, '⅜' to 0.375, '⅝' to 0.625, '⅞' to 0.875).getValue(unicode.groupValues[2].single())
-            return ((unicode.groupValues[1].toDoubleOrNull() ?: 0.0) + part).toString() + " " + raw.substring(unicode.range.last + 1).trimStart()
-        }
-        val fraction = Regex("^(?:(\\d+)\\s+)?(\\d+)/(\\d+)(?=\\s|$|[a-zA-Z])").find(raw) ?: return raw
-        val suffix = raw.substring(fraction.range.last + 1)
-        val gluedUnit = suffix.takeWhile { it.isLetter() }
-        if (gluedUnit.isNotEmpty() && foldToken(gluedUnit) !in unitWords) return raw
-        val divisor = fraction.groupValues[3].toDouble()
-        if (divisor == 0.0) return raw
-        val amount = (fraction.groupValues[1].toDoubleOrNull() ?: 0.0) + fraction.groupValues[2].toDouble() / divisor
-        return amount.toString() + " " + raw.substring(fraction.range.last + 1).trimStart()
     }
 }

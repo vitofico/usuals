@@ -28,6 +28,8 @@
     <string name="settings_model_api_key_unavailable">The keystore on this phone is not responding, so whether a key is stored is unknown.</string>
     <string name="settings_model_api_key_save">Save key</string>
     <string name="settings_model_api_key_clear">Delete key</string>
+    <string name="settings_model_api_key_refused">This key was not saved: it contains a character that keys never have. Copy it again and paste it here.</string>
+    <string name="settings_not_saved">The last change was not saved on this phone. Make sure there is free space and try again.</string>
     <string name="settings_test_connection">Test connection</string>
     <string name="settings_probe_running">Testing…</string>
     <string name="settings_probe_unreachable">No answer.</string>

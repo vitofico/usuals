@@ -1,6 +1,7 @@
 package io.theficos.usuals.parse
 
 import io.theficos.usuals.model.MeasureUnit
+import io.theficos.usuals.model.Quantity
 import java.io.Reader
 import java.util.Locale
 import java.util.Properties
@@ -42,6 +43,15 @@ object InputLanguages {
     }
 }
 
+/** A word for [factor] times a stored unit: an etto is 100 g, a centilitre 10 ml. */
+internal data class UnitWord(val unit: MeasureUnit, val factor: Double) {
+    // Rounded so that 0.55 dl reads 55 ml and not 55.00000000000001.
+    fun of(amount: Double) = Quantity(if (factor == 1.0) amount else Math.round(amount * factor * 1000) / 1000.0, unit)
+}
+
+/** A fraction at the start of a line: the way it was [written], its value, and the text after it. */
+internal class LeadingFraction(val written: String, val amount: Double, val rest: String)
+
 internal class InputGrammar(private val packs: List<InputLanguage>) {
     private fun words(key: String) = packs.flatMap { it.words(key) }.toSet()
     private fun pairs(key: String) = packs.flatMap { it.pairs(key).entries }.associate { it.toPair() }
@@ -53,11 +63,52 @@ internal class InputGrammar(private val packs: List<InputLanguage>) {
     val noteMarkers = words("note-markers").map { " $it " }
     val numbers = pairs("numbers").mapValues { it.value.toDouble() }
     val multipliers = pairs("multipliers").mapValues { it.value.toDouble() }
-    val units = pairs("units").mapValues { MeasureUnit.valueOf(it.value) }
+    val units = pairs("units").mapValues { (_, value) ->
+        UnitWord(MeasureUnit.valueOf(value.substringBefore(':')), value.substringAfter(':', "1").toDouble())
+    }
+    val measures = words("recipe-measures").map(::foldToken).toSet()
+    private val measureWords = measures.maxOfOrNull { it.split(' ').size } ?: 0
+    private val phrases = words("phrases").map { it.split(' ').map(::foldToken) }.sortedByDescending { it.size }
     val filler = words("filler")
     val pluralExceptions = words("plural-exceptions")
     val pluralRules = packs.flatMap { it.pluralRules }
     private val conjunction = Regex("\\s+(?:" + conjunctions.sorted().joinToString("|", transform = Regex::escape) + ")\\s+", RegexOption.IGNORE_CASE)
+
+    /** How many of the leading tokens name a measure this app does not convert, such as "lb"; 0 for none. */
+    fun measureLength(folded: List<String>): Int = (minOf(measureWords, folded.size) downTo 1)
+        .firstOrNull { folded.take(it).joinToString(" ") in measures } ?: 0
+
+    /** Where a fixed product name such as "bolsa de basura" stands, so that its words are not read as grammar. */
+    fun phraseIn(folded: List<String>): IntRange? = folded.indices.firstNotNullOfOrNull { start ->
+        phrases.firstOrNull { it == folded.subList(start, minOf(start + it.size, folded.size)) }?.let { start until start + it.size }
+    }
+
+    /** Reads "1/2", "1 1/2", "½" and "1½" off the front. Letters glued to it must be a unit or a measure. */
+    fun leadingFraction(raw: String): LeadingFraction? {
+        val vulgar = VULGAR_FRACTION.find(raw)
+        val slashed = if (vulgar == null) SLASHED_FRACTION.find(raw) ?: return null else null
+        val match = vulgar ?: slashed!!
+        val rest = raw.substring(match.range.last + 1)
+        val part = if (vulgar != null) VULGAR_VALUES.getValue(vulgar.groupValues[2]) else {
+            val glued = rest.takeWhile { it.isLetter() }
+            if (glued.isNotEmpty() && foldToken(glued).let { it !in units && it !in measures }) return null
+            val divisor = match.groupValues[3].toDouble()
+            if (divisor == 0.0) return null
+            match.groupValues[2].toDouble() / divisor
+        }
+        return LeadingFraction(match.value, (match.groupValues[1].toDoubleOrNull() ?: 0.0) + part, rest.trimStart())
+    }
+
+    /** Whether the conjunction at [join] belongs to a fixed product name, as in "mac and cheese". */
+    private fun insidePhrase(text: String, start: Int, join: IntRange): Boolean {
+        val longest = phrases.firstOrNull()?.size ?: return false
+        val before = text.substring(start, join.first).split(PHRASE_BREAK).filter(String::isNotEmpty).takeLast(longest)
+        val after = text.substring(join.last + 1).splitToSequence(PHRASE_BREAK).filter(String::isNotEmpty).take(longest)
+        val tokens = (before + text.substring(join).trim() + after).map(::foldToken)
+        return phrases.any { phrase ->
+            (maxOf(0, before.size - phrase.size + 1)..before.size).any { at -> phrase == tokens.subList(at, minOf(at + phrase.size, tokens.size)) }
+        }
+    }
 
     /** Incomplete parentheses keep their remaining text together for review. */
     fun segments(text: String): List<String> {
@@ -73,7 +124,7 @@ internal class InputGrammar(private val packs: List<InputLanguage>) {
             if (depth == 0) {
                 val decimal = ch == ',' && text.getOrNull(index - 1)?.isDigit() == true && text.getOrNull(index + 1)?.isDigit() == true
                 if (noteMarkers.any { text.regionMatches(index, it, 0, it.length, ignoreCase = true) }) inNote = true
-                val join = if (!inNote && ch.isWhitespace()) conjunction.matchAt(text, index) else null
+                val join = if (!inNote && ch.isWhitespace()) conjunction.matchAt(text, index)?.takeUnless { insidePhrase(text, start, it.range) } else null
                 if (ch == ';' || ch == ',' && !decimal || ch == '\n' || ch == '\r' || join != null) {
                     result += text.substring(start, index)
                     index = join?.range?.last?.plus(1) ?: (index + 1)
@@ -88,3 +139,10 @@ internal class InputGrammar(private val packs: List<InputLanguage>) {
         return result
     }
 }
+
+private val PHRASE_BREAK = Regex("[\\s,;]+")
+// At most three digits on either side: longer ones are codes, and a tiny value would print as 1.0E-5.
+private val SLASHED_FRACTION = Regex("^(?:(\\d{1,6})\\s+)?(\\d{1,3})/(\\d{1,3})(?=\\s|$|[a-zA-Z])")
+private val VULGAR_FRACTION = Regex("^(\\d{0,6})\\s*([½¼¾⅓⅔⅛⅜⅝⅞])")
+private val VULGAR_VALUES = mapOf("½" to 0.5, "¼" to 0.25, "¾" to 0.75, "⅓" to 1.0 / 3, "⅔" to 2.0 / 3,
+    "⅛" to 0.125, "⅜" to 0.375, "⅝" to 0.625, "⅞" to 0.875)

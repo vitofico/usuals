@@ -49,28 +49,41 @@ export function markdownDocument(text, packs) {
   }
   return { title, entries };
 }
+/** Unit words with how many of the stored unit one of them is: an etto is 100 g, a centilitre 10 ml. */
+export const unitWords = packs => new Map([...pairs(packs, "units")].map(([word, value]) => {
+  const [unit, factor = 1] = value.split(":"); return [word, { unit, factor: Number(factor) }];
+}));
+/** Rounded so that 0.55 dl reads 55 ml and not 55.00000000000001. */
+export const measured = (amount, { unit, factor }) => ({ amount: factor === 1 ? amount : Math.round(amount * factor * 1000) / 1000, unit });
+const vulgarFractions = { "½": .5, "¼": .25, "¾": .75, "⅓": 1 / 3, "⅔": 2 / 3, "⅛": .125, "⅜": .375, "⅝": .625, "⅞": .875 };
+/** Reads "1/2", "1 1/2", "½" and "1½" off the front. Letters glued to it must be a unit or a measure, which `known` decides. */
+export function leadingFraction(value, known) {
+  const vulgar = /^(\d{0,6})\s*([½¼¾⅓⅔⅛⅜⅝⅞])/.exec(value), match = vulgar ?? /^(?:(\d{1,6})\s+)?(\d{1,3})\/(\d{1,3})(?=\s|$|[a-zA-Z])/.exec(value);
+  if (!match) return null;
+  const rest = value.slice(match[0].length), glued = !vulgar && /^\p{L}+/u.exec(rest)?.[0];
+  if (glued && !known(token(glued)) || !vulgar && Number(match[3]) === 0) return null;
+  const part = vulgar ? vulgarFractions[vulgar[2]] : Number(match[2]) / Number(match[3]);
+  return { written: match[0], amount: Number(match[1] || 0) + part, rest: rest.trimStart() };
+}
 export const stripElision = word => word.replace(/^d['’](?=\p{L})/iu, "");
 export const isChiliProduct = (tokens, index, connectors) =>
   token(tokens[index]) === "chili" && !connectors.has(token(tokens[index + 1] ?? ""));
 export function ingredient(line, packs) {
-  const original = line, numbers = pairs(packs, "numbers"), units = pairs(packs, "units"), multipliers = pairs(packs, "multipliers"), measures = words(packs, "recipe-measures").map(x => x.split(" ")).sort((a,b) => b.length-a.length);
+  const original = line, numbers = pairs(packs, "numbers"), units = unitWords(packs), multipliers = pairs(packs, "multipliers"), measures = words(packs, "recipe-measures").map(x => x.split(" ")).sort((a,b) => b.length-a.length);
   const connectors = new Set(words(packs, "connectors"));
   let value = line.trim().replace(/^\.(?=\d)/, "0."), quantity = null, unit = null;
   const count = /^(.+?)\s+(?:·\s*)?[×x](\d+)$/iu.exec(value);
   if (count && Number(count[2]) > 0) { value = count[1]; quantity = Number(count[2]); unit = "PIECE"; }
-  const unicode = /^(\d*)\s*([½¼¾⅓⅔⅛⅜⅝⅞])/.exec(value), fraction = /^(?:(\d+)\s+)?(\d+)\/(\d+)(?=\s|$|[a-zA-Z])/.exec(value);
-  if (unicode) {
-    const parts = { "½": .5, "¼": .25, "¾": .75, "⅓": 1 / 3, "⅔": 2 / 3, "⅛": .125, "⅜": .375, "⅝": .625, "⅞": .875 };
-    value = (Number(unicode[1] || 0) + parts[unicode[2]]) + " " + value.slice(unicode[0].length).trimStart();
-  } else if (fraction && Number(fraction[3]) > 0 && (!/^[a-zA-Z]/.test(value.slice(fraction[0].length)) || units.has(token(/^[a-zA-Z]+/.exec(value.slice(fraction[0].length))[0])))) value = (Number(fraction[1] || 0) + Number(fraction[2]) / Number(fraction[3])) + " " + value.slice(fraction[0].length).trimStart();
+  const fraction = leadingFraction(value, word => units.has(word) || measures.some(parts => parts.length === 1 && parts[0] === word));
+  if (fraction) value = `${fraction.amount} ${fraction.rest}`;
   const tokens = value.split(/\s+/), prefix = /^(\d+(?:[.,]\d+)?)\s*([\p{L}]+)\b/iu.exec(value);
   if (prefix && units.has(token(prefix[2])) && !(token(prefix[2]) === "chili" && isChiliProduct(tokens, 1, connectors))) {
-    quantity = Number(prefix[1].replace(",", ".")); unit = units.get(token(prefix[2])); value = value.slice(prefix[0].length).trim();
+    ({ amount: quantity, unit } = measured(Number(prefix[1].replace(",", ".")), units.get(token(prefix[2])))); value = value.slice(prefix[0].length).trim();
   } else {
     const numeric = tokens[0]?.replace(",", "."), n = /^\d+(?:\.\d+)?$/.test(numeric) ? Number(numeric) : Number(numbers.get(token(tokens[0] ?? "")));
     if (Number.isFinite(n) && tokens.length > 1) {
       const second = token(tokens[1]), measure = measures.find(parts => parts.every((part,i) => token(tokens[i+1] ?? "") === part));
-      if (units.has(second) && !isChiliProduct(tokens, 1, connectors)) { quantity = n; unit = units.get(second); value = tokens.slice(2).join(" "); }
+      if (units.has(second) && !isChiliProduct(tokens, 1, connectors)) { ({ amount: quantity, unit } = measured(n, units.get(second))); value = tokens.slice(2).join(" "); }
       else if (multipliers.has(second)) { quantity = n * Number(multipliers.get(second)); unit = "PIECE"; value = tokens.slice(2).join(" "); }
       else if (measure) value = tokens.slice(1 + measure.length).join(" ");
       else { quantity = n; unit = "PIECE"; value = tokens.slice(1).join(" "); }

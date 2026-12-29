@@ -105,7 +105,7 @@ fun SettingsScreen(
     val state by vm.state.collectAsState()
     var panel by rememberSaveable { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(vm) { vm.loadIfNeeded() }
+    LaunchedEffect(vm) { vm.refresh() }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -138,6 +138,7 @@ fun SettingsScreen(
             Spacer(Modifier.height(4.dp))
             if (advanced) {
                 Text(stringResource(R.string.settings_direct_help), style = MaterialTheme.typography.bodyMedium)
+                if (state.saveFailed) Column(Modifier.announced()) { Bad(stringResource(R.string.settings_not_saved)) }
                 ModelSection(state, vm)
                 BudgetSection(state, vm)
             } else {
@@ -274,6 +275,8 @@ private fun ModelSection(state: SettingsUiState, vm: SettingsViewModel) {
             value = state.apiKeyDraft,
             onValueChange = vm::setApiKeyDraft,
             label = { Text(stringResource(R.string.settings_model_api_key)) },
+            isError = state.apiKeyRefused,
+            supportingText = if (state.apiKeyRefused) ({ Text(stringResource(R.string.settings_model_api_key_refused), Modifier.announced()) }) else null,
             singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -306,7 +309,7 @@ private fun ModelSection(state: SettingsUiState, vm: SettingsViewModel) {
             }
         }
 
-        OutlinedButton(onClick = vm::probeModel, modifier = Modifier.fillMaxWidth()) {
+        OutlinedButton(onClick = vm::probeModel, enabled = state.modelProbe != ProbeState.Running, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.settings_test_connection))
         }
         ModelProbeReport(state.modelProbe, provider.model, provider.isLocal)

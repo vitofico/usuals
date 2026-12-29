@@ -24,6 +24,8 @@
     <string name="settings_model_api_key_unavailable">Keystore ne répond pas sur ce téléphone. Impossible de savoir si une clé est enregistrée.</string>
     <string name="settings_model_api_key_save">Enregistrer la clé</string>
     <string name="settings_model_api_key_clear">Supprimer la clé</string>
+    <string name="settings_model_api_key_refused">Cette clé n’a pas été enregistrée : elle contient un caractère qu’une clé n’a jamais. Copiez-la à nouveau et collez-la ici.</string>
+    <string name="settings_not_saved">La dernière modification n’a pas été enregistrée sur ce téléphone. Vérifiez qu’il reste de l’espace libre et réessayez.</string>
     <string name="settings_test_connection">Tester la connexion</string>
     <string name="settings_probe_running">Test en cours…</string>
     <string name="settings_probe_unreachable">Aucune réponse.</string>

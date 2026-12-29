@@ -230,7 +230,7 @@ fun UsualsApp(
         composable(Routes.SCAN) { entry ->
             val factory = remember(settingsViewModelFactory) { settingsViewModelFactory() }
             val settings: SettingsViewModel = viewModel(factory = factory)
-            LaunchedEffect(settings) { settings.loadIfNeeded() }
+            LaunchedEffect(settings) { settings.refresh() }
             val lookupState by settings.state.collectAsStateWithLifecycle()
             val listState by listViewModel.state.collectAsStateWithLifecycle()
             // Provided here rather than around the whole graph, so the camera

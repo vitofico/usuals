@@ -6,22 +6,28 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import io.theficos.usuals.llm.ModelBudget
 import io.theficos.usuals.llm.ModelCapabilities
+import io.theficos.usuals.llm.ModelEndpoint
 import io.theficos.usuals.auth.ProviderKind
 import io.theficos.usuals.auth.ProviderSettings
+import io.theficos.usuals.auth.UnusableModelKeyException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 
 data class SettingsUiState(
     val settings: AppSettings = AppSettings(),
@@ -36,6 +42,10 @@ data class SettingsUiState(
      * except the keystore.
      */
     val apiKeyDraft: String = "",
+    /** The last key was not stored, because it holds a character no key can have. */
+    val apiKeyRefused: Boolean = false,
+    /** The last change to the provider or the daily limit did not reach the disk. */
+    val saveFailed: Boolean = false,
     /** Calls the live budget has counted today. Read from the budget, not stored here. */
     val callsToday: Int = 0,
     val modelProbe: ProbeState<ModelCapabilities> = ProbeState.Idle,
@@ -79,8 +89,12 @@ class SettingsViewModel(
     val state: StateFlow<SettingsUiState> = _state.asStateFlow()
     private val saveLock = Mutex()
     private var settingsRevision = 0L
+    private var unsavedProvider: ProviderSettings? = null
+    private var unsavedCeiling: Int? = null
+    private var probeJob: Job? = null
 
-    fun loadIfNeeded() {
+    /** Called each time a screen opens: the main and the advanced settings each have a model over the same store. */
+    fun refresh() {
         scope.launch {
             val account = withContext(worker) { runCatching { accountSummary() }.getOrNull() }
             _state.update { it.copy(account = account) }
@@ -88,16 +102,24 @@ class SettingsViewModel(
             val refreshed = withContext(worker) { runCatching { accountSummary() }.getOrNull() }
             _state.update { it.copy(account = refreshed) }
         }
-        if (_state.value.loaded) return
         scope.launch {
-            val loaded = withContext(worker) { store.load() }
             val key = withContext(worker) {
                 keyStateOf { if (secrets.hasModelKey()) KeyState.PRESENT else KeyState.ABSENT }
             }
             val used = withContext(worker) { budget.usedToday() }
-            _state.update {
-                it.copy(settings = loaded, apiKey = key, callsToday = used, loaded = true)
-            }
+            _state.update { it.copy(apiKey = key, callsToday = used) }
+            val loaded = loadSettings()
+            _state.update { it.copy(settings = loaded, loaded = true) }
+        }
+    }
+
+    /** Reads again when a setting changed meanwhile, so that a slow read never puts an old value back on screen. */
+    private suspend fun loadSettings(): AppSettings {
+        while (true) {
+            val revision = settingsRevision
+            val loaded = saveLock.withLock { withContext(worker) { store.load() } }
+            if (revision == settingsRevision && unsavedProvider == null && unsavedCeiling == null) return loaded
+            yield()
         }
     }
 
@@ -105,22 +127,26 @@ class SettingsViewModel(
 
     fun setProviderKind(kind: ProviderKind) {
         if (kind == _state.value.settings.provider.kind) return
-        updateSettings { it.copy(provider = ProviderDefaults.forKind(kind)) }
+        updateProvider { ProviderDefaults.forKind(kind) }
         clearModelProbe()
     }
 
+    /** A new address decides again whether it is local. The person can still say otherwise with [setIsLocal]. */
     fun setBaseUrl(baseUrl: String) {
-        updateSettings { it.copy(provider = it.provider.copy(baseUrl = baseUrl, consentedHttpUrl = null)) }
+        updateProvider {
+            val isLocal = if (baseUrl.trim() == it.baseUrl.trim()) it.isLocal else ModelEndpoint.isLocal(baseUrl)
+            it.copy(baseUrl = baseUrl, consentedHttpUrl = null, isLocal = isLocal)
+        }
         clearModelProbe()
     }
 
     fun setHttpConsent(allowed: Boolean) {
-        updateSettings { it.copy(provider = it.provider.copy(consentedHttpUrl = if (allowed) it.provider.baseUrl.trim() else null)) }
+        updateProvider { it.copy(consentedHttpUrl = if (allowed) it.baseUrl.trim() else null) }
         clearModelProbe()
     }
 
     fun setModelName(model: String) {
-        updateSettings { it.copy(provider = it.provider.copy(model = model)) }
+        updateProvider { it.copy(model = model) }
         clearModelProbe()
     }
 
@@ -133,27 +159,32 @@ class SettingsViewModel(
      * it, so getting it wrong would make the app claim something untrue.
      */
     fun setIsLocal(isLocal: Boolean) {
-        updateSettings { it.copy(provider = it.provider.copy(isLocal = isLocal)) }
+        updateProvider { it.copy(isLocal = isLocal) }
         clearModelProbe()
     }
 
     fun setApiKeyDraft(draft: String) {
-        _state.update { it.copy(apiKeyDraft = draft) }
+        _state.update { it.copy(apiKeyDraft = draft, apiKeyRefused = false) }
     }
 
     fun saveApiKey() {
         val draft = _state.value.apiKeyDraft
         if (draft.isBlank()) return
+        clearModelProbe()
         scope.launch { storeKey(draft) }
     }
 
     /** True when the keystore took the key. */
     private suspend fun storeKey(draft: String): Boolean {
-        val outcome = withContext(worker) {
-            keyStateOf {
-                secrets.putModelKey(draft)
-                KeyState.PRESENT
+        val outcome = try {
+            withContext(worker) {
+                keyStateOf {
+                    secrets.putModelKey(draft)
+                    KeyState.PRESENT
+                }
             }
+        } catch (_: UnusableModelKeyException) {
+            null // Nothing was written, so what was stored before still is.
         }
         // Drop the draft either way, and that is deliberate on the failing
         // branch too. A key that was not stored is still a key sitting in a
@@ -162,11 +193,12 @@ class SettingsViewModel(
         // The cost is that a failed save loses what was typed, which the
         // notice on screen says plainly, and re-pasting is cheap next to
         // holding a secret nobody asked us to hold.
-        _state.update { it.copy(apiKeyDraft = "", apiKey = outcome) }
+        _state.update { it.copy(apiKeyDraft = "", apiKey = outcome ?: it.apiKey, apiKeyRefused = outcome == null) }
         return outcome == KeyState.PRESENT
     }
 
     fun clearApiKey() {
+        clearModelProbe()
         scope.launch {
             val outcome = withContext(worker) {
                 keyStateOf {
@@ -178,7 +210,7 @@ class SettingsViewModel(
             // clear that threw may have removed nothing, and telling someone
             // their key is deleted when it might still be there is the one
             // wrong answer available here.
-            _state.update { it.copy(apiKeyDraft = "", apiKey = outcome) }
+            _state.update { it.copy(apiKeyDraft = "", apiKey = outcome, apiKeyRefused = false) }
         }
     }
 
@@ -199,6 +231,8 @@ class SettingsViewModel(
         read()
     } catch (cancelled: CancellationException) {
         throw cancelled
+    } catch (refused: UnusableModelKeyException) {
+        throw refused // The text was wrong, not the keystore.
     } catch (unavailable: Exception) {
         // Deliberately not carried into the state. The message here says things
         // like "AndroidKeyStore not found", which means nothing to the person
@@ -209,22 +243,29 @@ class SettingsViewModel(
 
     /** A key that is typed but not saved is saved first, so the test uses what the person sees on screen. */
     fun probeModel() {
+        if (_state.value.modelProbe == ProbeState.Running) return
         val settings = _state.value.settings.provider
         val draft = _state.value.apiKeyDraft
-        scope.launch {
-            _state.update { it.copy(modelProbe = ProbeState.Running) }
-            if (draft.isNotBlank() && !storeKey(draft)) {
-                clearModelProbe()
+        _state.update { it.copy(modelProbe = ProbeState.Running) }
+        probeJob = scope.launch {
+            // An edit cancels the test, but not halfway through storing the key: the screen has to say what happened to it.
+            if (draft.isNotBlank() && !withContext(NonCancellable) { storeKey(draft) }) {
+                if (isActive) clearModelProbe()
                 return@launch
             }
-            val next = try {
-                ProbeState.Done(withContext(worker) { modelProbe.probe(settings) })
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                ProbeState.Broken
+            try {
+                val next = try {
+                    ProbeState.Done(withContext(worker) { modelProbe.probe(settings) })
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    ProbeState.Broken
+                }
+                _state.update { it.copy(modelProbe = next) }
+            } finally {
+                // A test that was dropped still used up a call.
+                _state.update { it.copy(callsToday = budget.usedToday()) }
             }
-            _state.update { it.copy(modelProbe = next, callsToday = budget.usedToday()) }
         }
     }
 
@@ -232,30 +273,34 @@ class SettingsViewModel(
 
     fun setAutomaticMatching(enabled: Boolean) {
         store.setAutomaticMatchingEnabled(enabled)
-        updateSettings { it.copy(automaticMatchingEnabled = enabled) }
+        showSettings { it.copy(automaticMatchingEnabled = enabled) }
     }
 
     fun setScanLookup(enabled: Boolean) {
         store.setScanLookupEnabled(enabled)
-        updateSettings { it.copy(scanLookupEnabled = enabled) }
+        showSettings { it.copy(scanLookupEnabled = enabled) }
     }
 
     fun setBasketOverview(enabled: Boolean) {
         store.setBasketOverviewEnabled(enabled)
-        updateSettings { it.copy(basketOverviewEnabled = enabled) }
+        showSettings { it.copy(basketOverviewEnabled = enabled) }
     }
 
     fun setDailyCallCeiling(ceiling: Int) {
         val next = ceiling.coerceAtLeast(0)
         budget.changeCeiling(next)
-        updateSettings { it.copy(dailyCallCeiling = next) }
+        showSettings { it.copy(dailyCallCeiling = next) }
+        unsavedCeiling = next
+        saveChanges()
     }
 
     override fun onCleared() {
         scope.cancel()
     }
 
+    /** A result, or a test still running, belongs to the settings and the key it started with. */
     private fun clearModelProbe() {
+        probeJob?.cancel()
         _state.update { it.copy(modelProbe = ProbeState.Idle) }
     }
 
@@ -264,13 +309,39 @@ class SettingsViewModel(
      * page that can be left in an unsaved state is a settings page that lies
      * about what the app is configured to do.
      */
-    private fun updateSettings(transform: (AppSettings) -> AppSettings) {
-        val next = transform(_state.value.settings)
-        val revision = ++settingsRevision
-        _state.update { it.copy(settings = next) }
+    private fun updateProvider(transform: (ProviderSettings) -> ProviderSettings) {
+        val next = transform(_state.value.settings.provider)
+        showSettings { it.copy(provider = next) }
+        unsavedProvider = next
+        saveChanges()
+    }
+
+    private fun showSettings(transform: (AppSettings) -> AppSettings) {
+        settingsRevision++
+        _state.update { it.copy(settings = transform(it.settings)) }
+    }
+
+    /** Writes the newest of the values still waiting, so a burst of typing is not written letter by letter. */
+    private fun saveChanges() {
         scope.launch {
             saveLock.withLock {
-                if (revision == settingsRevision) withContext(worker) { store.save(next) }
+                val provider = unsavedProvider
+                val ceiling = unsavedCeiling
+                if (provider == null && ceiling == null) return@withLock
+                val failed = try {
+                    withContext(worker) {
+                        provider?.let { store.saveProvider(it) }
+                        ceiling?.let { store.saveDailyCallCeiling(it) }
+                    }
+                    false
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    true
+                }
+                if (unsavedProvider === provider) unsavedProvider = null
+                if (unsavedCeiling == ceiling) unsavedCeiling = null
+                _state.update { it.copy(saveFailed = failed) }
             }
         }
     }
@@ -301,14 +372,15 @@ class SettingsViewModel(
 }
 
 /** Settings with nowhere to go. Keeps the screen readable before the wiring exists. */
-private class InMemorySettingsStore : SettingsStore {
+internal class InMemorySettingsStore : SettingsStore {
     private var held = AppSettings()
 
+    override fun setScanLookupEnabled(enabled: Boolean) { held = held.copy(scanLookupEnabled = enabled) }
+    override fun setBasketOverviewEnabled(enabled: Boolean) { held = held.copy(basketOverviewEnabled = enabled) }
+    override fun setAutomaticMatchingEnabled(enabled: Boolean) { held = held.copy(automaticMatchingEnabled = enabled) }
     override suspend fun load(): AppSettings = held
-
-    override suspend fun save(settings: AppSettings) {
-        held = settings
-    }
+    override suspend fun saveProvider(provider: ProviderSettings) { held = held.copy(provider = provider) }
+    override suspend fun saveDailyCallCeiling(ceiling: Int) { held = held.copy(dailyCallCeiling = ceiling) }
 }
 
 /** No keystore, so no key. "No key configured" is a normal state to render, not an error. */

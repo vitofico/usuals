@@ -61,8 +61,9 @@ enum class ProviderKind {
  * @param isLocal Whether traffic stays on the user's own network. This drives
  *   the privacy state in design section 4.1, so it is stored rather than
  *   derived from [kind]: an OpenAI-compatible endpoint pointed at a machine in
- *   the hallway is local, and an Ollama instance behind a tunnel is not. See
- *   [looksLocal] for the honest default to offer.
+ *   the hallway is local, and an Ollama instance behind a tunnel is not. The
+ *   app offers `ModelEndpoint.isLocal` as the default, which this module
+ *   cannot see, so every factory that takes an address asks for it.
  */
 data class ProviderSettings(
     val kind: ProviderKind,
@@ -94,28 +95,29 @@ data class ProviderSettings(
             )
 
         /**
-         * Ollama on the loopback or the home LAN. [isLocal] follows
-         * [looksLocal] rather than being hardcoded true, because a user who
-         * points this at a rented GPU should not be told their groceries stay
-         * at home. Invariant 8: the claim and its edge live together.
+         * Ollama on the loopback or the home LAN. [isLocal] is asked for
+         * rather than being hardcoded true, because a user who points this at
+         * a rented GPU should not be told their groceries stay at home.
+         * Invariant 8: the claim and its edge live together.
          */
         fun ollama(
             baseUrl: String = DEFAULT_OLLAMA_BASE_URL,
             model: String = "",
             label: String = "Ollama",
+            isLocal: Boolean,
         ): ProviderSettings = ProviderSettings(
             kind = ProviderKind.OLLAMA,
             label = label,
             baseUrl = baseUrl,
             model = model,
-            isLocal = looksLocal(baseUrl),
+            isLocal = isLocal,
         )
 
         fun openAiCompatible(
             baseUrl: String,
             model: String,
             label: String = "Custom endpoint",
-            isLocal: Boolean = looksLocal(baseUrl),
+            isLocal: Boolean,
         ): ProviderSettings = ProviderSettings(
             kind = ProviderKind.OPENAI_COMPATIBLE,
             label = label,
@@ -123,52 +125,5 @@ data class ProviderSettings(
             model = model,
             isLocal = isLocal,
         )
-
-        /**
-         * Whether [baseUrl] points somewhere that never leaves the user's own
-         * network: loopback, an RFC 1918 range, or an mDNS `.local` name.
-         *
-         * This is a default for the settings toggle, not a security control. It
-         * exists so the privacy state in design section 4.1 starts out honest
-         * without the user having to reason about address ranges, and so a
-         * hosted endpoint does not get labelled private by a hopeful default.
-         * The user can still override it, because a VPN or a hosts file can
-         * make either answer wrong and only they know which.
-         */
-        fun looksLocal(baseUrl: String): Boolean {
-            val host = hostOf(baseUrl) ?: return false
-            if (host == "localhost" || host == "127.0.0.1" || host == "::1") return true
-            if (host.endsWith(".local") || host.endsWith(".localhost")) return true
-            if (host.startsWith("10.") || host.startsWith("192.168.")) return true
-            // 172.16.0.0/12, which is the one range people get wrong by hand.
-            val octets = host.split('.')
-            if (octets.size == 4 && octets[0] == "172") {
-                val second = octets[1].toIntOrNull()
-                if (second != null && second in 16..31) return true
-            }
-            return false
-        }
-
-        /**
-         * Host part of [baseUrl], lowercased, or null when there is nothing
-         * that looks like one.
-         *
-         * Hand-rolled rather than `java.net.URI` because the field is text a
-         * user typed: "localhost:11434" with no scheme is a thing people write,
-         * and `URI` reports no host for it. `lowercase()` with no locale is
-         * deliberate, it is the locale-independent form, so a phone set to
-         * Turkish does not turn "LOCALHOST" into something with a dotless i.
-         */
-        private fun hostOf(baseUrl: String): String? {
-            val withoutScheme = baseUrl.trim().substringAfter("://", baseUrl.trim())
-            val authority = withoutScheme.substringBefore('/').substringBefore('?')
-            val afterUserInfo = authority.substringAfterLast('@')
-            val host = if (afterUserInfo.startsWith("[")) {
-                afterUserInfo.substringAfter('[').substringBefore(']')
-            } else {
-                afterUserInfo.substringBefore(':')
-            }
-            return host.lowercase().takeIf { it.isNotEmpty() }
-        }
     }
 }

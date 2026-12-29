@@ -33,7 +33,7 @@ class AccountIdentityScreenTest {
         val identity = compose.activity.getString(R.string.account_signed_in_as, "Vito") + "\nusuals.example.org:8443"
         compose.onNodeWithText(identity).assertIsDisplayed().performClick()
         compose.runOnIdle { assertTrue(opened) }
-        compose.runOnIdle { account = null; vm.loadIfNeeded() }
+        compose.runOnIdle { account = null; vm.refresh() }
         compose.waitUntil { vm.state.value.account == null }
         compose.onNodeWithText(identity).assertDoesNotExist()
         compose.onNodeWithText(compose.activity.getString(R.string.settings_offline)).assertIsDisplayed()

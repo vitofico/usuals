@@ -17,7 +17,10 @@ import io.theficos.usuals.model.Quantity
  * - Leading verbs and politeness: "añade", "apunta", "hay que comprar", "add".
  * - Quantities with units, written or spoken: "dos litros de", "medio kilo de",
  *   "500 g", "1,5 l", "500g", "half a litre of".
- * - Counts, in digits or words up to twenty, plus "medio", "docena" and "par".
+ * - Counts, in digits or words up to twenty, plus "medio", "docena" and "par",
+ *   and fractions and multiples: "1/2 kg", "1½ l", "2x milk", "milk x2".
+ * - Measures it does not convert, kept as a note: "2 lb chicken".
+ * - Fixed product names that look like grammar: "bolsa de basura", "7 up".
  * - Several items in one breath, separated by a comma, "y" or "and".
  * - A note after "para", "for", or in parentheses.
  *
@@ -59,11 +62,22 @@ class LocalUtteranceParser(
         words = words.drop(leadingNoise(words))
         if (words.isEmpty()) return null
 
+        // A fixed product name stays whole: only what stands around it is read as a quantity.
+        val phrase = grammar.phraseIn(words.map(::foldToken))
+        val fixedName = phrase?.let { words.drop(it.first) }.orEmpty()
+        words = words.dropLast(fixedName.size)
+
+        val fraction = grammar.leadingFraction(words.joinToString(" "))
+        if (fraction != null) words = "${fraction.amount} ${fraction.rest}".trim().split(' ')
+
         var quantity: Quantity? = null
-        val leading = leadingQuantity(words.map(::quantityToken))
-        if (leading != null) {
-            quantity = leading.quantity
-            words = words.drop(leading.consumed)
+        val folded = words.map(::quantityToken)
+        val measure = leadingMeasure(folded).takeIf { it < words.size + fixedName.size } ?: 0
+        val leading = if (measure == 0) leadingQuantity(folded) else null
+        if (measure > 0 || leading != null) {
+            if (measure > 0) notes.add(0, (listOf(fraction?.written ?: words[0]) + words.subList(1, measure)).joinToString(" "))
+            quantity = leading?.quantity
+            words = words.drop(leading?.consumed ?: measure)
             // "dos litros DE leche": the connector belongs to the quantity
             // phrase, not to the name.
             if (words.isNotEmpty() && foldToken(words.first()) in grammar.connectors) {
@@ -71,8 +85,10 @@ class LocalUtteranceParser(
             } else if (words.isNotEmpty()) {
                 words = listOf(stripElision(words.first())) + words.drop(1)
             }
+            words = words + fixedName
         } else {
-            val trailing = trailingQuantity(words.map(::quantityToken))
+            words = words + fixedName
+            val trailing = trailingQuantity(words.drop(phrase?.last?.plus(1) ?: 0).map(::quantityToken))
             if (trailing != null && words.size > trailing.consumed) {
                 quantity = trailing.quantity
                 words = words.dropLast(trailing.consumed)
@@ -115,6 +131,32 @@ class LocalUtteranceParser(
         foldToken(if (raw.startsWith('.') && raw.getOrNull(1)?.isDigit() == true) "0$raw" else raw)
 
     /**
+     * Leading tokens that hold an amount in a measure the app does not convert,
+     * such as "2 lb", "8oz" or "half a pound"; 0 for none.
+     */
+    private fun leadingMeasure(folded: List<String>): Int {
+        if (folded.isEmpty()) return 0
+        GLUED_QUANTITY.matchEntire(folded.first())?.let { return if (it.groupValues[2] in grammar.measures) 1 else 0 }
+        if (numberValue(folded.first()) == null) return 0
+        val start = if (folded.getOrNull(1) in grammar.articles) 2 else 1
+        val length = grammar.measureLength(folded.drop(start))
+        return if (length == 0) 0 else start + length
+    }
+
+    /** "2x", "x2", "2 x" or "x 2", as a count and the tokens it took. */
+    private fun timesCount(first: String, second: String?): Taken? {
+        val glued = TIMES_COUNT.matchEntire(first)
+        val digits = when {
+            glued != null -> glued.groupValues[1] + glued.groupValues[2]
+            first in TIMES && second != null -> second
+            second in TIMES -> first
+            else -> return null
+        }
+        val count = digits.toIntOrNull()?.takeIf { it > 0 } ?: return null
+        return Taken(Quantity.pieces(count), if (glued != null) 1 else 2)
+    }
+
+    /**
      * Reads a quantity off the front of the segment.
      *
      * The shapes, in the order they are tried: a number glued to its unit
@@ -128,8 +170,11 @@ class LocalUtteranceParser(
         if (folded.isEmpty()) return null
 
         gluedQuantity(folded.first())?.let { return Taken(it, 1) }
+        timesCount(folded.first(), folded.getOrNull(1))?.let { return it }
 
         val amount = numberValue(folded.first())
+        // "2 % milk" names the milk, not two of it.
+        if (amount != null && folded.getOrNull(1)?.startsWith('%') == true) return null
         var cursor = if (amount != null) 1 else 0
         if (amount == null && folded.first() !in grammar.multipliers && folded.first() !in grammar.units) return null
 
@@ -157,7 +202,7 @@ class LocalUtteranceParser(
             if (unit != null) {
                 val followedByConnector = cursor + 1 < folded.size && folded[cursor + 1] in grammar.connectors
                 if (amount == null && !followedByConnector) return null
-                return Taken(Quantity(amount ?: 1.0, unit), cursor + 1)
+                return Taken(unit.of(amount ?: 1.0), cursor + 1)
             }
         }
 
@@ -166,25 +211,22 @@ class LocalUtteranceParser(
 
     /**
      * Reads a quantity off the end instead, for the shapes people type rather
-     * than speak: "leche x2", "coca cola 2l", "leche 2 l". Only consulted when
+     * than speak: "leche x2", "leche 2 x", "coca cola 2l", "leche 2 l". Only consulted when
      * nothing was found at the front, and only when a name would survive it.
      */
     private fun trailingQuantity(folded: List<String>): Taken? {
         if (folded.isEmpty()) return null
         val last = folded.last()
 
-        val times = TIMES_COUNT.matchEntire(last)
-        if (times != null) {
-            val count = times.groupValues[1].toIntOrNull()
-            if (count != null && count > 0) return Taken(Quantity.pieces(count), 1)
-        }
+        timesCount(last, null)?.let { return it }
+        if (folded.size >= 2) timesCount(folded[folded.size - 2], last)?.let { if (it.consumed == 2) return it }
 
         gluedQuantity(last)?.let { return Taken(it, 1) }
 
         if (folded.size >= 2) {
             val unit = grammar.units[last]
             val amount = numberValue(folded[folded.size - 2])
-            if (unit != null && amount != null) return Taken(Quantity(amount, unit), 2)
+            if (unit != null && amount != null) return Taken(unit.of(amount), 2)
         }
         return null
     }
@@ -194,7 +236,7 @@ class LocalUtteranceParser(
         val match = GLUED_QUANTITY.matchEntire(token) ?: return null
         val amount = parseDecimal(match.groupValues[1]) ?: return null
         val unit = grammar.units[match.groupValues[2]] ?: return null
-        return Quantity(amount, unit)
+        return unit.of(amount)
     }
 
     private fun numberValue(token: String): Double? = grammar.numbers[token] ?: parseDecimal(token)
@@ -258,5 +300,6 @@ internal fun stripElision(word: String): String =
 private val WHITESPACE = Regex("\\s+")
 private val DECIMAL = Regex("\\d+(?:[.,]\\d+)?")
 private val GLUED_QUANTITY = Regex("(\\d+(?:[.,]\\d+)?)([a-zñ]+)")
-private val TIMES_COUNT = Regex("[x×](\\d+)")
+private val TIMES = setOf("x", "×")
+private val TIMES_COUNT = Regex("[x×](\\d+)|(\\d+)[x×]")
 private const val EDGE_PUNCTUATION = ".,;:!?¡¿\"'`()[]{}*·•_/\\|-"

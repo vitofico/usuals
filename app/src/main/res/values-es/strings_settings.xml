@@ -24,6 +24,8 @@
     <string name="settings_model_api_key_unavailable">Keystore no responde en este teléfono, por lo que no se sabe si hay una clave guardada.</string>
     <string name="settings_model_api_key_save">Guardar clave</string>
     <string name="settings_model_api_key_clear">Eliminar clave</string>
+    <string name="settings_model_api_key_refused">Esta clave no se ha guardado: contiene un carácter que las claves nunca tienen. Cópiala de nuevo y pégala aquí.</string>
+    <string name="settings_not_saved">El último cambio no se ha guardado en este teléfono. Comprueba que haya espacio libre e inténtalo de nuevo.</string>
     <string name="settings_test_connection">Probar conexión</string>
     <string name="settings_probe_running">Probando…</string>
     <string name="settings_probe_unreachable">No responde.</string>

@@ -30,10 +30,10 @@ interface SecretStore {
     /**
      * Store [key], replacing whatever was there.
      *
-     * The value is trimmed, because a pasted key carries a stray newline far
-     * more often than it carries a meaningful leading space. Blank input is
-     * rejected rather than stored: a blank key and no key are the same state,
-     * and two ways to spell one state puts a branch in every caller.
+     * Spaces, line breaks and invisible characters are removed, because a key
+     * is nearly always pasted and none of them can be seen in a password field.
+     * A blank key, or one with a character no header can carry, throws
+     * [UnusableModelKeyException] and nothing is written.
      */
     fun putModelKey(key: String)
 
@@ -55,5 +55,14 @@ interface SecretStore {
          * this?" into a grep rather than a reading exercise.
          */
         const val REDACTED: String = "[redacted]"
+
+        internal fun cleanModelKey(raw: String): String {
+            val key = raw.filterNot { it.isWhitespace() || it.isISOControl() || it.category == CharCategory.FORMAT }
+            if (key.isEmpty() || key.any { it !in '!'..'~' }) throw UnusableModelKeyException()
+            return key
+        }
     }
 }
+
+/** The text cannot be a key: it is blank, or it holds a character an HTTP header cannot carry. */
+class UnusableModelKeyException : IllegalArgumentException("model key is blank or not plain ASCII")

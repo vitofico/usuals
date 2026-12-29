@@ -1,6 +1,7 @@
 package io.theficos.usuals.auth
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import io.theficos.usuals.testing.FakeAndroidKeyStore
@@ -9,6 +10,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.IOException
+import java.lang.reflect.Proxy
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
@@ -81,6 +84,54 @@ class KeystoreSecretStoreTest {
 
         assertThat(subject.modelKey()).isNull()
         assertThat(store().modelKey()).isNull()
+    }
+
+    @Test
+    fun `what a paste hides inside a key is removed, and any other foreign character refuses the key`() {
+        val subject = store()
+        subject.putModelKey("\uFEFFtest-model\u200B-key\n-with\u00A0-paste\u0007")
+        assertThat(subject.modelKey()).isEqualTo("test-model-key-with-paste")
+
+        assertThat(runCatching { subject.putModelKey("test-model-kéy") }.exceptionOrNull())
+            .isInstanceOf(UnusableModelKeyException::class.java)
+        assertThat(subject.modelKey()).isEqualTo("test-model-key-with-paste")
+    }
+
+    @Test
+    fun `a write that did not land is a failure and not a success`() {
+        val subject = KeystoreSecretStore(context) { refusingPreferences() }
+
+        assertThat(runCatching { subject.putModelKey(SAMPLE_KEY) }.exceptionOrNull()).isInstanceOf(IOException::class.java)
+        assertThat(runCatching { subject.clear() }.exceptionOrNull()).isInstanceOf(IOException::class.java)
+    }
+
+    /** Preferences on a full disk: every commit reports false. */
+    private fun refusingPreferences(): SharedPreferences {
+        lateinit var editor: SharedPreferences.Editor
+        editor = proxy { name -> if (name == "commit") false else editor }
+        return proxy { editor }
+    }
+
+    private inline fun <reified T> proxy(crossinline answer: (String) -> Any?): T =
+        Proxy.newProxyInstance(javaClass.classLoader, arrayOf(T::class.java)) { _, method, _ -> answer(method.name) } as T
+
+    @Test
+    fun `a damaged keyset fails every read, and clearing lets a new key be stored`() {
+        store().putModelKey(SAMPLE_KEY)
+        val raw = context.getSharedPreferences(KeystoreSecretStore.FILE_NAME, Context.MODE_PRIVATE)
+        val keysets = raw.all.keys.filter { "keyset" in it }
+        assertThat(keysets).isNotEmpty()
+        raw.edit().apply { keysets.forEach { putString(it, "00ff00ff") } }.commit()
+        val damaged = raw.all.toMap()
+
+        val subject = store()
+        assertThat(runCatching { subject.hasModelKey() }.isFailure).isTrue()
+        assertThat(raw.all).isEqualTo(damaged)
+
+        subject.clear()
+        assertThat(subject.hasModelKey()).isFalse()
+        subject.putModelKey(OTHER_KEY)
+        assertThat(store().modelKey()).isEqualTo(OTHER_KEY)
     }
 
     /**

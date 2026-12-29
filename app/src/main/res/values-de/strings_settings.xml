@@ -24,6 +24,8 @@
     <string name="settings_model_api_key_unavailable">Keystore antwortet auf diesem Telefon nicht. Daher ist unklar, ob ein Schlüssel gespeichert ist.</string>
     <string name="settings_model_api_key_save">Schlüssel speichern</string>
     <string name="settings_model_api_key_clear">Schlüssel löschen</string>
+    <string name="settings_model_api_key_refused">Dieser Schlüssel wurde nicht gespeichert: Er enthält ein Zeichen, das in Schlüsseln nie vorkommt. Kopiere ihn erneut und füge ihn hier ein.</string>
+    <string name="settings_not_saved">Die letzte Änderung wurde auf diesem Telefon nicht gespeichert. Prüfe, ob genug Speicherplatz frei ist, und versuche es erneut.</string>
     <string name="settings_test_connection">Verbindung testen</string>
     <string name="settings_probe_running">Wird getestet…</string>
     <string name="settings_probe_unreachable">Keine Antwort.</string>

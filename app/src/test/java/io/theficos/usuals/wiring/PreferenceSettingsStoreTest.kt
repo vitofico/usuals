@@ -13,7 +13,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** Settings persist and an older snapshot cannot undo an explicit privacy choice. */
+/** Each setting persists on its own, so no screen can write back what another one changed. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
 class PreferenceSettingsStoreTest {
@@ -27,16 +27,15 @@ class PreferenceSettingsStoreTest {
 
     @Test
     fun what_the_screen_changes_is_still_there_after_a_restart() = runTest {
-        PreferenceSettingsStore(context).save(
-            AppSettings(
-                provider = ProviderSettings.ollama(
-                    baseUrl = "http://10.0.2.2:11434/v1",
-                    model = "qwen3.8:27b-mlx",
-                ).copy(consentedHttpUrl = "http://10.0.2.2:11434/v1"),
-                dailyCallCeiling = 12,
-                automaticMatchingEnabled = true,
-            ),
-        )
+        with(PreferenceSettingsStore(context)) {
+            saveProvider(ProviderSettings.ollama(
+                baseUrl = "http://10.0.2.2:11434/v1",
+                model = "qwen3.8:27b-mlx",
+                isLocal = true,
+            ).copy(consentedHttpUrl = "http://10.0.2.2:11434/v1"))
+            saveDailyCallCeiling(12)
+            setAutomaticMatchingEnabled(true)
+        }
 
         // A second instance, which is what the next launch builds.
         val reopened = PreferenceSettingsStore(context).load()
@@ -49,34 +48,20 @@ class PreferenceSettingsStoreTest {
     }
 
     @Test
-    fun opt_out_is_immediate_and_survives_an_older_pending_save() = runTest {
+    fun every_switch_is_off_by_default_answers_at_once_and_survives_a_restart() = runTest {
         val store = PreferenceSettingsStore(context)
-        val old = AppSettings(scanLookupEnabled = true)
-        store.save(old)
-        store.setScanLookupEnabled(false)
-        assertThat(store.scanLookupEnabled()).isFalse()
-        store.save(old)
-        assertThat(store.scanLookupEnabled()).isFalse()
-        assertThat(PreferenceSettingsStore(context).load().scanLookupEnabled).isFalse()
-    }
-
-    @Test
-    fun the_basket_overview_is_off_by_default_and_its_choice_outlives_an_older_save() = runTest {
-        val store = PreferenceSettingsStore(context)
-        assertThat(store.basketOverviewEnabled()).isFalse()
-        store.setBasketOverviewEnabled(true)
-        store.save(AppSettings())
-        assertThat(store.basketOverviewEnabled()).isTrue()
-        assertThat(PreferenceSettingsStore(context).load().basketOverviewEnabled).isTrue()
-    }
-    @Test fun automatic_matching_opt_out_survives_an_older_pending_save() = runTest {
-        val store = PreferenceSettingsStore(context)
-        val old = AppSettings(automaticMatchingEnabled = true)
-        store.save(old)
-        store.setAutomaticMatchingEnabled(false)
-        store.save(old)
-        assertThat(store.automaticMatchingEnabled()).isFalse()
-        assertThat(PreferenceSettingsStore(context).load().automaticMatchingEnabled).isFalse()
+        assertThat(store.load()).isEqualTo(AppSettings())
+        for (enabled in listOf(true, false)) {
+            store.setScanLookupEnabled(enabled)
+            store.setBasketOverviewEnabled(enabled)
+            store.setAutomaticMatchingEnabled(enabled)
+            assertThat(store.scanLookup.value).isEqualTo(enabled)
+            for (reader in listOf(store, PreferenceSettingsStore(context))) {
+                assertThat(reader.scanLookupEnabled()).isEqualTo(enabled)
+                assertThat(reader.basketOverviewEnabled()).isEqualTo(enabled)
+                assertThat(reader.automaticMatchingEnabled()).isEqualTo(enabled)
+            }
+        }
     }
 
     @Test fun declined_capture_matches_survive_restart_and_stay_scoped_to_the_list() {
@@ -95,7 +80,6 @@ class PreferenceSettingsStoreTest {
         store.markWhatsNewSeen("list-density-and-finish")
         assertThat(store.listDensityDiscovered.value).isFalse()
         store.markListDensityDiscovered()
-        store.save(AppSettings())
 
         val reopened = PreferenceSettingsStore(context)
         assertThat(reopened.whatsNewSeen.value).isEqualTo("list-density-and-finish")

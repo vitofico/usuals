@@ -118,6 +118,9 @@ test("loopback HTTP requires consent and rejects credentials even with consent",
 
 test('fractional measures joined to units preserve quantities and unknown suffixes', () => {
   assert.equal(ingredient('1/2kg flour', packs).quantity, .5);
+  assert.equal(ingredient('1/2cup flour', packs).name, 'flour');
+  assert.deepEqual([ingredient('50 cl crème', packs), ingredient('2 etti di prosciutto', packs)].map(x => [x.name, x.quantity, x.unit]),
+    [['crème', 500, 'MILLILITRE'], ['prosciutto', 200, 'GRAM']]);
   assert.equal(ingredient('1 1/2kg flour', packs).quantity, 1.5);
   assert.equal(ingredient('1/2kg flour', packs).unit, 'KILOGRAM');
   assert.ok(ingredient('1/0kg flour', packs).name.includes('1/0kg'));

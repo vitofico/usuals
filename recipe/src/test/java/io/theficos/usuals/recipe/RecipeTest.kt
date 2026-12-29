@@ -106,4 +106,58 @@ class RecipeTest {
             assertThat(call.isCanceled()).isTrue()
         }
     }
+
+    @Test fun `a page that arrives too slowly is a timeout`() = runTest {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse().setHeader("Content-Type", "text/html").setBody(html.repeat(100)).throttleBody(1, 10, TimeUnit.MILLISECONDS))
+            val client = OkHttpClient.Builder().callTimeout(400, TimeUnit.MILLISECONDS).build()
+            assertThat(RecipeFetcher(extractor, client).fetch(server.url("/slow").toString())).isEqualTo(RecipeFetch.Failed(RecipeProblem.TIMEOUT))
+        }
+    }
+
+    @Test fun `the encoding comes from the page when the server does not name one`() = runTest {
+        val recipe = """<script type="application/ld+json">{"@type":"Recipe","recipeIngredient":["1 pâte brisée"]}</script>"""
+        val tag = { name: String -> "<html><head><meta charset=\"$name\">$recipe" }
+        val old = """<meta http-equiv="Content-Type" content="text/html; charset=windows-1252">$recipe"""
+        val cases = listOf(
+            tag("iso-8859-1").toByteArray(Charsets.ISO_8859_1) to "text/html",
+            old.toByteArray(charset("windows-1252")) to "text/html",
+            ("\uFEFF" + tag("iso-8859-1")).toByteArray(Charsets.UTF_8) to "text/html",
+            ("\uFEFF" + recipe).toByteArray(Charsets.UTF_16LE) to "text/html",
+            tag("no-such-charset").toByteArray(Charsets.UTF_8) to "text/html",
+            tag("iso-8859-1").toByteArray(Charsets.UTF_8) to "text/html; charset=utf-8",
+        )
+        MockWebServer().use { server ->
+            server.start()
+            for ((bytes, type) in cases) {
+                server.enqueue(MockResponse().setBody(okio.Buffer().write(bytes)).setHeader("Content-Type", type))
+                val read = RecipeFetcher(extractor).fetch(server.url("/").toString()) as RecipeFetch.Read
+                assertThat(read.document!!.ingredients).containsExactly("1 pâte brisée")
+            }
+        }
+    }
+
+    @Test fun `only a page without text is a captcha page, and the request names the caller`() = runTest {
+        MockWebServer().use { server ->
+            server.start()
+            val fetcher = RecipeFetcher(extractor, userAgent = "Usuals/9.9 (test)")
+            val captcha = "<script src='https://captcha.example/recaptcha.js'></script>"
+            suspend fun fetch(body: String): RecipeFetch {
+                server.enqueue(MockResponse().setHeader("Content-Type", "text/html").setBody(body))
+                return fetcher.fetch(server.url("/").toString())
+            }
+            val blog = fetch("$captcha<p>${"Chop one onion. ".repeat(40)}</p>") as RecipeFetch.Read
+            assertThat(blog.prose).contains("Chop one onion.")
+            for (page in listOf("$captcha<p>One moment</p>", "<p>Verify you are human</p><p>${"text ".repeat(200)}</p>"))
+                assertThat(fetch(page)).isEqualTo(RecipeFetch.Failed(RecipeProblem.BLOCKED, 200))
+            assertThat(server.takeRequest().getHeader("User-Agent")).isEqualTo("Usuals/9.9 (test)")
+        }
+    }
+
+    @Test fun `accents and punctuation written as entities are decoded`() {
+        assertThat(HtmlText.clean("cr&egrave;me fra&icirc;che &ndash; 2 &times; 200&nbsp;g &agrave; 180&deg;")).isEqualTo("crème fraîche – 2 × 200 g à 180°")
+        assertThat(HtmlText.clean("&Agrave;&Ntilde;&szlig;&ouml;&yuml; d&rsquo;&oelig;ufs &unknown; &frac12;")).isEqualTo("ÀÑßöÿ d’œufs &unknown; ½")
+        assertThat(HtmlText.prose("<p>p&acirc;te</p>")).isEqualTo("pâte")
+    }
 }

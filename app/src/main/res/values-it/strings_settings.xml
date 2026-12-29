@@ -24,6 +24,8 @@
     <string name="settings_model_api_key_unavailable">Keystore su questo telefono non risponde, quindi non è possibile sapere se una chiave è salvata.</string>
     <string name="settings_model_api_key_save">Salva chiave</string>
     <string name="settings_model_api_key_clear">Elimina chiave</string>
+    <string name="settings_model_api_key_refused">Questa chiave non è stata salvata: contiene un carattere che le chiavi non hanno mai. Copiala di nuovo e incollala qui.</string>
+    <string name="settings_not_saved">L’ultima modifica non è stata salvata su questo telefono. Verifica che ci sia spazio libero e riprova.</string>
     <string name="settings_test_connection">Prova connessione</string>
     <string name="settings_probe_running">Verifica in corso…</string>
     <string name="settings_probe_unreachable">Non risponde.</string>

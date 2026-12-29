@@ -348,4 +348,19 @@ class RepositoryRecipeStoreTest {
             assertThat(expected.getValue("lifecycle").jsonPrimitive.contentOrNull).isEqualTo(version.lifecycle)
         } finally { db.close() }
     }
+
+    @Test fun `a recipe site sees which release asked for the page`() = runTest {
+        val context: android.content.Context = ApplicationProvider.getApplicationContext()
+        ServiceLocator.reset()
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse().setHeader("Content-Type", "text/html").setBody("<p>Soup</p>"))
+            try {
+                ServiceLocator.init(context)
+                ServiceLocator.recipeFetcher.fetch(server.url("/").toString())
+            } finally { ServiceLocator.reset() }
+            val version = requireNotNull(context.packageManager.getPackageInfo(context.packageName, 0).versionName)
+            assertThat(server.takeRequest().getHeader("User-Agent")).contains("Usuals/$version ")
+        }
+    }
 }

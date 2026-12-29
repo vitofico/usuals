@@ -260,7 +260,9 @@ object ServiceLocator {
 
     val ingredientParser: IngredientLineParser by resettable { IngredientLineParser() }
     val recipeExtractor: RecipeJsonLd by resettable { RecipeJsonLd() }
-    val recipeFetcher: RecipeFetcher by resettable { RecipeFetcher(recipeExtractor) }
+    val recipeFetcher: RecipeFetcher by resettable {
+        RecipeFetcher(recipeExtractor, userAgent = "Usuals/${appInfo.versionName} (on-device recipe import; +https://github.com/vitofico/usuals)")
+    }
     val recipePlanner: IngredientReviewPlanner by resettable {
         IngredientReviewPlanner(ingredientParser, InputLanguages.available.flatMap { it.pantryStaples })
     }

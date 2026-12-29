@@ -71,14 +71,22 @@ class RecipeJsonLd {
 internal object HtmlText {
     private val script = Regex("<(script|style|noscript)\\b[^>]*>[\\s\\S]*?</\\1\\s*>", RegexOption.IGNORE_CASE)
     private val tags = Regex("<[^>]+>")
+    /** The Latin-1 letters in code point order, from À (U+00C0) to ÿ (U+00FF). */
+    private val latin = ("Agrave Aacute Acirc Atilde Auml Aring AElig Ccedil Egrave Eacute Ecirc Euml Igrave Iacute Icirc Iuml " +
+        "ETH Ntilde Ograve Oacute Ocirc Otilde Ouml times Oslash Ugrave Uacute Ucirc Uuml Yacute THORN szlig " +
+        "agrave aacute acirc atilde auml aring aelig ccedil egrave eacute ecirc euml igrave iacute icirc iuml " +
+        "eth ntilde ograve oacute ocirc otilde ouml divide oslash ugrave uacute ucirc uuml yacute thorn yuml")
+        .split(' ').mapIndexed { index, name -> name to (0xC0 + index).toChar().toString() }
+    private val named = latin.toMap() + mapOf("frac12" to "½", "frac14" to "¼", "frac34" to "¾", "frac13" to "⅓", "frac23" to "⅔",
+        "frac18" to "⅛", "frac38" to "⅜", "frac58" to "⅝", "frac78" to "⅞", "amp" to "&", "quot" to "\"", "apos" to "'", "nbsp" to " ", "lt" to "<", "gt" to ">",
+        "OElig" to "Œ", "oelig" to "œ", "deg" to "°", "ndash" to "–", "mdash" to "—", "lsquo" to "‘", "rsquo" to "’", "ldquo" to "“", "rdquo" to "”", "hellip" to "…")
     private val entities = Regex("&(#x[0-9a-fA-F]+|#[0-9]+|[A-Za-z][A-Za-z0-9]*);")
     fun clean(raw: String): String = plain(raw).take(2000)
     private fun plain(raw: String): String = entities.replace(tags.replace(raw, " ")) { match ->
         val key = match.groupValues[1]
         val numeric = when { key.startsWith("#x") -> key.drop(2).toIntOrNull(16); key.startsWith('#') -> key.drop(1).toIntOrNull(); else -> null }
         if (numeric != null && Character.isValidCodePoint(numeric)) String(Character.toChars(numeric))
-        else mapOf("frac12" to "½", "frac14" to "¼", "frac34" to "¾", "frac13" to "⅓", "frac23" to "⅔",
-            "frac18" to "⅛", "frac38" to "⅜", "frac58" to "⅝", "frac78" to "⅞", "amp" to "&", "quot" to "\"", "apos" to "'", "nbsp" to " ", "lt" to "<", "gt" to ">").getOrDefault(key, match.value)
+        else named[key] ?: match.value
     }.replace(Regex("\\s+"), " ").trim()
 
     fun prose(html: String): String {

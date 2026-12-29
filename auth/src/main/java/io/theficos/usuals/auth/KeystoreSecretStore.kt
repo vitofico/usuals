@@ -1,9 +1,11 @@
 package io.theficos.usuals.auth
 
 import android.content.Context
-import android.util.Log
+import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import java.io.IOException
+import java.security.KeyStore
 
 /**
  * The real [SecretStore]: the model API key at rest under a hardware-backed
@@ -21,26 +23,22 @@ import androidx.security.crypto.MasterKey
  * with a visible result ("your key is saved"), and reporting success before the
  * write has landed is how a settings screen ends up lying after a crash. It
  * happens on a settings screen, not in a loop, so the synchronous cost is not
- * worth optimising away.
+ * worth optimising away. A write that did not land throws, for the same reason:
+ * someone told that a key was deleted may hand over a phone that still holds it.
  *
  * Note what is missing: no `TAG`-prefixed log line anywhere in this class
  * interpolates the key, and neither does the failure path. Invariant 5.
  */
-class KeystoreSecretStore(context: Context) : SecretStore {
+class KeystoreSecretStore internal constructor(
+    context: Context,
+    private val open: (Context) -> SharedPreferences,
+) : SecretStore {
+
+    constructor(context: Context) : this(context, ::openEncrypted)
 
     // The application context, so a store built from an Activity does not pin
     // that Activity for the lifetime of the process.
     private val appContext = context.applicationContext
-
-    private val prefs = EncryptedSharedPreferences.create(
-        appContext,
-        FILE_NAME,
-        MasterKey.Builder(appContext)
-            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-            .build(),
-        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
-    )
 
     /**
      * Guards every mutation. Two callers racing a save against a clear can
@@ -50,27 +48,41 @@ class KeystoreSecretStore(context: Context) : SecretStore {
      */
     private val mutationLock = Any()
 
+    private var opened: SharedPreferences? = null
+
+    /** Opened on first use, and only a success is kept, so [clear] still works on a file that cannot be read. */
+    private fun prefs(): SharedPreferences = synchronized(mutationLock) {
+        opened ?: open(appContext).also { opened = it }
+    }
+
     override fun putModelKey(key: String) {
-        val trimmed = key.trim()
-        require(trimmed.isNotEmpty()) { "model key must not be blank" }
+        val cleaned = SecretStore.cleanModelKey(key)
         synchronized(mutationLock) {
-            val committed = prefs.edit().putString(KEY_MODEL_KEY, trimmed).commit()
-            if (!committed) {
-                Log.w(TAG, "storing the model key returned false, nothing was written")
-            }
+            if (!prefs().edit().putString(KEY_MODEL_KEY, cleaned).commit()) throw IOException("the model key was not stored")
         }
     }
 
     override fun modelKey(): String? =
-        prefs.getString(KEY_MODEL_KEY, null)?.takeIf { it.isNotEmpty() }
+        prefs().getString(KEY_MODEL_KEY, null)?.takeIf { it.isNotEmpty() }
 
     override fun clear() {
         synchronized(mutationLock) {
-            val committed = prefs.edit().clear().commit()
-            if (!committed) {
-                Log.w(TAG, "clearing the secret store returned false, a key may still be present")
+            val committed = try {
+                prefs().edit().clear().commit()
+            } catch (_: Exception) {
+                // The keyset is lost or damaged, so nothing in the file can ever be read again. Removing it with its
+                // master key is what lets the next save start over. A read never does this: it may fail only for now.
+                deleteUnreadable()
             }
+            if (!committed) throw IOException("the model key may still be stored")
         }
+    }
+
+    private fun deleteUnreadable(): Boolean {
+        opened = null
+        if (!appContext.deleteSharedPreferences(FILE_NAME)) return false
+        KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(MasterKey.DEFAULT_MASTER_KEY_ALIAS)
+        return true
     }
 
     /**
@@ -82,8 +94,6 @@ class KeystoreSecretStore(context: Context) : SecretStore {
     override fun toString(): String = "KeystoreSecretStore(model key: ${SecretStore.REDACTED})"
 
     internal companion object {
-        private const val TAG = "KeystoreSecretStore"
-
         /**
          * Deliberately its own file, separate from [ProviderSettingsStore]'s.
          * The split is the point: see [ProviderSettings].
@@ -91,5 +101,15 @@ class KeystoreSecretStore(context: Context) : SecretStore {
         internal const val FILE_NAME = "usuals_secrets"
 
         internal const val KEY_MODEL_KEY = "model_api_key"
+
+        private fun openEncrypted(context: Context): SharedPreferences = EncryptedSharedPreferences.create(
+            context,
+            FILE_NAME,
+            MasterKey.Builder(context)
+                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                .build(),
+            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
+        )
     }
 }

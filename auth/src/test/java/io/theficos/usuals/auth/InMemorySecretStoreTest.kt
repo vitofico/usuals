@@ -36,7 +36,7 @@ class InMemorySecretStoreTest {
     fun `put replaces and trims`() {
         val store = InMemorySecretStore()
         store.putModelKey(SAMPLE_KEY)
-        store.putModelKey("  $OTHER_KEY\n")
+        store.putModelKey("  ${OTHER_KEY.take(5)}\u200b${OTHER_KEY.drop(5)}\n")
 
         assertThat(store.modelKey()).isEqualTo(OTHER_KEY)
     }
