@@ -180,8 +180,8 @@ class ListSharingTest {
         val removed = mutableListOf<ItemId>()
         compose.setContent {
             UsualsTheme {
-                ListContent(state, ListActions(onConfirmRemove = {
-                    removed += it
+                ListContent(state, ListActions(onSwipeRemoveRow = {
+                    removed += it.id
                     state = ListUiState()
                 }))
             }

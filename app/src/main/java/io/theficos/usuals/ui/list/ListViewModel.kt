@@ -323,15 +323,6 @@ class ListViewModel(
         catch (_: Exception) { screen.update { it.copy(historyError = true) } }
     }
 
-    fun onEditItem(id: ItemId) {
-        val snapshot = shopping.value
-        val request = screen.value
-        val item = snapshot.items.firstOrNull { it.id == id } ?: return
-        viewModelScope.launch {
-            val row = presentRow(item, snapshot)
-            if (screen.value == request && shopping.value.listId == snapshot.listId && shopping.value.items.any { it.id == id && it.version == item.version }) onEditRow(row)
-        }
-    }
     private suspend fun presentRow(item: Item, snapshot: ShoppingSnapshot) = withContext(compute) {
         toRow(item, smartStore.present(listOf(item), snapshot.history)[item.id], BarcodeMemory(snapshot.history))
     }
@@ -1434,16 +1425,9 @@ class ListViewModel(
             catch (_: Exception) { screen.update { it.copy(historyError = true) } }
         }
     }
-    fun onCheckedChange(id: ItemId, checked: Boolean) {
-        writeRows { store.setChecked(id, checked, shopping.value.items.firstOrNull { it.id == id }?.version) }
-    }
 
     fun onToggleCheckedSection() {
         screen.update { it.copy(checkedExpanded = !it.checkedExpanded, editingId = null) }
-    }
-
-    fun onConfirmRemove(id: ItemId) {
-        writeRows { store.remove(id, shopping.value.items.firstOrNull { it.id == id }?.version) }
     }
 
     override fun onCleared() {
