@@ -8,6 +8,8 @@
     <string name="review_more">Rivedi altri articoli</string>
     <string name="review_failed">Impossibile salvare la scelta. Riprova.</string>
     <string name="review_undo_changed">Questo articolo è cambiato. Modificalo dalla lista.</string>
+    <string name="review_already_on_list">%1$s è già nella tua lista.</string>
+    <string name="review_unavailable">%1$s non viene più suggerito.</string>
     <plurals name="review_bought_ago">
         <item quantity="one">Acquistato %1$d giorno fa</item>
         <item quantity="many">Acquistato %1$d giorni fa</item>

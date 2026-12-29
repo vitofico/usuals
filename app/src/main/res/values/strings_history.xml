@@ -58,6 +58,7 @@
     <string name="history_trip_contents">Whole shop · %1$d purchases including %2$s</string>
     <string name="history_one_purchase">Whole shop · %1$s</string>
     <string name="undo_not_available">Couldn’t undo this shop. Check History and your list before adding items again.</string>
+    <string name="finish_shop_nothing">These items changed. No shop was recorded.</string>
     <string name="first_shop_hint">Buy these items again from History. After a day, past purchases can appear in your usuals.</string>
     <string name="first_shop_view">View saved shop</string>
     <string name="finish_retention">Some items fall outside the latest 5,000 purchases and are missing from history (%1$d). You can still undo this shop.</string>

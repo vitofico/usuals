@@ -10,6 +10,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -28,6 +31,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -42,6 +47,7 @@ import io.theficos.usuals.model.Quantity
 import io.theficos.usuals.model.MeasureUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.text.NumberFormat
 import io.theficos.usuals.ui.list.parseEditableAmount
 import io.theficos.usuals.ui.list.quantityText
 import io.theficos.usuals.ui.components.actionFor
@@ -64,7 +70,7 @@ fun RecipeImportSheet(state: RecipeUiState, onUrl: (String) -> Unit, onRead: () 
                       onChoose: (Int) -> Unit = {}, onEdit: (Int, ParsedItem) -> Unit = { _, _ -> },
                       onPantry: (String, Boolean) -> Unit = { _, _ -> }, onScale: (Double) -> Unit = {},
                       onExcerpt: (String) -> Unit = {}, onReviewExcerpt: () -> Unit = {},
-                      onSetTotal: (IngredientReview) -> Unit = {}) {
+                      onSetTotal: (IngredientReview) -> Unit = {}, onToggleAll: () -> Unit = {}) {
     var editing by remember { mutableStateOf<Pair<Int, ParsedItem>?>(null) }
     var scaling by remember { mutableStateOf(false) }
     var setTotal by remember(state.result) { mutableStateOf<IngredientReview?>(null) }
@@ -118,9 +124,12 @@ fun RecipeImportSheet(state: RecipeUiState, onUrl: (String) -> Unit, onRead: () 
                 (state.result as? RecipeLoad.Failed)?.let { Text(recipeProblem(it), Modifier.announced(), color = MaterialTheme.colorScheme.error) }
                 when (state.source) {
                     RecipeSource.URL -> {
+                        val ready = state.url.isNotBlank() && !state.busy
                         OutlinedTextField(state.url, onUrl, label = { Text(stringResource(R.string.recipe_url)) }, singleLine = true,
-                            enabled = !state.busy, modifier = Modifier.fillMaxWidth())
-                        Button(onClick = onRead, enabled = state.url.isNotBlank() && !state.busy, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.recipe_read)) }
+                            enabled = !state.busy, modifier = Modifier.fillMaxWidth(),
+                            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+                            keyboardActions = KeyboardActions(onGo = { if (ready) onRead() }))
+                        Button(onClick = onRead, enabled = ready, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.recipe_read)) }
                     }
                     RecipeSource.MARKDOWN -> {
                         Text(stringResource(R.string.recipe_markdown_help))
@@ -196,18 +205,31 @@ fun RecipeImportSheet(state: RecipeUiState, onUrl: (String) -> Unit, onRead: () 
             }
             when (val result = state.result) {
                 is RecipeLoad.Review -> {
-                    if (result.changeFailed) Text(stringResource(R.string.recipe_change_failed), Modifier.announced(), color = MaterialTheme.colorScheme.error)
-                    if (result.totalFailed) Text(stringResource(R.string.capture_changed), Modifier.announced(), color = MaterialTheme.colorScheme.error)
-                    result.title?.let { Text(it, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall) }
-                    result.servings?.let { Text(stringResource(R.string.recipe_servings, it)) }
-                    if (RecipeScaling.servings(result.servings) != null) TextButton(onClick = { scaling = true }, enabled = !state.busy) { Text(stringResource(R.string.recipe_scale)) }
-                    if (result.sourceIngredientCount > 150 && result.url.isNotBlank()) {
-                        Text(pluralStringResource(R.plurals.recipe_truncated, result.rows.size, result.rows.size, result.sourceIngredientCount))
-                        val openLink = rememberLinkOpener()
-                        TextButton(onClick = { openLink(result.url) }) { Text(stringResource(R.string.recipe_continue_source)) }
+                    val rowsState = rememberLazyListState()
+                    LaunchedEffect(result.changeFailed, result.totalFailed, state.busy) {
+                        if (!state.busy && (result.changeFailed || result.totalFailed)) rowsState.animateScrollToItem(0)
                     }
-                    Text(stringResource(if (result.viaModel) R.string.recipe_model_review else R.string.recipe_review_hint), style = MaterialTheme.typography.bodySmall)
-                    LazyColumn(Modifier.weight(1f, fill = false)) {
+                    // The heading scrolls with the rows, so a small screen or large text still leaves room for them.
+                    LazyColumn(Modifier.weight(1f, fill = false), rowsState) {
+                        item(key = 0) {
+                            Column(Modifier.padding(bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                if (result.changeFailed) Text(stringResource(R.string.recipe_change_failed), Modifier.announced(), color = MaterialTheme.colorScheme.error)
+                                if (result.totalFailed) Text(stringResource(R.string.capture_changed), Modifier.announced(), color = MaterialTheme.colorScheme.error)
+                                result.title?.let { Text(it, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall) }
+                                result.servings?.let { Text(stringResource(R.string.recipe_servings, servingsText(it))) }
+                                if (RecipeScaling.servings(result.servings) != null) TextButton(onClick = { scaling = true }, enabled = !state.busy) { Text(stringResource(R.string.recipe_scale)) }
+                                if (result.sourceIngredientCount > 150 && result.url.isNotBlank()) {
+                                    Text(pluralStringResource(R.plurals.recipe_truncated, result.rows.size, result.rows.size, result.sourceIngredientCount))
+                                    val openLink = rememberLinkOpener()
+                                    TextButton(onClick = { openLink(result.url) }) { Text(stringResource(R.string.recipe_continue_source)) }
+                                }
+                                Text(stringResource(if (result.viaModel) R.string.recipe_model_review else R.string.recipe_review_hint), style = MaterialTheme.typography.bodySmall)
+                                if (result.rows.isEmpty()) Text(stringResource(R.string.recipe_empty))
+                                if (result.wanted.isNotEmpty()) TextButton(onClick = onToggleAll, enabled = !state.busy) {
+                                    Text(stringResource(if (state.selected.containsAll(result.wanted)) R.string.recipe_select_none else R.string.recipe_select_all))
+                                }
+                            }
+                        }
                         itemsIndexed(result.rows, key = { _, row -> row.key }) { index, row ->
                             Surface(shape = MaterialTheme.shapes.medium,
                                 border = BorderStroke(1.dp, if (index in state.selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
@@ -246,7 +268,6 @@ fun RecipeImportSheet(state: RecipeUiState, onUrl: (String) -> Unit, onRead: () 
                             }
                         }
                     }
-                    if (result.rows.isEmpty()) Text(stringResource(R.string.recipe_empty))
                     Button(onClick = onAdd, enabled = state.selected.isNotEmpty() && !state.busy, modifier = Modifier.fillMaxWidth()) {
                         Text(pluralStringResource(R.plurals.recipe_add, state.selected.size, state.selected.size))
                     }
@@ -255,6 +276,16 @@ fun RecipeImportSheet(state: RecipeUiState, onUrl: (String) -> Unit, onRead: () 
             }
         }
     }
+}
+
+/** A changed number of servings is a plain number; anything else is the recipe's own words. */
+@Composable
+private fun servingsText(servings: String): String {
+    val number = servings.toBigDecimalOrNull() ?: return servings
+    return NumberFormat.getNumberInstance(androidx.compose.ui.platform.LocalConfiguration.current.locales[0]).apply {
+        maximumFractionDigits = 3
+        isGroupingUsed = false
+    }.format(number)
 }
 
 @Composable

@@ -57,6 +57,8 @@
     <string name="recipe_edit_ingredient">Modifica ingrediente</string>
     <string name="recipe_usually_keep">Di solito lo tengo</string>
     <string name="recipe_scale">Cambia porzioni</string>
+    <string name="recipe_select_all">Seleziona tutto</string>
+    <string name="recipe_select_none">Deseleziona tutto</string>
     <string name="recipe_scale_hint">Cambiano solo le quantità esplicite. Le righe originali restano visibili e le misure ambigue invariate.</string>
     <string name="recipe_target_servings">Porzioni da preparare</string>
     <plurals name="recipe_truncated">

@@ -83,6 +83,16 @@ class ShoppingToolsTest {
         assertThat(restored.state.value.portable.categoryOrder("other")).isEqualTo(Category.entries)
         assertThat(restored.state.value.portable.categoryOrder("Market ").first()).isEqualTo(Category.OTHER)
     }
+    @Test fun `two quick taps move an aisle two places`() {
+        val store = ShoppingToolsStore()
+        val moved = Category.entries[2]
+        repeat(2) { store.moveCategory("market", moved, up = true) }
+        assertThat(store.state.value.portable.categoryOrder("market").take(3)).containsExactly(moved, Category.entries[0], Category.entries[1]).inOrder()
+        store.moveCategory("market", moved, up = true)
+        assertThat(store.state.value.portable.categoryOrder("market").first()).isEqualTo(moved)
+        store.moveCategory("Market ", moved, up = false)
+        assertThat(store.state.value.portable.categoryOrder("market")[1]).isEqualTo(moved)
+    }
     @Test fun `deferrals survive restart are scoped and expire only on a new trip`() {
         var disk: String? = null
         val store = ShoppingToolsStore(write = { disk = it })

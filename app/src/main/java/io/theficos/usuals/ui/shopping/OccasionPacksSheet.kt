@@ -120,7 +120,7 @@ fun OccasionPacksSheet(preferences: ShoppingPreferences, current: List<ListRow>,
                 draft?.let { value ->
                     Button(onClick = {
                         val rows = value.items.filter { it.id in selected && (!review || !onList(it)) }
-                        if (review) { busy = true; error = false; coroutine.launch { val ok = add(rows); busy = false; if (ok) draft = null else error = true } }
+                        if (review) { busy = true; error = false; coroutine.launch { val ok = add(rows); busy = false; if (ok) onDismiss() else error = true } }
                         else { busy = true; coroutine.launch { val ok = update { it.savePack(value.copy(name = value.name.trim(), items = rows)) }; busy = false; if (ok) draft = null else error = true } }
                     }, enabled = !busy && if (review) value.items.any { it.id in selected && !onList(it) } else value.name.isNotBlank(), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                         Text(stringResource(if (review) R.string.pack_add_selected else R.string.pack_save))

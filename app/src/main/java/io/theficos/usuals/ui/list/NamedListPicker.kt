@@ -4,12 +4,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.animation.core.*
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.SyncProblem
 import androidx.compose.material.icons.outlined.Check
@@ -19,6 +23,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -77,7 +85,9 @@ internal fun NamedListPicker(name: String?, directory: ListDirectory, busy: Bool
             }
         } },
         confirmButton = { TextButton(onClick = { syncInfo = false }) { Text(stringResource(R.string.history_dismiss)) } },
-        dismissButton = { if (directory.status == SyncStatus.SIGN_IN || directory.status == SyncStatus.CAPACITY) TextButton(onClick = { syncInfo = false; actions.onOpenAccount() }) {
+        dismissButton = { if (directory.status == SyncStatus.OFFLINE) TextButton(onClick = { syncInfo = false; actions.onRetrySync() }) {
+            Text(stringResource(R.string.account_failed_retry))
+        } else if (directory.status == SyncStatus.SIGN_IN || directory.status == SyncStatus.CAPACITY) TextButton(onClick = { syncInfo = false; actions.onOpenAccount() }) {
             Text(stringResource(if (directory.status == SyncStatus.CAPACITY) R.string.account_title else R.string.account_expired_title))
         } })
     if (review) directory.conflicts.firstOrNull()?.let { conflict ->
@@ -99,10 +109,11 @@ internal fun NamedListPicker(name: String?, directory: ListDirectory, busy: Bool
             dismissButton = { TextButton(onClick = { actions.onDismissConflict(conflict.id); if (directory.conflicts.size <= 1) review = false }) { Text(stringResource(R.string.lists_keep_current)) } })
     }
     // Keeping one dialog window avoids a focus handoff when entering a new list's name.
+    fun create() { open = false; creating = false; actions.onCreateList(draft) }
     if (open) AlertDialog(onDismissRequest = { open = false; creating = false },
         title = { Text(stringResource(if (creating) R.string.lists_new else R.string.lists_choose)) },
         text = { if (creating) {
-            OutlinedTextField(draft, { if (it.length <= 100) draft = it }, label = { Text(stringResource(R.string.lists_name)) }, singleLine = true)
+            ListNameField(draft, { draft = it }, ::create)
         } else Column(Modifier.verticalScroll(rememberScrollState())) {
             val (archived, current) = directory.lists.partition { it.archived }
             current.forEach { list ->
@@ -137,13 +148,25 @@ internal fun NamedListPicker(name: String?, directory: ListDirectory, busy: Bool
             }
         } },
         confirmButton = { TextButton(enabled = !creating || draft.isNotBlank(), onClick = {
-            if (creating) { open = false; creating = false; actions.onCreateList(draft) }
+            if (creating) create()
             else { creating = true; draft = "" }
         }) { Text(stringResource(if (creating) R.string.lists_create else R.string.lists_new)) } },
         dismissButton = { TextButton(onClick = { if (creating) creating = false else open = false }) {
             Text(stringResource(if (creating) R.string.edit_cancel else R.string.history_dismiss))
         } })
     directory.lists.firstOrNull { it.id == leaving }?.let { list -> RemoveListDialog(list, { leaving = null }, actions) }
+}
+
+/** A list's name in a dialog that asks for nothing else, so it is ready to type in and the keyboard's Done confirms. */
+@Composable
+internal fun ListNameField(name: String, onChange: (String) -> Unit, onDone: () -> Unit) {
+    val focus = remember { FocusRequester() }
+    var field by remember { mutableStateOf(TextFieldValue(name, TextRange(name.length))) }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    OutlinedTextField(field, { if (it.text.length <= 100) { field = it; onChange(it.text) } }, Modifier.focusRequester(focus),
+        label = { Text(stringResource(R.string.lists_name)) }, singleLine = true,
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { if (field.text.isNotBlank()) onDone() }))
 }
 
 @Composable

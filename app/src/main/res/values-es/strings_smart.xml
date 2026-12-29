@@ -13,6 +13,8 @@
     <string name="category_personal_care">Cuidado personal</string>
     <string name="category_other">Otros</string>
     <string name="item_edit">Editar artículo</string>
+    <string name="edit_item_changed">Este artículo se ha cambiado en otro sitio. Lo que escribiste sigue aquí: revísalo y vuelve a guardar.</string>
+    <string name="edit_item_gone">Este artículo ya no está en la lista. Tus cambios no se han guardado.</string>
     <string name="item_edit_action">Editar %1$s</string>
     <string name="edit_name">Nombre</string>
     <string name="edit_quantity">Cantidad</string>

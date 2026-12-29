@@ -293,4 +293,48 @@ class RecipeViewModelTest {
         val retained = vm.state.value.recipe!!.result as RecipeLoad.Unstructured
         assertThat(retained.failure).isEqualTo(RecipeLoad.Failed(callProblem = spent))
     }
+
+    @Test fun `only a link that cannot be read blames the site and an address needs no scheme`() = runTest(main.dispatcher) {
+        val read = mutableListOf<String>()
+        val recipe = object : RecipeStore by NoRecipeStore {
+            override suspend fun read(url: String): RecipeLoad { read += url; error("offline") }
+            override suspend fun photoPreview(uri: String): RecipeLoad = error("unreadable")
+        }
+        val vm = ListViewModel(FakeItemStore(), LocalUtteranceParser(), NoSpeechSource, recipeStore = recipe, compute = main.dispatcher)
+        vm.onOpenRecipe()
+        vm.onRecipeSource(RecipeSource.PHOTO)
+        vm.onRecipePhoto("content://photo")
+        assertThat(vm.state.value.recipe!!.result).isEqualTo(RecipeLoad.Failed())
+        vm.onRecipeSource(RecipeSource.URL)
+        for (typed in listOf(" example.org/soup?from=https://example.org ", "HTTP://example.org", "ftp://example.org")) {
+            vm.onRecipeUrl(typed)
+            vm.onReadRecipe()
+        }
+        assertThat(read).containsExactly("https://example.org/soup?from=https://example.org", "HTTP://example.org", "ftp://example.org").inOrder()
+        assertThat(vm.state.value.recipe!!.result).isEqualTo(RecipeLoad.Failed(io.theficos.usuals.recipe.RecipeProblem.UNREACHABLE))
+    }
+
+    @Test fun `servings can be changed again and everything worth buying is chosen at once`() = runTest(main.dispatcher) {
+        val rows = listOf(IngredientReason.NONE, IngredientReason.RECENT, IngredientReason.PANTRY, IngredientReason.ON_LIST).map {
+            IngredientReview(it.name, it.name, ParsedItem(it.name.lowercase(), io.theficos.usuals.model.Quantity.pieces(2)), it) }
+        val recipe = object : RecipeStore by NoRecipeStore {
+            override suspend fun markdown(text: String, emojiQuantities: Boolean) = RecipeLoad.Review("", null, "Serves 2", rows)
+        }
+        val vm = ListViewModel(FakeItemStore(), LocalUtteranceParser(), NoSpeechSource, recipeStore = recipe, compute = main.dispatcher)
+        vm.onSharedText("[ ] flour")
+        fun review() = vm.state.value.recipe!!.result as RecipeLoad.Review
+        vm.onRecipeScale(4.0)
+        assertThat(review().servings).isEqualTo("4")
+        vm.onRecipeScale(2.5)
+        assertThat(review().servings).isEqualTo("2.5")
+        vm.onRecipeScale(10.0)
+        assertThat(review().servings).isEqualTo("10")
+        assertThat(review().rows.first().item.quantity!!.amount).isWithin(1e-9).of(10.0)
+
+        assertThat(vm.state.value.recipe!!.selected).containsExactly(0)
+        vm.onRecipeToggleAll()
+        assertThat(vm.state.value.recipe!!.selected).containsExactly(0, 1)
+        vm.onRecipeToggleAll()
+        assertThat(vm.state.value.recipe!!.selected).isEmpty()
+    }
 }

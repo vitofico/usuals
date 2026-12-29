@@ -110,7 +110,7 @@ object ServiceLocator {
     val database: UsualsDatabase by databaseField
 
     val listRepository by resettable { io.theficos.usuals.data.local.ListRepository(database) }
-    val listDirectory by resettable { RepositoryListDirectory(listRepository, replica, promptMemory::migrateScope, listSync) }
+    val listDirectory by resettable { RepositoryListDirectory(listRepository, replica, promptMemory::migrateScope, listSync, requestSync = { listSyncScheduler.request() }) }
 
     val reducer by resettable { io.theficos.usuals.sync.Reducer(io.theficos.usuals.model.NORMALIZER_VERSION) }
     val replica by resettable { io.theficos.usuals.data.local.LocalReplica(database, reducer) }

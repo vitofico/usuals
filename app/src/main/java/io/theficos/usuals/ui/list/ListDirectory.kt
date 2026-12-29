@@ -17,6 +17,8 @@ data class ListConflict(val id: String, val itemId: String?, val current: Map<St
     val rows: List<ListConflict> = emptyList())
 interface ListDirectoryStore {
     fun dismissRemovalNotice() = Unit
+    /** Asks for another sync now instead of at the next scheduled try. */
+    fun retrySync() = Unit
     suspend fun addVariant(scope: String, id: String, name: String) = Unit
     suspend fun dismissConflict(id: String) = Unit
     fun observe(): Flow<ListDirectory>

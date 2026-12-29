@@ -13,6 +13,8 @@
     <string name="category_personal_care">Personal care</string>
     <string name="category_other">Other</string>
     <string name="item_edit">Edit item</string>
+    <string name="edit_item_changed">This item was changed somewhere else. What you typed is still here: check it and save again.</string>
+    <string name="edit_item_gone">This item is no longer on the list. Your changes were not saved.</string>
     <string name="item_edit_action">Edit %1$s</string>
     <string name="edit_name">Name</string>
     <string name="edit_quantity">Quantity</string>

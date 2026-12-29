@@ -74,4 +74,10 @@ class ItemTransferUiTest {
         compose.onNodeWithText("Move or copy to another list").performScrollTo().assertIsEnabled().performClick()
         assertThat(transferred).isTrue()
     }
+
+    @Test fun `a transfer in progress shows that it is working`() {
+        compose.setContent { UsualsTheme { TransferItemDialog(row, source, directory, true, { _, _ -> }, {}) } }
+        compose.onNode(hasProgressBarRangeInfo(androidx.compose.ui.semantics.ProgressBarRangeInfo.Indeterminate)).assertExists()
+        compose.onNodeWithText("Cancel").assertIsNotEnabled()
+    }
 }

@@ -347,14 +347,17 @@ class AppWiringTest {
     fun the_service_locator_builds_the_view_model_behind_every_route() {
         // Cleared before the graph is reset: a view model nothing clears keeps watching a closed database.
         val store = ViewModelStore()
+        // The list keeps unfinished text in the saved state of the activity that shows it.
+        val owner = org.robolectric.Robolectric.buildActivity(androidx.activity.ComponentActivity::class.java).create()
         try {
-            val list = ViewModelProvider.create(store, UsualsViewModelFactories.list)[ListViewModel::class]
+            val list = ViewModelProvider.create(store, UsualsViewModelFactories.list, owner.get().defaultViewModelCreationExtras)[ListViewModel::class]
             val settings = ViewModelProvider.create(store, UsualsViewModelFactories.settings())[SettingsViewModel::class]
 
             assertThat(list.state.value.pending).isEmpty()
             assertThat(settings.state.value.loaded).isFalse()
         } finally {
             store.clear()
+            owner.destroy()
         }
     }
 

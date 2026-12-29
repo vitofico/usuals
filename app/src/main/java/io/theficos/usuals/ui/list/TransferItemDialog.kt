@@ -11,6 +11,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -62,6 +63,7 @@ internal fun TransferItemDialog(row: ListRow, source: NamedList, directory: List
                     Text(stringResource(if (move) R.string.transfer_move_question else R.string.transfer_copy_question,
                         row.rawName, sourceName, it.name.ifBlank { stringResource(R.string.transfer_unnamed_list) }))
                 }
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             }
         },
         confirmButton = {

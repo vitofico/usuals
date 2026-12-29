@@ -55,6 +55,8 @@
     <string name="recipe_edit_ingredient">Edit ingredient</string>
     <string name="recipe_usually_keep">Usually keep this</string>
     <string name="recipe_scale">Change servings</string>
+    <string name="recipe_select_all">Select all</string>
+    <string name="recipe_select_none">Select none</string>
     <string name="recipe_scale_hint">Only explicit quantities change. Original lines stay visible; ambiguous measures stay unchanged.</string>
     <string name="recipe_target_servings">Servings to prepare</string>
     <plurals name="recipe_truncated">

@@ -92,4 +92,47 @@ class RecipeImportSheetTest {
         compose.runOnIdle { assert(kept == true); assert(toggled.size == 1) }
         compose.onNodeWithText("Pancakes").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
     }
+
+    private fun review(servings: String? = null, reasons: Int = 1) = RecipeLoad.Review("https://example.org/r", "Pancakes with lemon and sugar", servings,
+        (1..reasons).map { io.theficos.usuals.recipe.IngredientReview("$it", "200 g item $it", io.theficos.usuals.parse.ParsedItem("Item $it"), io.theficos.usuals.recipe.IngredientReason.NONE) })
+
+    @Config(sdk = [33], qualifiers = "en-w640dp-h360dp-land")
+    @Test fun `ingredients stay reachable on a short screen with large text`() {
+        org.robolectric.RuntimeEnvironment.setFontScale(2f)
+        compose.setContent { UsualsTheme {
+            RecipeImportSheet(RecipeUiState(result = review("4", reasons = 6), selected = setOf(0)),
+                onUrl = {}, onRead = {}, onModel = {}, onToggle = {}, onAdd = {}, onDismiss = {})
+        } }
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Item 6"))
+        compose.onNodeWithText("Item 6").assertIsDisplayed()
+        compose.onNodeWithText("Add 1 item").assertIsDisplayed()
+    }
+
+    @Config(sdk = [33], qualifiers = "de")
+    @Test fun `changed servings are written the local way`() {
+        compose.setContent { UsualsTheme {
+            RecipeImportSheet(RecipeUiState(result = review("2.5")), onUrl = {}, onRead = {}, onModel = {}, onToggle = {}, onAdd = {}, onDismiss = {})
+        } }
+        compose.onNodeWithText("2,5", substring = true).assertExists()
+    }
+
+    @Test fun `one button chooses all or none`() {
+        var state by mutableStateOf(RecipeUiState(result = review(reasons = 2), selected = setOf(0)))
+        var calls = 0
+        compose.setContent { UsualsTheme {
+            RecipeImportSheet(state, onUrl = {}, onRead = {}, onModel = {}, onToggle = {}, onAdd = {}, onDismiss = {}, onToggleAll = { calls++ })
+        } }
+        compose.onNodeWithText("Select all").performSemanticsAction(SemanticsActions.OnClick) { it() }
+        compose.runOnIdle { assert(calls == 1); state = state.copy(selected = setOf(0, 1)) }
+        compose.onNodeWithText("Select none").assertIsEnabled()
+    }
+
+    @Test fun `the keyboard's Go reads the page`() {
+        var reads = 0
+        compose.setContent { UsualsTheme {
+            RecipeImportSheet(RecipeUiState(url = "example.org/r"), onUrl = {}, onRead = { reads++ }, onModel = {}, onToggle = {}, onAdd = {}, onDismiss = {})
+        } }
+        compose.onNodeWithText("example.org/r").performImeAction()
+        compose.runOnIdle { assert(reads == 1) }
+    }
 }

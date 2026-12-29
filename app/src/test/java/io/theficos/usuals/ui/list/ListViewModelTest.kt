@@ -355,6 +355,110 @@ class ListViewModelTest {
     }
 
     @Test
+    fun pressing_again_before_the_answer_keeps_what_the_first_press_heard() = runTest(main.dispatcher) {
+        val store = FakeItemStore()
+        val speech = FakeSpeechSource()
+        val vm = viewModel(store, speech)
+        vm.onCaptureStart()
+        speech.hear("milk")
+        vm.onCaptureEnd()
+        vm.onCaptureStart()
+        assertThat(store.current.map { it.name }).containsExactly("milk")
+        assertThat(vm.state.value.capture).isEqualTo(CaptureState.Listening())
+        speech.hear("!!!")
+        vm.onCaptureStart()
+        speech.hear("bread")
+        vm.onCaptureEnd()
+        speech.finish("bread")
+        assertThat(store.current.map { it.name }).containsExactly("milk", "bread")
+        // Words that were no item wait in the keyboard's draft.
+        vm.onType()
+        assertThat((vm.state.value.capture as CaptureState.Typing).draft).isEqualTo("!!!")
+    }
+
+    @Test
+    fun unfinished_text_returns_after_android_stops_the_app() = runTest(main.dispatcher) {
+        val saved = androidx.lifecycle.SavedStateHandle()
+        fun open() = ListViewModel(FakeItemStore(), LocalUtteranceParser(), FakeSpeechSource(), compute = main.dispatcher, savedState = saved)
+        val first = open()
+        first.onType()
+        first.onDraftChange("oat milk")
+        val second = open()
+        second.onType()
+        assertThat((second.state.value.capture as CaptureState.Typing).draft).isEqualTo("oat milk")
+        second.onDraftDismiss()
+        val third = open()
+        third.onType()
+        assertThat((third.state.value.capture as CaptureState.Typing).draft).isEqualTo("oat milk")
+        third.onDraftSubmit()
+        third.onDraftDismiss()
+        val fourth = open()
+        fourth.onType()
+        assertThat(fourth.state.value.capture).isEqualTo(CaptureState.Typing())
+    }
+
+    @Test
+    fun an_unread_list_is_loading_rather_than_empty() = runTest(main.dispatcher) {
+        val lists = kotlinx.coroutines.flow.MutableSharedFlow<ListDirectory>()
+        val snapshots = kotlinx.coroutines.flow.MutableSharedFlow<io.theficos.usuals.model.ShoppingSnapshot>()
+        val directory = object : ListDirectoryStore by NoListDirectory { override fun observe() = lists }
+        val history = object : io.theficos.usuals.ui.history.ScopedHistoryStore,
+            io.theficos.usuals.ui.history.HistoryStore by io.theficos.usuals.ui.history.NoHistoryStore { override fun observeShopping() = snapshots }
+        val vm = ListViewModel(FakeItemStore(), LocalUtteranceParser(), FakeSpeechSource(), historyStore = history,
+            directoryStore = directory, compute = main.dispatcher)
+        assertThat(vm.state.value.loading).isTrue()
+        lists.emit(ListDirectory("home", listOf(NamedList("home", "Home", false))))
+        assertThat(vm.state.value.loading).isTrue()
+        snapshots.emit(io.theficos.usuals.model.ShoppingSnapshot("home"))
+        assertThat(vm.state.value.loading).isFalse()
+        assertThat(vm.state.value.isEmpty).isTrue()
+    }
+
+    @Test
+    fun an_edit_that_lost_to_another_change_says_so_and_can_be_saved_again() = runTest(main.dispatcher) {
+        fun version(value: String) = io.theficos.usuals.model.ItemVersion("", "a", emptyMap(), value, null, emptyMap(), emptyMap(), "{}")
+        val store = FakeItemStore(listOf(item("a", "milk").also { it.version = version("old") }))
+        val edits = mutableListOf<io.theficos.usuals.model.ItemVersion?>()
+        val smart = object : SmartStore by NoSmartStore {
+            override suspend fun edit(value: ItemEdit): Boolean {
+                edits += value.version
+                return value.version == store.current.singleOrNull()?.version
+            }
+        }
+        val vm = ListViewModel(store, LocalUtteranceParser(), FakeSpeechSource(), smartStore = smart, compute = main.dispatcher)
+        fun save() = vm.state.value.editing!!.let { vm.onSaveEdit(ItemEdit(it.id, "oat milk", null, null, null, version = it.version)) }
+        vm.onEditRow(vm.state.value.pending.single())
+        store.replace(item("a", "whole milk").also { it.version = version("new") })
+        save()
+        assertThat(vm.state.value.listProblem).isEqualTo(ListProblem.ITEM_CHANGED)
+        vm.onDismissHistoryError()
+        save()
+        assertThat(edits).containsExactly(version("old"), version("new")).inOrder()
+        assertThat(vm.state.value.editing).isNull()
+        assertThat(vm.state.value.historyError).isFalse()
+
+        vm.onEditRow(vm.state.value.pending.single())
+        store.remove(ItemId("a"), null)
+        save()
+        assertThat(vm.state.value.listProblem).isEqualTo(ListProblem.ITEM_GONE)
+        assertThat(vm.state.value.editing).isNull()
+    }
+
+    @Test
+    fun an_added_pack_reports_how_many_items_it_added() = runTest(main.dispatcher) {
+        val smart = object : SmartStore by NoSmartStore {
+            override suspend fun addPack(items: List<io.theficos.usuals.ui.shopping.SavedShoppingItem>, scope: String) = items.size
+        }
+        val vm = ListViewModel(FakeItemStore(), LocalUtteranceParser(), FakeSpeechSource(), smartStore = smart, compute = main.dispatcher)
+        val rows = listOf("plates", "cups").map { io.theficos.usuals.ui.shopping.SavedShoppingItem(it, it) }
+        assertThat(vm.addPack(rows, "")).isTrue()
+        val notice = vm.state.value.notice!!
+        assertThat((notice as ListNotice.PackAdded).count).isEqualTo(2)
+        vm.onDismissNotice(notice)
+        assertThat(vm.state.value.notice).isNull()
+    }
+
+    @Test
     fun text_shared_into_the_app_opens_an_import_without_changing_the_list() = runTest(main.dispatcher) {
         val store = FakeItemStore()
         val vm = viewModel(store)
@@ -391,6 +495,14 @@ class ListViewModelTest {
         assertThat(store.current.first { it.id == ItemId("a") }.checked).isTrue()
         assertThat(vm.state.value.pending.map { it.name }).containsExactly("Pan")
         assertThat(vm.state.value.checked.map { it.name }).containsExactly("Leche")
+    }
+
+    @Test
+    fun the_row_ticked_last_comes_first_in_the_cart() = runTest(main.dispatcher) {
+        val rows = listOf("a" to 10L, "b" to 30L, "c" to null, "d" to 20L).mapIndexed { index, (id, at) ->
+            item(id, id, checked = true, position = index.toDouble()).copy(checkedAt = at) }
+        val vm = viewModel(FakeItemStore(rows))
+        assertThat(vm.state.value.checked.map { it.id.value }).containsExactly("b", "d", "a", "c").inOrder()
     }
 
     @Test

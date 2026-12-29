@@ -1,6 +1,7 @@
 package io.theficos.usuals.ui.recipe
 
 import io.theficos.usuals.parse.ParsedItem
+import io.theficos.usuals.recipe.IngredientReason
 import io.theficos.usuals.recipe.IngredientReview
 import io.theficos.usuals.recipe.RecipeProblem
 import io.theficos.usuals.recipe.RecipeDocument
@@ -11,7 +12,10 @@ enum class RecipeModelProblem { NOT_CONFIGURED, BUDGET, EMPTY, NOT_CONNECTED, NO
 enum class ImportProblem { READ, TOO_LARGE, INVALID_IMAGE, INVALID_MARKDOWN }
 enum class RecipeSource { MARKDOWN, URL, PHOTO }
 sealed interface RecipeLoad {
-    data class Review(val url: String, val title: String?, val servings: String?, val rows: List<IngredientReview>, val viaModel: Boolean = false, val sourceIngredientCount: Int = rows.size, val totalFailed: Boolean = false, val changeFailed: Boolean = false) : RecipeLoad
+    data class Review(val url: String, val title: String?, val servings: String?, val rows: List<IngredientReview>, val viaModel: Boolean = false, val sourceIngredientCount: Int = rows.size, val totalFailed: Boolean = false, val changeFailed: Boolean = false) : RecipeLoad {
+        /** Rows still to buy: neither on the list nor usually kept at home. */
+        val wanted: Set<Int> get() = rows.indices.filter { rows[it].reason != IngredientReason.ON_LIST && rows[it].reason != IngredientReason.PANTRY }.toSet()
+    }
     data class Choices(val url: String, val documents: List<RecipeDocument>) : RecipeLoad
     data class Unstructured(val url: String, val text: String, val truncated: Boolean = false, val failure: Failed? = null) : RecipeLoad
     data class Photo(val image: ModelImage) : RecipeLoad

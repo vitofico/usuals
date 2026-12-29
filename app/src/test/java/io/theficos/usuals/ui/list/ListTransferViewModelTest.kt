@@ -52,9 +52,10 @@ class ListTransferViewModelTest {
         runCurrent()
         assertThat(requests).containsExactly(Triple(version, "target", false))
         assertThat(vm.state.value.transfer).isNull()
-        assertThat(vm.state.value.transferResult).isEqualTo(ItemTransferResult.COPIED)
-        vm.onDismissTransferResult()
         assertThat(vm.state.value.transferResult).isNull()
+        val notice = vm.state.value.notice as ListNotice.Transferred
+        assertThat(notice.list).isEqualTo("Weekend")
+        assertThat(notice.moved).isFalse()
     }
 
     @Test fun `a second confirmation cannot copy twice while the first request is running`() = runTest(main.dispatcher) {
@@ -70,7 +71,7 @@ class ListTransferViewModelTest {
         gate.complete(ItemTransferResult.MOVED)
         runCurrent()
         assertThat(vm.state.value.busy).isFalse()
-        assertThat(vm.state.value.transferResult).isEqualTo(ItemTransferResult.MOVED)
+        assertThat((vm.state.value.notice as ListNotice.Transferred).moved).isTrue()
     }
 
     @Test fun `a destination archived during review is rejected without a write`() = runTest(main.dispatcher) {
@@ -116,6 +117,7 @@ class ListTransferViewModelTest {
     }
 
     @Test fun `history emissions cannot open another prompt over transfer review or result`() = runTest(main.dispatcher) {
+        response = { ItemTransferResult.SOURCE_KEPT }
         val vm = vm()
         vm.onTransferItem(vm.state.value.pending.single())
         shopping.value = ShoppingSnapshot("source", listOf(original.copy(checked = true, checkedAt = 1_000L)))
@@ -125,7 +127,7 @@ class ListTransferViewModelTest {
         runCurrent()
         shopping.value = ShoppingSnapshot("source", listOf(original.copy(checked = true, checkedAt = 2_000L)))
         runCurrent()
-        assertThat(vm.state.value.transferResult).isEqualTo(ItemTransferResult.COPIED)
+        assertThat(vm.state.value.transferResult).isEqualTo(ItemTransferResult.SOURCE_KEPT)
         assertThat(vm.state.value.prompt).isNull()
     }
 }

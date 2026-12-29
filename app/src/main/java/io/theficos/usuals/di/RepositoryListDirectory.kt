@@ -11,7 +11,7 @@ import kotlinx.coroutines.flow.*
 /** Without [sync] every list stays on the phone, as it does in tests. */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class RepositoryListDirectory(private val repository: ListRepository, private val replica: LocalReplica, private val migratePrompts: (String) -> Unit = {},
-    private val sync: ListSync? = null) : ListDirectoryStore {
+    private val sync: ListSync? = null, private val requestSync: () -> Unit = {}) : ListDirectoryStore {
     override fun observe() = repository.observeSelected().flatMapLatest { selected ->
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { migratePrompts(selected) }
         combine(repository.observe(), replica.observeStatus(selected), sync?.account ?: flowOf(null), sync?.status ?: flowOf(SyncStatus.SYNCED),
@@ -26,6 +26,7 @@ class RepositoryListDirectory(private val repository: ListRepository, private va
         }
     }.flowOn(kotlinx.coroutines.Dispatchers.Default)
     override fun dismissRemovalNotice() { sync?.dismissRemovalNotice() }
+    override fun retrySync() = requestSync()
     override suspend fun addVariant(scope: String, id: String, name: String) = replica.addVariant(scope, id, name)
     override suspend fun dismissConflict(id: String) = replica.dismissConflict(id)
     override suspend fun select(id: String) = repository.select(id)

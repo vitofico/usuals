@@ -57,6 +57,8 @@
     <string name="recipe_edit_ingredient">Modifier l’ingrédient</string>
     <string name="recipe_usually_keep">Habituellement en réserve</string>
     <string name="recipe_scale">Changer les portions</string>
+    <string name="recipe_select_all">Tout sélectionner</string>
+    <string name="recipe_select_none">Ne rien sélectionner</string>
     <string name="recipe_scale_hint">Seules les quantités explicites changent. Les lignes originales restent visibles et les mesures ambiguës restent inchangées.</string>
     <string name="recipe_target_servings">Portions à préparer</string>
     <plurals name="recipe_truncated">

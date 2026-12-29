@@ -61,6 +61,7 @@
     <string name="history_trip_contents">Compra completa · %1$d artículos, entre ellos %2$s</string>
     <string name="history_one_purchase">Compra completa · %1$s</string>
     <string name="undo_not_available">No se pudo deshacer esta compra. Revisa el historial y la lista antes de volver a añadir artículos.</string>
+    <string name="finish_shop_nothing">Estos artículos han cambiado. No se ha registrado ninguna compra.</string>
     <string name="first_shop_hint">Vuelve a añadir estos artículos desde el historial. Después de un día, tus compras pueden aparecer entre tus habituales.</string>
     <string name="first_shop_view">Ver compra guardada</string>
     <string name="finish_retention">Hay artículos fuera de las últimas 5000 compras que no aparecen en el historial (%1$d). Puedes deshacer esta compra.</string>

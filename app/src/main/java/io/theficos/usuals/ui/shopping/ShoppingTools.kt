@@ -179,9 +179,18 @@ class ShoppingToolsStore(
         it.copy(portable = it.portable.copy(packs = it.portable.packs.filterNot { pack -> pack.id == id }))
     }
     fun unpin(id: String) = change { it.copy(portable = it.portable.copy(favorites = it.portable.favorites.filterNot { row -> row.id == id })) }
-    fun order(store: String, order: List<Category>) = change {
-        it.copy(portable = it.portable.copy(orders = it.portable.orders.filterKeys { key -> storeKey(key) != storeKey(store) } + (store to order.map(Category::name))))
+    fun order(store: String, order: List<Category>) = change { it.ordered(store, order) }
+    /** Moves one step from the order stored now: a second quick tap must not start from the order drawn before the first. */
+    fun moveCategory(store: String, category: Category, up: Boolean) = change {
+        val order = it.portable.categoryOrder(store).toMutableList()
+        val from = order.indexOf(category)
+        val to = if (up) from - 1 else from + 1
+        if (to !in order.indices) return@change it
+        order.add(to, order.removeAt(from))
+        it.ordered(store, order)
     }
+    private fun ShoppingPreferences.ordered(store: String, order: List<Category>) = copy(portable = portable.copy(
+        orders = portable.orders.filterKeys { storeKey(it) != storeKey(store) } + (store to order.map(Category::name))))
     fun defer(scope: String, id: String, lifecycle: String, trips: Set<String>) = change {
         val previous = it.deferred[scope]?.takeIf { old -> trips.none { trip -> trip !in old.trips } }
         it.copy(deferred = it.deferred + (scope to DeferredShoppingRows(trips, previous?.rows.orEmpty() + (id to lifecycle))))
@@ -189,6 +198,12 @@ class ShoppingToolsStore(
     fun restore(scope: String, id: String) = change {
         val rows = it.deferred[scope] ?: return@change it
         it.copy(deferred = it.deferred + (scope to rows.copy(rows = rows.rows - id)))
+    }
+    /** Puts back the rows that finishing a shop released, once that shop is undone. */
+    fun deferAgain(scope: String, released: DeferredShoppingRows) = change {
+        val current = it.deferred[scope]
+        it.copy(deferred = it.deferred + (scope to DeferredShoppingRows(
+            released.trips + current?.trips.orEmpty(), released.rows + current?.rows.orEmpty())))
     }
     fun releaseAfterShop(scope: String, trips: Set<String>) {
         val saved = mutable.value.deferred[scope] ?: return

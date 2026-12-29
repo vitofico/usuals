@@ -26,5 +26,6 @@
     <string name="edit_note">Notiz (optional)</string>
     <string name="edit_note_limit">Eine Notiz kann bis zu %1$d Zeichen haben.</string>
     <string name="store_all">Alle Geschäfte</string>
+    <string name="store_filter_hides">%1$s hinzugefügt. Der Ladenfilter blendet das aus.</string>
     <string name="store_empty">Keine Artikel für dieses Geschäft. Wähle Alle Geschäfte, um die übrigen zu sehen.</string>
 </resources>

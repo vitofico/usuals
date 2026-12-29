@@ -72,4 +72,20 @@ class QuietShoppingToolsTest {
         compose.onNodeWithText("Save items here to add them to any list again, with their quantity and store. You choose when to add them. Items already open are skipped.").assertExists()
         compose.onNodeWithText("These choices stay on this device. Favourites and store layouts are included in your data exports; they are not shared with anyone.").assertExists()
     }
+
+    @Test fun `adding a pack returns to the list and a failure keeps the review open`() {
+        val preferences = ShoppingPreferences(portable = PortableShoppingPreferences(packs = listOf(OccasionPack("picnic", "Picnic", listOf(milk)))))
+        var accepts = false
+        var closed = 0
+        compose.setContent { UsualsTheme { OccasionPacksSheet(preferences, emptyList(), { false }, { true }, { accepts }, { closed++ }) } }
+        compose.onNodeWithContentDescription(text(io.theficos.usuals.R.string.pack_use_named, "Picnic")).performScrollTo().performClick()
+        compose.onNodeWithText(text(io.theficos.usuals.R.string.pack_add_selected)).performClick()
+        compose.waitForIdle()
+        assertThat(closed).isEqualTo(0)
+        accepts = true
+        compose.onNodeWithText(text(io.theficos.usuals.R.string.pack_add_selected)).performClick()
+        compose.waitForIdle()
+        assertThat(closed).isEqualTo(1)
+    }
+    private fun text(id: Int, vararg values: Any) = org.robolectric.RuntimeEnvironment.getApplication().getString(id, *values)
 }

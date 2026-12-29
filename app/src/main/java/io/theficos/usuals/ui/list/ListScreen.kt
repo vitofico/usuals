@@ -9,7 +9,6 @@ import io.theficos.usuals.smart.ItemMemory
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarDuration
@@ -238,6 +237,7 @@ data class ListActions(
     val onRecipePantry: (String, Boolean) -> Unit = { _, _ -> },
     val onRecipeScale: (Double) -> Unit = {},
     val onRecipeToggle: (Int) -> Unit = {},
+    val onRecipeToggleAll: () -> Unit = {},
     val onAddRecipe: () -> Unit = {},
     val onDismissRecipe: () -> Unit = {},
     val onCaptureMatchSelect: (ItemId, String?) -> Unit = { _, _ -> },
@@ -260,6 +260,7 @@ data class ListActions(
     val onOpenScan: () -> Unit = {},
     val onOpenSettings: () -> Unit = {},
     val onOpenAccount: () -> Unit = {},
+    val onRetrySync: () -> Unit = {},
     val onDismissRemovalNotice: () -> Unit = {},
     val onDismissConflict: (String) -> Unit = {},
     val onAddVariant: (String, String, String) -> Unit = { _, _, _ -> },
@@ -284,6 +285,7 @@ data class ListActions(
     val onDismissPrompt: () -> Unit = {},
     val onDismissFinished: () -> Unit = {},
     val onDismissHistoryError: () -> Unit = {},
+    val onDismissNotice: (ListNotice) -> Unit = {},
     val onClearItems: (ClearTarget) -> Unit = {},
 )
 
@@ -502,6 +504,7 @@ fun ListScreen(
             onRecipeChoose = vm::onRecipeChoose, onRecipeEdit = vm::onRecipeEdit,
             onRecipePantry = vm::onRecipePantry, onRecipeScale = vm::onRecipeScale,
             onRecipeToggle = vm::onRecipeToggle,
+            onRecipeToggleAll = vm::onRecipeToggleAll,
             onAddRecipe = vm::onAddRecipe,
             onDismissRecipe = vm::onDismissRecipe,
             onCaptureMatchSelect = vm::onCaptureMatchSelect,
@@ -518,6 +521,7 @@ fun ListScreen(
             onOpenWallet = onOpenWallet,
             onOpenReceipt = onOpenReceipt,
             onSelectList = vm::onSelectList,
+            onRetrySync = vm::onRetrySync,
             onDismissRemovalNotice = vm::onDismissRemovalNotice,
             onDismissConflict = vm::onDismissConflict,
             onAddVariant = vm::onAddVariant,
@@ -536,6 +540,7 @@ fun ListScreen(
             onDismissPrompt = vm::onDismissPrompt,
             onDismissFinished = vm::onDismissFinished,
             onDismissHistoryError = vm::onDismissHistoryError,
+            onDismissNotice = vm::onDismissNotice,
             onClearItems = vm::onClearItems,
         ),
         modifier = modifier,
@@ -571,6 +576,19 @@ fun ListContent(
             else currentActions.onCommitSwipeRemoval(removal.token)
         }
     }
+    val notice = state.notice
+    val noticeText = notice?.let { noticeText(it) }.orEmpty()
+    val showAll = stringResource(R.string.store_all)
+    // A removal can still be undone, so a notice waits until that offer is gone.
+    LaunchedEffect(notice, removal == null) {
+        if (notice != null && removal == null) {
+            val hidden = notice is ListNotice.Hidden
+            val result = removalSnackbar.showSnackbar(noticeText, if (hidden) showAll else null, withDismissAction = hidden,
+                duration = if (hidden) SnackbarDuration.Long else SnackbarDuration.Short)
+            if (result == SnackbarResult.ActionPerformed) currentActions.onStoreFilter(null)
+            currentActions.onDismissNotice(notice)
+        }
+    }
     var repeatToMute by remember(state.directory.selected) { mutableStateOf<ItemMemory?>(null) }
     repeatToMute?.let { pending ->
         AlertDialog(onDismissRequest = { repeatToMute = null },
@@ -597,11 +615,10 @@ fun ListContent(
     state.transferResult?.let { outcome ->
         AlertDialog(onDismissRequest = actions.onDismissTransferResult,
             text = { Text(stringResource(when (outcome) {
-                io.theficos.usuals.model.ItemTransferResult.COPIED -> R.string.transfer_copied
-                io.theficos.usuals.model.ItemTransferResult.MOVED -> R.string.transfer_moved
                 io.theficos.usuals.model.ItemTransferResult.SOURCE_CHANGED -> R.string.transfer_source_changed
                 io.theficos.usuals.model.ItemTransferResult.DESTINATION_UNAVAILABLE -> R.string.transfer_destination_unavailable
-                io.theficos.usuals.model.ItemTransferResult.SOURCE_KEPT -> R.string.transfer_source_kept
+                // An item that was copied or moved is a notice under the list, not a dialog.
+                else -> R.string.transfer_source_kept
             })) },
             confirmButton = { TextButton(onClick = actions.onDismissTransferResult) { Text(stringResource(android.R.string.ok)) } })
     }
@@ -615,7 +632,8 @@ fun ListContent(
         actions.onRecipePhoto, actions.onCreateRecipePhoto, actions.onReleaseRecipePhoto, actions.onRecipeFileFailure,
         state.personal.emojiQuantities, actions.onEmojiQuantities,
         onExcerpt = actions.onRecipeExcerpt, onReviewExcerpt = actions.onReviewExcerpt, onSetTotal = actions.onRecipeSetTotal,
-        onChoose = actions.onRecipeChoose, onEdit = actions.onRecipeEdit, onPantry = actions.onRecipePantry, onScale = actions.onRecipeScale) }
+        onChoose = actions.onRecipeChoose, onEdit = actions.onRecipeEdit, onPantry = actions.onRecipePantry, onScale = actions.onRecipeScale,
+        onToggleAll = actions.onRecipeToggleAll) }
     if (state.productInfo == null && state.recipe == null && state.editing == null && state.transfer == null && state.transferResult == null) state.scanNames.firstOrNull()?.let {
         ScanNameSheet(it, state.scanNames.size, state.busy, { name, quantity -> actions.onConfirmScanName(it.gtin, name, quantity) },
             { actions.onSkipScanName(it.gtin) }, actions.onSkipScanNames,
@@ -689,7 +707,7 @@ fun ListContent(
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 val rowSpace = (maxWidth - 40.dp).value / LocalDensity.current.fontScale
                 if (state.isEmpty && state.captureMatches.isEmpty()) {
-                    if (typing == null) {
+                    if (typing == null && !state.loading) {
                         if (state.finishedTrip == null || state.selectedStore != null) {
                             if (state.selectedStore == null) EmptyInstruction() else Text(stringResource(R.string.store_empty), modifier = Modifier.verticalScroll(rememberScrollState()).padding(20.dp))
                         }
@@ -917,9 +935,10 @@ private fun ListMenu(header: ListHeader, directory: ListDirectory, busy: Boolean
         }
     }
     directory.lists.firstOrNull { it.id == renaming }?.let { list ->
+        fun rename() { renaming = null; actions.onRenameList(list.id, draft.trim()) }
         AlertDialog(onDismissRequest = { renaming = null }, title = { Text(stringResource(R.string.list_rename)) },
-            text = { OutlinedTextField(draft, { if (it.length <= 100) draft = it }, label = { Text(stringResource(R.string.lists_name)) }, singleLine = true) },
-            confirmButton = { TextButton(enabled = draft.isNotBlank(), onClick = { renaming = null; actions.onRenameList(list.id, draft.trim()) }) { Text(stringResource(R.string.list_rename)) } },
+            text = { ListNameField(draft, { draft = it }, ::rename) },
+            confirmButton = { TextButton(enabled = draft.isNotBlank(), onClick = ::rename) { Text(stringResource(R.string.list_rename)) } },
             dismissButton = { TextButton(onClick = { renaming = null }) { Text(stringResource(R.string.edit_cancel)) } })
     }
     directory.lists.firstOrNull { it.id == archiving }?.let { list ->
@@ -1534,6 +1553,14 @@ private fun HistoryCompletion(choice: ItemMemory, actions: ListActions) {
 }
 
 @Composable
+private fun noticeText(notice: ListNotice): String = when (notice) {
+    is ListNotice.Hidden -> stringResource(R.string.store_filter_hides, notice.names.joinToString(", "))
+    is ListNotice.PackAdded -> pluralStringResource(R.plurals.review_added, notice.count, notice.count)
+    is ListNotice.Transferred -> stringResource(if (notice.moved) R.string.transfer_moved else R.string.transfer_copied,
+        notice.list.ifBlank { stringResource(R.string.transfer_unnamed_list) })
+}
+
+@Composable
 private fun ListHistoryDialogs(state: ListUiState, actions: ListActions) {
     state.prompt?.let { prompt ->
         AlertDialog(
@@ -1557,6 +1584,9 @@ private fun ListHistoryDialogs(state: ListUiState, actions: ListActions) {
                 ListProblem.UNDO -> R.string.undo_not_available
                 ListProblem.REMOVAL -> R.string.removal_uncertain
                 ListProblem.PREFERENCES -> R.string.shopping_save_failed
+                ListProblem.ITEM_CHANGED -> R.string.edit_item_changed
+                ListProblem.ITEM_GONE -> R.string.edit_item_gone
+                ListProblem.NOTHING_FINISHED -> R.string.finish_shop_nothing
                 null -> R.string.history_failed
             })) },
             confirmButton = { TextButton(onClick = actions.onDismissHistoryError) { Text(stringResource(R.string.history_dismiss)) } },

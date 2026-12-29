@@ -68,10 +68,10 @@ fun ShoppingToolsSheet(
                             val label = categoryLabel(category)
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                                IconButton(enabled = index > 0, onClick = { update { it.order(store.orEmpty(), moved(order, index, index - 1)) } }) {
+                                IconButton(enabled = index > 0, onClick = { update { it.moveCategory(store.orEmpty(), category, up = true) } }) {
                                     Icon(Icons.Outlined.KeyboardArrowUp, stringResource(R.string.shopping_up, label))
                                 }
-                                IconButton(enabled = index < order.lastIndex, onClick = { update { it.order(store.orEmpty(), moved(order, index, index + 1)) } }) {
+                                IconButton(enabled = index < order.lastIndex, onClick = { update { it.moveCategory(store.orEmpty(), category, up = false) } }) {
                                     Icon(Icons.Outlined.KeyboardArrowDown, stringResource(R.string.shopping_down, label))
                                 }
                             }
@@ -133,7 +133,6 @@ private fun FavoriteRow(favorite: SavedShoppingItem, added: Boolean, onAdd: (Sav
     }
 }
 
-private fun moved(order: List<Category>, from: Int, to: Int) = order.toMutableList().apply { add(to, removeAt(from)) }
 
 @Composable
 private fun Choice(label: Int, enabled: Boolean, change: (Boolean) -> Unit) {

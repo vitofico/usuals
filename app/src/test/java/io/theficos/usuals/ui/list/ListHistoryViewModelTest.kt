@@ -187,4 +187,31 @@ class ListHistoryViewModelTest {
         vm.updateShoppingTools { error("disk full") }
         assertThat(vm.state.value.listProblem).isEqualTo(ListProblem.PREFERENCES)
     }
+
+    @Test fun `undoing a shop puts back the rows left for next time`() = runTest(main.dispatcher) {
+        val backing = FakeHistoryStore()
+        val history = object : HistoryStore by backing {
+            override suspend fun finish(onlyIds: Set<ItemId>?) = FinishedTrip(Trip("new-shop", now), 1)
+                .also { backing.data.value = HistorySnapshot(trips = listOf(it.trip)) }
+            override suspend fun undo(tripId: String): Boolean { backing.data.value = HistorySnapshot(); return true }
+        }
+        val vm = ListViewModel(FakeItemStore(listOf(item("milk", "milk"), item("bread", "bread", checked = true))), LocalUtteranceParser(),
+            FakeSpeechSource(), historyStore = history, background = main.dispatcher, compute = main.dispatcher)
+        vm.onDefer(vm.state.value.pending.single())
+        vm.onFinishShop()
+        assertThat(vm.state.value.deferred).isEmpty()
+        vm.onUndoFinish()
+        assertThat(vm.state.value.deferred.single().name).isEqualTo("Milk")
+        assertThat(vm.state.value.pending).isEmpty()
+    }
+
+    @Test fun `a shop that recorded nothing says so`() = runTest(main.dispatcher) {
+        val history = object : HistoryStore by FakeHistoryStore() { override suspend fun finish(onlyIds: Set<ItemId>?): FinishedTrip? = null }
+        val vm = ListViewModel(FakeItemStore(listOf(item("milk", "milk", checked = true))), LocalUtteranceParser(), FakeSpeechSource(),
+            historyStore = history, compute = main.dispatcher)
+        vm.onFinishShop()
+        assertThat(vm.state.value.listProblem).isEqualTo(ListProblem.NOTHING_FINISHED)
+        assertThat(vm.state.value.finishedTrip).isNull()
+        assertThat(vm.state.value.busy).isFalse()
+    }
 }

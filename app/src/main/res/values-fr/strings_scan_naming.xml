@@ -26,5 +26,6 @@
     <string name="edit_note">Note (facultative)</string>
     <string name="edit_note_limit">Une note peut contenir jusqu’à %1$d caractères.</string>
     <string name="store_all">Tous les magasins</string>
+    <string name="store_filter_hides">Ajouté : %1$s. Le filtre de magasin le masque.</string>
     <string name="store_empty">Aucun article pour ce magasin. Choisissez Tous les magasins pour voir les autres.</string>
 </resources>
