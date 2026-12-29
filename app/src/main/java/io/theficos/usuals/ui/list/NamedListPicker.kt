@@ -11,7 +11,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.animation.core.*
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.material.icons.outlined.Sync
@@ -60,12 +60,12 @@ internal fun NamedListPicker(name: String?, directory: ListDirectory, busy: Bool
             val syncing = directory.pending > 0 && !attention
             val rotation = if (syncing) {
                 val transition = rememberInfiniteTransition(label = "sync")
-                transition.animateFloat(0f, 360f, infiniteRepeatable(tween(1200, easing = LinearEasing)), label = "sync rotation").value
-            } else 0f
+                transition.animateFloat(0f, 360f, infiniteRepeatable(tween(1200, easing = LinearEasing)), label = "sync rotation")
+            } else null
             val description = stringResource(R.string.sync_details) + ": " + syncStatusText(directory)
             IconButton(onClick = { syncInfo = true }, modifier = Modifier.size(48.dp)) {
                 Icon(if (attention) Icons.Outlined.SyncProblem else if (syncing) Icons.Outlined.Sync else Icons.Outlined.Check,
-                    description, Modifier.size(24.dp).rotate(rotation),
+                    description, Modifier.size(24.dp).graphicsLayer { rotationZ = rotation?.value ?: 0f },
                     tint = if (attention) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
