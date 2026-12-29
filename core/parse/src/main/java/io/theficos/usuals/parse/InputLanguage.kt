@@ -181,9 +181,11 @@ internal class InputGrammar(private val packs: List<InputLanguage>) {
         val part = if (vulgar != null) VULGAR_VALUES.getValue(vulgar.groupValues[2]) else {
             val glued = rest.takeWhile { it.isLetter() }
             if (glued.isNotEmpty() && foldToken(glued).let { it !in units && it !in measures }) return null
-            val divisor = match.groupValues[3].toDouble()
-            if (divisor == 0.0 || match.groupValues[2].toInt() == 0) return null
-            match.groupValues[2].toDouble() / divisor
+            val parts = match.groupValues[2].toInt()
+            val divisor = match.groupValues[3].toInt()
+            // Only less than a whole is an amount: "24/7" is part of a name.
+            if (parts == 0 || parts >= divisor) return null
+            parts.toDouble() / divisor
         }
         return LeadingFraction(match.value, (match.groupValues[1].toDoubleOrNull() ?: 0.0) + part, rest.trimStart())
     }

@@ -61,7 +61,9 @@ export function leadingFraction(value, known) {
   const vulgar = /^(\d{0,6})\s*([½¼¾⅓⅔⅛⅜⅝⅞])/.exec(value), match = vulgar ?? /^(?:(\d{1,6})\s+)?(\d{1,3})\/(\d{1,3})(?=\s|$|[a-zA-Z])/.exec(value);
   if (!match) return null;
   const rest = value.slice(match[0].length), glued = !vulgar && /^\p{L}+/u.exec(rest)?.[0];
-  if (glued && !known(token(glued)) || !vulgar && Number(match[2]) * Number(match[3]) === 0) return null;
+  if (glued && !known(token(glued))) return null;
+  // Only less than a whole is an amount: "24/7" is part of a name.
+  if (!vulgar && (Number(match[2]) === 0 || Number(match[2]) >= Number(match[3]))) return null;
   const part = vulgar ? vulgarFractions[vulgar[2]] : Number(match[2]) / Number(match[3]);
   return { written: match[0], amount: Number(match[1] || 0) + part, rest: rest.trimStart() };
 }

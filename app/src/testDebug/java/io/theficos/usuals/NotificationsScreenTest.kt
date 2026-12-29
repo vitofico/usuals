@@ -10,6 +10,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import io.theficos.usuals.ui.notifications.*
 import io.theficos.usuals.ui.theme.UsualsTheme
+import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -18,10 +19,12 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
+@OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], qualifiers = "en-w411dp-h891dp")
 class NotificationsScreenTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    // Settings are stored off the main thread. A queued dispatcher keeps the screen updates they cause on it.
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>(StandardTestDispatcher())
 
     @Test fun controlsStartOffAndEachCategoryAndMasterCanBeDisabled() {
         var raw: String? = null
@@ -36,7 +39,8 @@ class NotificationsScreenTest {
         shadowOf(ApplicationProvider.getApplicationContext<Application>())
             .grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         compose.onNodeWithText(master).performClick()
-        compose.waitUntil { controller.state.value.enabled }
+        // The rows below take a tap only once the screen shows the change.
+        compose.waitUntil { compose.onAllNodes(hasText(items) and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText(items).performClick()
         compose.waitUntil { !controller.state.value.itemsAdded }
         compose.onNodeWithText(shops).performClick()
