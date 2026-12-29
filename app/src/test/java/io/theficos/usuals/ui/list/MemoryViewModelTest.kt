@@ -47,6 +47,44 @@ class MemoryViewModelTest {
         assertThat(history.data.value.preferences.single().muted).isTrue()
     }
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test fun `history is searched in the background and only the newest list gets the answer`() = runTest(main.dispatcher) {
+        val calls = mutableListOf<String>()
+        val smart = object : SmartStore by NoSmartStore {
+            override fun review(now: Long, history: HistorySnapshot, active: List<Item>): List<io.theficos.usuals.smart.ReviewCandidate> {
+                calls += "review ${active.size}"
+                return HistoryRanker().memories(history).filter { memory -> active.none { it.normalizedName == memory.key } }
+                    .map { io.theficos.usuals.smart.ReviewCandidate(it.key, it.name, 1_000, 1, 1) }
+            }
+            override fun repeatOffers(active: List<Item>, history: HistorySnapshot): List<io.theficos.usuals.smart.RepeatOffer> {
+                calls += "offers ${active.size}"
+                return active.take(1).map { io.theficos.usuals.smart.RepeatOffer("offer ${active.size}", it.name, 7) }
+            }
+            override suspend fun maintainRepeats(now: Long, observed: List<Item>, history: HistorySnapshot) { calls += "repeats ${observed.size}" }
+        }
+        val items = FakeItemStore(listOf(item("tea", "tea")))
+        val vm = ListViewModel(items, LocalUtteranceParser(), FakeSpeechSource(), clock = { 2_000 }, historyStore = history(),
+            smartStore = smart, compute = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler))
+        // The main thread has drawn both lists, and no history was searched on it.
+        items.add(listOf(item("jam", "jam", position = 2.0)))
+        assertThat(calls).isEmpty()
+        testScheduler.runCurrent()
+        assertThat(calls).containsAtLeast("offers 1", "repeats 1", "offers 2", "repeats 2").inOrder()
+        assertThat(vm.state.value.repeatOffer?.key).isEqualTo("offer 2")
+
+        vm.onRepeatOffer(false)
+        vm.onOpenReview()
+        testScheduler.runCurrent()
+        assertThat(vm.state.value.review!!.current!!.key).isEqualTo("milk")
+        calls.clear()
+        items.add(listOf(item("milk", "milk", position = 3.0)))
+        assertThat(calls).isEmpty()
+        assertThat(vm.state.value.review!!.current!!.key).isEqualTo("milk")
+        testScheduler.runCurrent()
+        assertThat(calls).contains("review 3")
+        assertThat(vm.state.value.review!!.current).isNull()
+    }
+
     @Test fun `accepting a completion keeps the typed quantity and clears only the draft`() = runTest(main.dispatcher) {
         val items = FakeItemStore()
         val smart = object : SmartStore by NoSmartStore {
