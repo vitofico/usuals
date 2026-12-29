@@ -1,6 +1,9 @@
 package io.theficos.usuals.ui.list
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.test.*
@@ -81,6 +84,20 @@ class EditItemSheetTest {
         compose.onNodeWithText("Note (optional)").performTextReplacement("  ")
         compose.onNodeWithText("Save").performSemanticsAction(SemanticsActions.OnClick) { it() }
         assertThat(saved!!.note).isNull()
+    }
+
+    @Test fun `saving over another person's change keeps theirs in the fields left alone`() {
+        var saved: ItemEdit? = null
+        var row by mutableStateOf(ListRow(ItemId("milk"), "Milk", Quantity(1.0, MeasureUnit.LITRE), note = "for the cake", rawName = "milk", store = "Market"))
+        compose.setContent { UsualsTheme { EditItemSheet(row, false, { saved = it }, {}, {}) } }
+        compose.onNodeWithText("Name").performTextReplacement("oat milk")
+        compose.onNodeWithText("Note (optional)").performTextReplacement("lactose free")
+        row = row.copy(name = "Whole milk", rawName = "whole milk", quantity = Quantity(2.0, MeasureUnit.PACK), note = "two cakes", store = "Bakery",
+            categoryOverride = Category.DRINKS, repeatEveryDays = 7, useRepeatDetails = true)
+        compose.waitForIdle()
+        compose.onNodeWithText("Save").performSemanticsAction(SemanticsActions.OnClick) { it() }
+        assertThat(saved).isEqualTo(ItemEdit(ItemId("milk"), "oat milk", Quantity(2.0, MeasureUnit.PACK), Category.DRINKS, 7, "Bakery",
+            changeCategory = false, changeRepeat = false, note = "lactose free", useRepeatDetails = true))
     }
 
     @Test fun `a simple item starts with core fields and optional details stay behind their label`() {

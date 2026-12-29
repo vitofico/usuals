@@ -19,10 +19,10 @@ export function categoryClassifier(packs) {
     }
   const longest = Math.max(0, ...[...seeds.keys()].map((key) => key.split(" ").length));
   const joiners = new Set([...words(packs ?? [], "connectors"), ...words(packs ?? [], "product-joiners")].map(normalize));
-  /** The first normalized word, from `after` on, that a joiner turns into a detail. Joiners may be filler, so the name is read raw. */
+  /** The first normalized word, from `after` on, that a joiner turns into a detail. Joiners may be filler, so the name is read raw. The first word joins nothing: "a tomato soup". */
   const detailStart = (name, after) => {
     const spoken = name.split(/[^\p{L}\p{M}\p{Nd}]+/u).filter(Boolean);
-    return spoken.flatMap((word, index) => joiners.has(normalize(word)) ? [normalize(spoken.slice(0, index).join(" ")).split(" ").length] : [])
+    return spoken.flatMap((word, index) => index && joiners.has(normalize(word)) ? [normalize(spoken.slice(0, index).join(" ")).split(" ").length] : [])
       .find((count) => count >= after) ?? Infinity;
   };
   return (name, override = null) => {

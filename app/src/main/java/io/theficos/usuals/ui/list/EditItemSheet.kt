@@ -32,7 +32,8 @@ import io.theficos.usuals.smart.Category
 @Composable
 internal fun EditItemSheet(row: ListRow, busy: Boolean, onSave: (ItemEdit) -> Unit, onDismiss: () -> Unit, onRemove: (ItemId) -> Unit, onPin: (() -> Unit)? = null, onDefer: (() -> Unit)? = null, pinned: Boolean = false, onProductInfo: (() -> Unit)? = null, onTransfer: (() -> Unit)? = null, stores: List<String> = emptyList()) {
     var name by rememberSaveable(row.id.value) { mutableStateOf(row.rawName) }
-    val initialAmount = editableAmount(row.quantity, androidx.compose.ui.platform.LocalConfiguration.current.locales[0])
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+    val initialAmount = editableAmount(row.quantity, locale)
     var amount by rememberSaveable(row.id.value) { mutableStateOf(initialAmount) }
     var unit by rememberSaveable(row.id.value) { mutableStateOf(row.quantity?.unit ?: MeasureUnit.PIECE) }
     var category by rememberSaveable(row.id.value) { mutableStateOf(row.categoryOverride) }
@@ -45,6 +46,22 @@ internal fun EditItemSheet(row: ListRow, busy: Boolean, onSave: (ItemEdit) -> Un
     var removing by rememberSaveable(row.id.value) { mutableStateOf(false) }
     var discardAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     var useRepeatDetails by rememberSaveable(row.id.value) { mutableStateOf(row.useRepeatDetails) }
+    // Someone else can change the item while it is open. Fields left alone here follow it, or saving would undo that change.
+    var base by remember(row.id.value) { mutableStateOf(row) }
+    LaunchedEffect(row) {
+        val old = base
+        base = row
+        if (name == old.rawName) name = row.rawName
+        if (amount == editableAmount(old.quantity, locale) && unit == (old.quantity?.unit ?: MeasureUnit.PIECE)) {
+            amount = initialAmount
+            unit = row.quantity?.unit ?: MeasureUnit.PIECE
+        }
+        if (category == old.categoryOverride) category = row.categoryOverride
+        if (store == old.store.orEmpty()) store = row.store.orEmpty()
+        if (note == old.note.orEmpty()) note = row.note.orEmpty()
+        if (repeat == old.repeatEveryDays?.toString().orEmpty()) repeat = row.repeatEveryDays?.toString().orEmpty()
+        if (useRepeatDetails == old.useRepeatDetails) useRepeatDetails = row.useRepeatDetails
+    }
     var unitsOpen by remember { mutableStateOf(false) }
     var categoriesOpen by remember { mutableStateOf(false) }
     val number = parseEditableAmount(amount)

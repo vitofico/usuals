@@ -16,9 +16,9 @@ test("the longest matching phrase decides, as on Android", () => {
 test("between equal matches the word that names the product decides, as on Android", () => {
   const packed = categoryClassifier([
     { connectors: "of", "product-joiners": "with", "category.PRODUCE": "strawberry,lemon", "category.DAIRY": "yogurt", "category.PANTRY": "jam,honey", "category.DRINKS": "juice" },
-    { connectors: "de", "product-joiners": "con", "category.PRODUCE": "fresa,piña", "category.DAIRY": "yogur,leche", "category.PANTRY": "arroz", "category.DRINKS": "zumo" },
+    { connectors: "de", "product-joiners": "con,a", "category.PRODUCE": "fresa,piña", "category.DAIRY": "yogur,leche", "category.PANTRY": "arroz", "category.DRINKS": "zumo" },
   ]);
-  for (const [name, category] of [["lemon juice", "DRINKS"], ["Strawberry yogurt", "DAIRY"], ["jar of strawberry jam", "PANTRY"],
+  for (const [name, category] of [["lemon juice", "DRINKS"], ["a lemon juice", "DRINKS"], ["Strawberry yogurt", "DAIRY"], ["jar of strawberry jam", "PANTRY"],
     ["strawberry yogurt with honey", "DAIRY"], ["yogur de fresa", "DAIRY"], ["zumo de piña", "DRINKS"], ["arroz con leche", "PANTRY"]])
     assert.equal(packed(name), category, name);
 });

@@ -45,7 +45,7 @@ class SmartTest {
             Category.HOUSEHOLD to listOf("lavavajillas", "carta igienica", "papier toilette", "Toilettenpapier",
                 "toilet roll", "washing powder", "coffee filters", "dishwasher salt", "Küchenpapier", "servilletas", "filtri caffè", "liquide de rinçage"),
             Category.DRINKS to listOf("apple juice", "beers", "jus d'orange", "ginger beer", "zumo de piña", "agua con limón"),
-            Category.PANTRY to listOf("cereal", "tomato soup", "vegetable oil", "coconut milk", "lemon juice", "aceite", "Kokosmilch",
+            Category.PANTRY to listOf("cereal", "tomato soup", "a tomato soup", "vegetable oil", "coconut milk", "lemon juice", "aceite", "Kokosmilch",
                 "latte di cocco", "soupe", "strawberry jam", "jar of strawberry jam", "arroz con leche", "pasta al pomodoro"),
             Category.PERSONAL_CARE to listOf("hand cream", "lip balm", "shaving cream", "face cream", "Pflaster", "tiritas", "crema viso", "crème visage"),
             Category.FROZEN to listOf("frozen peas", "pizza", "Pizzen", "gelato alla fragola"),

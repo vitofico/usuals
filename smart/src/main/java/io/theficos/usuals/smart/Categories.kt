@@ -52,10 +52,10 @@ class CategoryClassifier(packs: List<InputLanguage>? = null) {
         return Category.OTHER
     }
 
-    /** The first normalized word, from [after] on, that a joiner in [name] turns into a detail. Joiners may be filler, so [name] is read raw. */
+    /** The first normalized word, from [after] on, that a joiner in [name] turns into a detail. Joiners may be filler, so [name] is read raw. The first word joins nothing: "a tomato soup". */
     private fun detailStart(name: String, after: Int): Int {
         val spoken = name.split(SEPARATORS).filter { it.isNotEmpty() }
-        return spoken.indices.filter { Normalizer.normalize(spoken[it]) in joiners }
+        return spoken.indices.drop(1).filter { Normalizer.normalize(spoken[it]) in joiners }
             .map { Normalizer.normalize(spoken.take(it).joinToString(" ")).split(' ').size }
             .firstOrNull { it >= after } ?: Int.MAX_VALUE
     }
