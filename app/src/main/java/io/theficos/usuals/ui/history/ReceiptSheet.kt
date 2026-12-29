@@ -2,7 +2,6 @@
 package io.theficos.usuals.ui.history
 
 import android.Manifest
-import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -23,18 +22,22 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import io.theficos.usuals.R
+import io.theficos.usuals.ui.components.CameraRefused
+import io.theficos.usuals.ui.components.announced
+import io.theficos.usuals.ui.components.rememberCameraAllowed
+import kotlinx.coroutines.launch
 
 @Composable
 fun ReceiptSheet(editor: ReceiptEditor) {
     val draft by editor.state.collectAsState()
     val current = draft ?: return
-    val context = LocalContext.current
+    val coroutines = rememberCoroutineScope()
     val previewBitmap by rememberReceiptBitmap(current.image)
     var removing by remember(current.id) { mutableStateOf(false) }
     var correctingLine by remember(current.id) { mutableStateOf<Int?>(null) }
@@ -42,6 +45,7 @@ fun ReceiptSheet(editor: ReceiptEditor) {
     var capture by rememberSaveable(current.id) { mutableStateOf<String?>(null) }
     var photoRequest by rememberSaveable { mutableStateOf<String?>(null) }
     var exportRequest by rememberSaveable { mutableStateOf<String?>(null) }
+    var cameraAllowed by rememberCameraAllowed()
     var cameraRefused by rememberSaveable { mutableStateOf(false) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
         capture?.let { uri -> if (success && draft?.id == photoRequest) editor.photo(uri) else editor.releaseCamera(uri) }
@@ -56,8 +60,9 @@ fun ReceiptSheet(editor: ReceiptEditor) {
         }
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        cameraAllowed = granted
         if (granted && draft?.id == photoRequest) takePhoto()
-        else if (!granted) { cameraRefused = true; editor.failed() }
+        else if (!granted) cameraRefused = true
     }
     val choose = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null && draft?.id == photoRequest) editor.photo(uri.toString())
@@ -83,13 +88,22 @@ fun ReceiptSheet(editor: ReceiptEditor) {
         confirmButton = { TextButton(onClick = { removing = false; editor.remove() }) { Text(stringResource(R.string.receipt_remove)) } },
         dismissButton = { TextButton(onClick = { removing = false }) { Text(stringResource(R.string.edit_cancel)) } })
     val saving by rememberUpdatedState(current.saving)
-    ModalBottomSheet(onDismissRequest = editor::close,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { !saving || it != SheetValue.Hidden })) {
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { !saving || it != SheetValue.Hidden })
+    var discarding by remember(current.id) { mutableStateOf<(() -> Unit)?>(null) }
+    /** Lines read by the model or typed by hand are lost with the draft and with its photo, so that asks first. */
+    fun leave(action: () -> Unit) { if (current.text.isNullOrBlank()) action() else discarding = action }
+    // A swipe or the back key has already moved the sheet away, so staying brings it back.
+    fun stay() { discarding = null; coroutines.launch { sheet.show() } }
+    discarding?.let { action -> AlertDialog(onDismissRequest = ::stay, title = { Text(stringResource(R.string.draft_discard_title)) },
+        text = { Text(stringResource(R.string.draft_discard_help)) },
+        confirmButton = { TextButton(onClick = { discarding = null; action() }) { Text(stringResource(R.string.draft_discard)) } },
+        dismissButton = { TextButton(onClick = ::stay) { Text(stringResource(R.string.draft_keep_editing)) } }) }
+    ModalBottomSheet(onDismissRequest = { if (current.saving) stay() else leave(editor::close) }, sheetState = sheet) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).imePadding(),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Row {
-                Text(stringResource(R.string.receipt_title), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                TextButton(onClick = editor::close, enabled = !current.saving) { Text(stringResource(R.string.recipe_close)) }
+                Text(stringResource(R.string.receipt_title), Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+                TextButton(onClick = { leave(editor::close) }, enabled = !current.saving) { Text(stringResource(R.string.recipe_close)) }
             }
             Text(stringResource(R.string.receipt_local), style = MaterialTheme.typography.bodyMedium)
             current.image?.let { image ->
@@ -102,15 +116,15 @@ fun ReceiptSheet(editor: ReceiptEditor) {
                 }
             }
             if (!current.busy) {
-                OutlinedButton(onClick = {
+                OutlinedButton(onClick = { leave {
                     photoRequest = current.id
                     try { choose.launch(arrayOf("image/*")) } catch (_: Exception) { editor.failed() }
-                }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.recipe_choose_photo)) }
-                OutlinedButton(onClick = {
-                    if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) takePhoto()
-                    else if (cameraRefused) editor.failed()
+                } }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.recipe_choose_photo)) }
+                if (cameraRefused && !cameraAllowed) CameraRefused()
+                else OutlinedButton(onClick = { leave {
+                    if (cameraAllowed) takePhoto()
                     else { photoRequest = current.id; permission.launch(Manifest.permission.CAMERA) }
-                }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.recipe_take_photo)) }
+                } }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.recipe_take_photo)) }
             }
             if (current.trip == null) {
                 ShopDateField(current.date, editor::date, editor.today(), Modifier.testTag("receipt_date"), enabled = !current.busy)
@@ -159,9 +173,12 @@ fun ReceiptSheet(editor: ReceiptEditor) {
                 ReceiptProblem.SCOPE -> R.string.receipt_scope_changed
                 ReceiptProblem.MODEL -> R.string.receipt_model_failed
                 ReceiptProblem.READ -> R.string.recipe_file_failed
+                ReceiptProblem.PHOTO_TOO_LARGE -> R.string.recipe_file_large
+                ReceiptProblem.PHOTO_INVALID -> R.string.recipe_image_invalid
                 ReceiptProblem.SAVE -> R.string.receipt_save_failed
                 ReceiptProblem.CONNECTION_CHANGED -> R.string.receipt_connection_changed
-            }), color = MaterialTheme.colorScheme.error) }
+            }), Modifier.announced(), color = MaterialTheme.colorScheme.error) }
+            if (current.exported) Text(stringResource(R.string.receipt_exported), Modifier.announced())
             if (current.image != null) {
                 if (!current.existing || current.trip == null) Button(onClick = editor::save,
                     enabled = !current.busy && !current.previewPending && (current.trip != null || !current.text.isNullOrBlank() && current.preview.none { it.item == null }),

@@ -144,22 +144,26 @@ class SettingsViewModel(
     fun saveApiKey() {
         val draft = _state.value.apiKeyDraft
         if (draft.isBlank()) return
-        scope.launch {
-            val outcome = withContext(worker) {
-                keyStateOf {
-                    secrets.putModelKey(draft)
-                    KeyState.PRESENT
-                }
+        scope.launch { storeKey(draft) }
+    }
+
+    /** True when the keystore took the key. */
+    private suspend fun storeKey(draft: String): Boolean {
+        val outcome = withContext(worker) {
+            keyStateOf {
+                secrets.putModelKey(draft)
+                KeyState.PRESENT
             }
-            // Drop the draft either way, and that is deliberate on the failing
-            // branch too. A key that was not stored is still a key sitting in a
-            // StateFlow that outlives the screen, and invariant 5 cares about
-            // where the plaintext is, not about whether the write succeeded.
-            // The cost is that a failed save loses what was typed, which the
-            // notice on screen says plainly, and re-pasting is cheap next to
-            // holding a secret nobody asked us to hold.
-            _state.update { it.copy(apiKeyDraft = "", apiKey = outcome) }
         }
+        // Drop the draft either way, and that is deliberate on the failing
+        // branch too. A key that was not stored is still a key sitting in a
+        // StateFlow that outlives the screen, and invariant 5 cares about
+        // where the plaintext is, not about whether the write succeeded.
+        // The cost is that a failed save loses what was typed, which the
+        // notice on screen says plainly, and re-pasting is cheap next to
+        // holding a secret nobody asked us to hold.
+        _state.update { it.copy(apiKeyDraft = "", apiKey = outcome) }
+        return outcome == KeyState.PRESENT
     }
 
     fun clearApiKey() {
@@ -203,10 +207,16 @@ class SettingsViewModel(
         KeyState.UNAVAILABLE
     }
 
+    /** A key that is typed but not saved is saved first, so the test uses what the person sees on screen. */
     fun probeModel() {
         val settings = _state.value.settings.provider
+        val draft = _state.value.apiKeyDraft
         scope.launch {
             _state.update { it.copy(modelProbe = ProbeState.Running) }
+            if (draft.isNotBlank() && !storeKey(draft)) {
+                clearModelProbe()
+                return@launch
+            }
             val next = try {
                 ProbeState.Done(withContext(worker) { modelProbe.probe(settings) })
             } catch (cancelled: CancellationException) {

@@ -2,6 +2,7 @@ package io.theficos.usuals.ui.list
 
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.dp
 import com.google.common.truth.Truth.assertThat
 import io.theficos.usuals.model.ItemId
 import io.theficos.usuals.model.MeasureUnit
@@ -28,6 +29,7 @@ class ItemTransferUiTest {
         } }
         compose.onNodeWithText("Weekend").assertExists()
         compose.onNodeWithText("Old list").assertDoesNotExist()
+        compose.onNodeWithText("Weekend").assertHeightIsAtLeast(48.dp)
         compose.onNodeWithText("Copy").performClick()
         compose.onNodeWithText("Copy “Milk” from “Groceries” to “Weekend”?").assertExists()
         compose.onAllNodesWithText("Copy").onLast().performClick()

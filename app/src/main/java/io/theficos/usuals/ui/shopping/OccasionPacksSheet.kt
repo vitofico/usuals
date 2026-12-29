@@ -24,6 +24,7 @@ import io.theficos.usuals.model.MeasureUnit
 import io.theficos.usuals.smart.Category
 import io.theficos.usuals.ui.list.ListRow
 import io.theficos.usuals.ui.list.categoryLabel
+import io.theficos.usuals.ui.components.announced
 import kotlinx.coroutines.launch
 import java.util.UUID
 
@@ -110,7 +111,7 @@ fun OccasionPacksSheet(preferences: ShoppingPreferences, current: List<ListRow>,
                     }
                     if (!review) OutlinedButton(onClick = { edit = SavedShoppingItem(UUID.randomUUID().toString(), "") }, enabled = value.items.size < 200, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.pack_add_item)) }
                 }
-                if (error) Text(stringResource(if (review) R.string.pack_add_failed else R.string.pack_failed), color = MaterialTheme.colorScheme.error)
+                if (error) Text(stringResource(if (review) R.string.pack_add_failed else R.string.pack_failed), Modifier.announced(), color = MaterialTheme.colorScheme.error)
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 Spacer(Modifier.height(8.dp))
             }

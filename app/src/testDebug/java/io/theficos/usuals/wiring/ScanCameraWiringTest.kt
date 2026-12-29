@@ -14,20 +14,26 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import io.theficos.usuals.model.Gtin
 import io.theficos.usuals.ui.scan.BarcodeCamera
+import io.theficos.usuals.ui.scan.CameraXBarcodeCamera
 import io.theficos.usuals.ui.scan.LocalBarcodeCamera
 import io.theficos.usuals.ui.scan.NoBarcodeCamera
 import io.theficos.usuals.ui.scan.ScanResult
 import io.theficos.usuals.ui.scan.ScanScreen
+import io.theficos.usuals.ui.scan.TorchToggle
 import io.theficos.usuals.ui.theme.UsualsTheme
 import org.junit.Rule
 import org.junit.Test
@@ -216,4 +222,86 @@ class ScanCameraWiringTest {
         const val EAN = "4006381333931"
         const val OTHER = "3017620422003"
     }
+
+    @Test
+    fun a_refusal_offers_the_app_settings_and_a_later_grant_brings_the_camera_back() {
+        lateinit var owner: androidx.lifecycle.LifecycleRegistry
+        val lifecycle = object : androidx.lifecycle.LifecycleOwner { override val lifecycle get() = owner }
+        owner = androidx.lifecycle.LifecycleRegistry.createUnsafe(lifecycle)
+        owner.currentState = androidx.lifecycle.Lifecycle.State.RESUMED
+        compose.setContent {
+            UsualsTheme {
+                CompositionLocalProvider(LocalBarcodeCamera provides FakeCamera(EAN),
+                    androidx.lifecycle.compose.LocalLifecycleOwner provides lifecycle) {
+                    ScanScreen(onScanned = {}, onBack = {}, cameraRefused = true)
+                }
+            }
+        }
+        compose.onNodeWithText("Open app settings").performScrollTo().performClick()
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val opened = shadowOf(app).nextStartedActivity
+        assertThat(opened.action).isEqualTo(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+        assertThat(opened.data).isEqualTo(android.net.Uri.parse("package:${app.packageName}"))
+        compose.runOnIdle { owner.currentState = androidx.lifecycle.Lifecycle.State.STARTED }
+        grantCamera()
+        compose.runOnIdle { owner.currentState = androidx.lifecycle.Lifecycle.State.RESUMED }
+        compose.onNodeWithText(FakeCamera.TRIGGER).assertExists()
+        compose.onNodeWithText("Open app settings").assertDoesNotExist()
+    }
+
+    @Test
+    fun the_keyboard_submits_a_typed_code() {
+        val scanned = mutableListOf<Gtin>()
+        scanScreen(onScanned = { scanned += it })
+        compose.onNodeWithText("Barcode").performScrollTo().performTextInput(EAN)
+        compose.onNodeWithText(EAN).performImeAction()
+        assertThat(scanned.map { it.value }).containsExactly(EAN)
+    }
+
+    @Test
+    fun a_device_with_only_a_front_camera_is_not_asked_for_it() {
+        val packages = shadowOf(ApplicationProvider.getApplicationContext<Application>().packageManager)
+        packages.setSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA_ANY, true)
+        packages.setSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA, false)
+        fun available() = CameraXBarcodeCamera(ApplicationProvider.getApplicationContext()).isAvailable
+        assertThat(available()).isFalse()
+        packages.setSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA, true)
+        assertThat(available()).isTrue()
+    }
+
+    @Test
+    fun the_flashlight_is_offered_only_where_there_is_one_and_follows_the_camera() {
+        val lit = androidx.lifecycle.MutableLiveData(androidx.camera.core.TorchState.OFF)
+        val asked = mutableListOf<Boolean>()
+        var shown by mutableStateOf(camera(flash = false, lit, asked))
+        compose.setContent { UsualsTheme { TorchToggle(shown) } }
+        compose.onNodeWithContentDescription("Flashlight").assertDoesNotExist()
+        compose.runOnIdle { shown = camera(flash = true, lit, asked) }
+        compose.onNodeWithContentDescription("Flashlight").assertIsOff().performClick()
+        assertThat(asked).containsExactly(true)
+        compose.runOnIdle { lit.value = androidx.camera.core.TorchState.ON }
+        compose.onNodeWithContentDescription("Flashlight").assertIsOn()
+        // CameraX turns it off when the app is left.
+        compose.runOnIdle { lit.value = androidx.camera.core.TorchState.OFF }
+        compose.onNodeWithContentDescription("Flashlight").assertIsOff()
+    }
+
+    private fun camera(flash: Boolean, lit: androidx.lifecycle.LiveData<Int>, asked: MutableList<Boolean>): androidx.camera.core.Camera {
+        val control = proxy<androidx.camera.core.CameraControl> { name, arguments ->
+            if (name == "enableTorch") asked += arguments[0] as Boolean
+            null
+        }
+        val info = proxy<androidx.camera.core.CameraInfo> { name, _ -> if (name == "hasFlashUnit") flash else if (name == "getTorchState") lit else null }
+        return proxy { name, _ -> if (name == "getCameraInfo") info else if (name == "getCameraControl") control else null }
+    }
+
+    private inline fun <reified T> proxy(crossinline answer: (String, Array<out Any?>) -> Any?): T =
+        java.lang.reflect.Proxy.newProxyInstance(T::class.java.classLoader, arrayOf(T::class.java)) { self, method, arguments ->
+            when (method.name) {
+                "equals" -> self === arguments[0]
+                "hashCode" -> System.identityHashCode(self)
+                "toString" -> "camera"
+                else -> answer(method.name, arguments.orEmpty())
+            }
+        } as T
 }

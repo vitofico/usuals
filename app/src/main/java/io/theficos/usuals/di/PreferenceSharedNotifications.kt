@@ -20,7 +20,7 @@ import io.theficos.usuals.ui.notifications.SharedNotifications
 import io.theficos.usuals.widget.EXTRA_LIST_ID
 import io.theficos.usuals.widget.EXTRA_OPEN_LIST
 
-private const val CHANNEL = "shared-list-activity"
+internal const val SHARED_LIST_CHANNEL = "shared-list-activity"
 private const val TAG = "shared-list:"
 
 internal fun notificationAccount(connection: ServerConnection?) = connection?.let {
@@ -35,7 +35,7 @@ fun preferenceSharedNotifications(context: Context): SharedNotifications {
         write = { check(prefs.edit().putString("state", it).commit()) },
         cancel = { manager.activeNotifications.filter { it.tag?.startsWith(TAG) == true }.forEach { manager.cancel(it.tag, it.id) } },
         deliver = { notice ->
-            manager.createNotificationChannel(NotificationChannel(CHANNEL, context.getString(R.string.notifications_channel), NotificationManager.IMPORTANCE_LOW).apply {
+            manager.createNotificationChannel(NotificationChannel(SHARED_LIST_CHANNEL, context.getString(R.string.notifications_channel), NotificationManager.IMPORTANCE_LOW).apply {
                 setSound(null, null)
                 enableVibration(false)
                 setShowBadge(false)
@@ -52,7 +52,7 @@ fun preferenceSharedNotifications(context: Context): SharedNotifications {
                     notice.shops > 0 -> context.resources.getQuantityString(R.plurals.notifications_shops_body, notice.shops, notice.shops)
                     else -> context.resources.getQuantityString(R.plurals.notifications_items_body, notice.items, notice.items)
                 }
-                val notification = NotificationCompat.Builder(context, CHANNEL)
+                val notification = NotificationCompat.Builder(context, SHARED_LIST_CHANNEL)
                     .setSmallIcon(R.drawable.ic_notification)
                     .setContentTitle(context.getString(R.string.notifications_activity_title))
                     .setContentText(body).setContentIntent(pending).setAutoCancel(true)

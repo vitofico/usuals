@@ -2,6 +2,7 @@ package io.theficos.usuals.ui.history
 
 import com.google.common.truth.Truth.assertThat
 import io.theficos.usuals.ui.list.MainDispatcherRule
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.Test
@@ -294,11 +295,14 @@ class HistoryViewModelTest {
         assertThat(vm.state.value.noticeId).isEqualTo(1)
     }
 
-    private class MemoryFiles(val archive: ByteArray = ByteArray(0)) : HistoryFiles {
+    private open class MemoryFiles(val archive: ByteArray = ByteArray(0)) : HistoryFiles {
         val written = java.io.ByteArrayOutputStream()
         override val temporary = java.io.File(System.getProperty("java.io.tmpdir")!!)
         override fun read(uri: String) = archive.inputStream()
-        override fun write(uri: String) = written
+        override fun write(uri: String): java.io.OutputStream = written
+        /** Each discarded document, and whether the export had opened it. */
+        val discarded = mutableListOf<Pair<String, Boolean>>()
+        override fun discard(uri: String, opened: Boolean) { discarded += uri to opened }
     }
 
     @Test fun `an export outlives the screen that started it`() = runTest(main.dispatcher) {
@@ -332,5 +336,56 @@ class HistoryViewModelTest {
         assertThat(vm.pendingImport.value!!.text).isEqualTo("{}")
         assertThat(vm.state.value.notice).isNull()
         folder.deleteRecursively()
+    }
+
+    @Test fun `a failed read stays told while other notices come and go and a new failure is told again`() = runTest(main.dispatcher) {
+        val source = kotlinx.coroutines.flow.MutableStateFlow(0)
+        val store = object : HistoryStore by FakeHistoryStore() {
+            override fun observe() = source.map { if (it % 2 == 0) throw java.io.IOException() else io.theficos.usuals.model.HistorySnapshot() }
+        }
+        val vm = HistoryViewModel(store, workDispatcher = main.dispatcher)
+        assertThat(vm.state.value.notice).isEqualTo(HistoryNotice.FAILED)
+        vm.fileFailed(java.io.IOException(), reading = true)
+        val told = vm.state.value.noticeId
+        testScheduler.advanceTimeBy(5_001)
+        assertThat(vm.state.value.noticeId).isEqualTo(told)
+        source.value = 1
+        testScheduler.advanceTimeBy(20_001)
+        assertThat(vm.state.value.loaded).isTrue()
+        source.value = 2
+        assertThat(vm.state.value.notice).isEqualTo(HistoryNotice.FAILED)
+        assertThat(vm.state.value.noticeId).isGreaterThan(told)
+        source.value = 3
+        testScheduler.advanceTimeBy(20_001)
+    }
+
+    @Test fun `a failed export removes the document it leaves behind`() = runTest(main.dispatcher) {
+        val unread = object : HistoryStore by FakeHistoryStore() {
+            override suspend fun writeArchive(output: java.io.OutputStream, includeReceipts: Boolean) = throw java.io.IOException()
+        }
+        val untouched = MemoryFiles()
+        val vm = HistoryViewModel(unread, workDispatcher = main.dispatcher, files = untouched, fileDispatcher = main.dispatcher)
+        vm.exportArchive("content://example/archive", true, null)
+        assertThat(untouched.discarded).containsExactly("content://example/archive" to false)
+        assertThat(vm.state.value.notice).isEqualTo(HistoryNotice.FILE_WRITE)
+
+        val full = object : MemoryFiles() {
+            override fun write(uri: String) = object : java.io.OutputStream() { override fun write(b: Int) = throw java.io.IOException("full") }
+        }
+        val readable = object : HistoryStore by FakeHistoryStore() {
+            override suspend fun writeArchive(output: java.io.OutputStream, includeReceipts: Boolean) = output.write("archive".toByteArray())
+        }
+        HistoryViewModel(readable, workDispatcher = main.dispatcher, files = full, fileDispatcher = main.dispatcher)
+            .exportArchive("content://example/archive", true, null)
+        assertThat(full.discarded).containsExactly("content://example/archive" to true)
+    }
+
+    @Test fun `a protected export without its passphrase writes nothing and removes the empty document`() = runTest(main.dispatcher) {
+        val files = MemoryFiles()
+        val vm = HistoryViewModel(FakeHistoryStore(), workDispatcher = main.dispatcher, files = files, fileDispatcher = main.dispatcher)
+        vm.exportArchive("content://example/archive", true, null, protect = true)
+        assertThat(files.written.size()).isEqualTo(0)
+        assertThat(files.discarded).containsExactly("content://example/archive" to false)
+        assertThat(vm.transferring.value).isFalse()
     }
 }

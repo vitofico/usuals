@@ -3,18 +3,23 @@ package io.theficos.usuals.ui.history
 import android.view.View
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.foundation.layout.Column
 import androidx.lifecycle.ViewModelStore
 import io.theficos.usuals.model.*
 import io.theficos.usuals.ui.theme.UsualsTheme
@@ -38,8 +43,9 @@ class QuietHistoryScreenTest {
     private var effectiveFontScale = 1f
     private val snapshot = HistorySnapshot(trips = listOf(Trip("trip", 1_000_000)),
         purchases = listOf(Purchase(ItemId("milk"), "trip", "milk", "Milk", boughtAt = 1_000_000)))
-    private fun render(fontScale: Float = 1f, store: HistoryStore = object : HistoryStore by NoHistoryStore { override fun observe() = flowOf(snapshot) }): HistoryViewModel {
-        val vm = HistoryViewModel(store, clock = { 1_000_000 }, workDispatcher = kotlinx.coroutines.Dispatchers.Main.immediate)
+    private fun render(fontScale: Float = 1f, store: HistoryStore = object : HistoryStore by NoHistoryStore { override fun observe() = flowOf(snapshot) },
+        files: HistoryFiles = NoHistoryFiles): HistoryViewModel {
+        val vm = HistoryViewModel(store, clock = { 1_000_000 }, workDispatcher = kotlinx.coroutines.Dispatchers.Main.immediate, files = files)
         models.put("history-quiet", vm)
         compose.setContent {
             val density = LocalDensity.current
@@ -211,5 +217,75 @@ class QuietHistoryScreenTest {
         compose.waitForIdle()
         assertThat(date).isLessThan(86_400_000L)
         compose.onNode(hasText("Could not save or read the data", substring = true) and hasAnyAncestor(isDialog())).assertExists()
+    }
+
+    // The passphrase fields are tested outside their dialog: a text field in an AlertDialog never becomes idle under Robolectric.
+    @Test fun `a new passphrase is one line and has to be typed twice`() {
+        var password by mutableStateOf("")
+        var repeated by mutableStateOf("")
+        compose.setContent { UsualsTheme { Column { NewPassphrase(password, { password = it }, repeated, { repeated = it }) } } }
+        compose.onNodeWithText("Passphrase").performTextInput("long\nenough")
+        compose.runOnIdle { assertThat(password).isEqualTo("longenough") }
+        compose.onNodeWithText("Repeat passphrase").performTextInput("longenoug")
+        compose.onNodeWithText("The passphrases do not match.").assertExists()
+        assertThat(newPassphraseReady(password, repeated)).isFalse()
+        compose.onNodeWithText("Repeat passphrase").performTextInput("h")
+        compose.onNodeWithText("The passphrases do not match.").assertDoesNotExist()
+        assertThat(newPassphraseReady(password, repeated)).isTrue()
+        assertThat(newPassphraseReady("short", "short")).isFalse()
+    }
+
+    @Test fun `the keyboard submits the passphrase of a protected backup`() {
+        var submitted = 0
+        compose.setContent { UsualsTheme { PassphraseField("right one", {}, io.theficos.usuals.R.string.archive_passphrase) { submitted++ } } }
+        compose.onNode(hasSetTextAction()).performImeAction()
+        assertThat(submitted).isEqualTo(1)
+    }
+
+    @Test fun `an export shows that it is running and holds back a second one`() {
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val files = object : HistoryFiles by NoHistoryFiles {
+            override val temporary = java.io.File(System.getProperty("java.io.tmpdir")!!)
+            override fun write(uri: String): java.io.OutputStream = java.io.ByteArrayOutputStream()
+        }
+        val store = object : HistoryStore by NoHistoryStore {
+            override fun observe() = flowOf(snapshot)
+            override suspend fun writeArchive(output: java.io.OutputStream, includeReceipts: Boolean) { gate.await(); output.write("{}".toByteArray()) }
+        }
+        val vm = render(store = store, files = files)
+        compose.onNodeWithTag("history_transfer").assertDoesNotExist()
+        compose.onNodeWithContentDescription("History options").performClick()
+        compose.onNodeWithText("Export data").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Protect with a passphrase (ZIP AES-256)").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Include receipt photos").assertHeightIsAtLeast(48.dp).assertIsOn().performClick().assertIsOff()
+        compose.onNodeWithText("Protect with a passphrase (ZIP AES-256)").assertIsToggleable().assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithText("Cancel").performClick()
+
+        compose.runOnIdle { vm.exportArchive("content://example/archive", true, null) }
+        compose.onNodeWithTag("history_transfer").assertExists()
+        compose.onNodeWithContentDescription("History options").performClick()
+        compose.onNodeWithText("Export data").assertIsNotEnabled()
+        compose.onNodeWithText("Import data").assertIsNotEnabled()
+        gate.complete(Unit)
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("history_transfer").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithText("Export data").assertIsEnabled()
+    }
+
+    @Test fun `unsaved receipt lines survive a close until they are given up`() {
+        val editor = ReceiptEditor(kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main.immediate), object : ReceiptStore by NoReceiptStore {
+            override suspend fun photo(uri: String) = io.theficos.usuals.llm.VisionChallenge.create().image
+        }, { "2026-10-25" }, java.time.ZoneId.of("UTC")) {}
+        editor.open("list")
+        compose.setContent { UsualsTheme { ReceiptSheet(editor) } }
+        compose.runOnIdle { editor.photo("content://example/receipt") }
+        compose.waitUntil(10_000) { editor.state.value?.image != null }
+        compose.runOnIdle { editor.text("milk") }
+        compose.onNodeWithText("Close").performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithText("Discard changes?").assertExists()
+        compose.onNodeWithText("Keep editing").performClick()
+        compose.runOnIdle { assertThat(editor.state.value!!.text).isEqualTo("milk") }
+        compose.onNodeWithText("Close").performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithText("Discard changes").performClick()
+        compose.runOnIdle { assertThat(editor.state.value).isNull() }
     }
 }

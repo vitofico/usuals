@@ -165,4 +165,22 @@ class SettingsKeyStateTest {
         assertThat(subject.state.value.account).isNull()
     }
 
+    @Test
+    fun `testing the model saves the typed key first and stops when it cannot be stored`() = runTest(dispatcher) {
+        for ((secrets, probes) in listOf(RecordingKeyStore() to 1, LockedKeyStore to 0)) {
+            var probed = 0
+            val subject = SettingsViewModel(secrets = secrets, scope = this, worker = dispatcher, modelProbe = {
+                probed++
+                assertThat(secrets.hasModelKey()).isTrue()
+                error("no server in this test")
+            })
+            subject.setApiKeyDraft("sk-whatever")
+            subject.probeModel()
+            advanceUntilIdle()
+            assertThat(probed).isEqualTo(probes)
+            assertThat(subject.state.value.apiKeyDraft).isEmpty()
+            assertThat(subject.state.value.apiKey).isEqualTo(if (probes == 1) KeyState.PRESENT else KeyState.UNAVAILABLE)
+            assertThat(subject.state.value.modelProbe).isEqualTo(if (probes == 1) ProbeState.Broken else ProbeState.Idle)
+        }
+    }
 }

@@ -3,6 +3,7 @@ package io.theficos.usuals.ui.account
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -15,12 +16,17 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import io.theficos.usuals.R
 import io.theficos.usuals.sync.Pairing
 import io.theficos.usuals.ui.components.SectionCard
+import io.theficos.usuals.ui.components.SwitchRow
 import io.theficos.usuals.ui.components.DisclosureSection
 import io.theficos.usuals.ui.components.rememberLinkOpener
+import io.theficos.usuals.ui.components.announced
 import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.delay
 
@@ -50,15 +56,15 @@ fun AccountScreen(vm: AccountViewModel, onBack: () -> Unit, link: String? = null
     }
     // An edge-to-edge window no longer resizes for the keyboard, so the content pads for it.
     Scaffold(containerColor = MaterialTheme.colorScheme.background, contentWindowInsets = WindowInsets.safeDrawing, topBar = {
-        TopAppBar(title = { Text(stringResource(R.string.account_title), style = MaterialTheme.typography.headlineSmall) }, navigationIcon = {
+        TopAppBar(title = { Text(stringResource(R.string.account_title), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall) }, navigationIcon = {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.settings_back)) }
         })
     }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            state.problem?.let { Text(accountProblem(it), color = MaterialTheme.colorScheme.error) }
-            if (state.done && state.connection != null) Text(stringResource(R.string.account_connected), color = MaterialTheme.colorScheme.primary)
+            state.problem?.let { Text(accountProblem(it), Modifier.announced(), color = MaterialTheme.colorScheme.error) }
+            if (state.done && state.connection != null) Text(stringResource(R.string.account_connected), Modifier.announced(), color = MaterialTheme.colorScheme.primary)
             val saved = state.connection
             val offer = state.offer
             when {
@@ -66,7 +72,7 @@ fun AccountScreen(vm: AccountViewModel, onBack: () -> Unit, link: String? = null
                 saved != null -> SignedIn(state, vm, onSignOut = vm::prepareSignOut)
                 pending != null -> Connecting(state, vm)
                 offer != null -> SectionCard {
-                    Text(stringResource(R.string.account_offer_title, offer.origin), style = MaterialTheme.typography.titleLarge)
+                    Text(stringResource(R.string.account_offer_title, offer.origin), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
                     Text(stringResource(R.string.account_offer_help))
                     Button(enabled = !state.busy, onClick = vm::connectOffer, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.account_connect)) }
                     TextButton(enabled = !state.busy, onClick = vm::dismissOffer) { Text(stringResource(R.string.account_not_now)) }
@@ -101,21 +107,23 @@ internal fun AccountSignIn(state: AccountState, onOriginChange: (String) -> Unit
         if (state.origin.isNotBlank()) browserExpanded = true
     }
     if (state.expired) SectionCard {
-        Text(stringResource(R.string.account_expired_title), style = MaterialTheme.typography.titleLarge)
+        Text(stringResource(R.string.account_expired_title), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
         Text(stringResource(R.string.account_expired_help))
         TextButton(enabled = !state.busy, onClick = onSignOut) { Text(stringResource(R.string.account_sign_out)) }
     } else Text(stringResource(R.string.account_intro), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     SectionCard {
-        Text(stringResource(R.string.account_scan_title), style = MaterialTheme.typography.titleLarge)
+        Text(stringResource(R.string.account_scan_title), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
         Text(stringResource(R.string.account_scan_help))
         Button(enabled = !state.busy, onClick = onScan, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.account_scan)) }
     }
     DisclosureSection(stringResource(R.string.quiet_account_browser), browserExpanded, { browserExpanded = it }) {
         Text(stringResource(R.string.account_browser_help))
+        val ready = !state.busy && state.origin.isNotBlank()
         OutlinedTextField(state.origin, onOriginChange, enabled = !state.busy, label = { Text(stringResource(R.string.account_server)) },
             placeholder = { Text("https://usuals.example.org") }, singleLine = true,
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth())
-        OutlinedButton(enabled = !state.busy && state.origin.isNotBlank(), onClick = onSignIn, modifier = Modifier.fillMaxWidth()) {
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+            keyboardActions = KeyboardActions(onGo = { if (ready) { defaultKeyboardAction(ImeAction.Done); onSignIn() } }), modifier = Modifier.fillMaxWidth())
+        OutlinedButton(enabled = ready, onClick = onSignIn, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.connection_signin))
         }
     }
@@ -152,7 +160,7 @@ private fun SignedIn(state: AccountState, vm: AccountViewModel, onSignOut: () ->
     var showDetails by remember { mutableStateOf(false) }
     LaunchedEffect(saved.token) { vm.loadAi() }
     SectionCard {
-        Text(state.name?.let { stringResource(R.string.account_signed_in_as, it) } ?: stringResource(R.string.account_signed_in), style = MaterialTheme.typography.titleLarge)
+        Text(state.name?.let { stringResource(R.string.account_signed_in_as, it) } ?: stringResource(R.string.account_signed_in), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
         saved.account?.takeIf { it.id == saved.userId }?.login?.takeIf { it != state.name }?.let {
             Text(it, style = MaterialTheme.typography.bodyMedium)
         }
@@ -163,10 +171,7 @@ private fun SignedIn(state: AccountState, vm: AccountViewModel, onSignOut: () ->
     }
     if (saved.aiEnabled || saved.info.ai || state.ai?.profiles?.isNotEmpty() == true) SectionCard {
         val selected = state.ai?.let { settings -> settings.profiles.firstOrNull { it.id == settings.selected } }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(stringResource(R.string.settings_ai), modifier = Modifier.weight(1f))
-            Switch(saved.aiEnabled, vm::enableAi, enabled = saved.aiEnabled || (!state.busy && state.ai?.revision != null))
-        }
+        SwitchRow(stringResource(R.string.settings_ai), saved.aiEnabled, vm::enableAi, enabled = saved.aiEnabled || (!state.busy && state.ai?.revision != null))
         Text(stringResource(R.string.settings_ai_help), style = MaterialTheme.typography.bodySmall)
         selected?.let {
             Text(it.label, style = MaterialTheme.typography.bodyMedium)
@@ -203,7 +208,7 @@ private fun UploadReview(state: AccountState, vm: AccountViewModel, onExport: ()
     val review = state.uploadReview ?: return
     val account = state.connection ?: return
     SectionCard {
-        Text(stringResource(R.string.account_upload_title), style = MaterialTheme.typography.titleLarge)
+        Text(stringResource(R.string.account_upload_title), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
         Text(stringResource(R.string.account_upload_destination, account.account?.label ?: account.userId, account.origin))
         Text(pluralStringResource(R.plurals.account_upload_lists, review.lists, review.lists))
         Text(pluralStringResource(R.plurals.account_upload_archived, review.archived, review.archived))
@@ -222,7 +227,7 @@ private fun FailedChanges(state: AccountState, vm: AccountViewModel) {
     var discarding by remember { mutableStateOf<FailedChange?>(null) }
     @Composable fun label(change: FailedChange) = change.listName + ": " + change.name.ifBlank { stringResource(R.string.account_failed_generic) }
     SectionCard {
-        Text(stringResource(R.string.account_failed_title), style = MaterialTheme.typography.titleLarge)
+        Text(stringResource(R.string.account_failed_title), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
         Text(stringResource(R.string.account_failed_help))
         state.failedChanges.forEach { change ->
             Text(label(change), style = MaterialTheme.typography.titleMedium)

@@ -457,14 +457,15 @@ class ListViewModel(
         val offer = screen.value.scanNames.firstOrNull { it.gtin == gtin } ?: return
         val scans = scanStore ?: return
         if (screen.value.busy || !name.any(Char::isLetter)) return
-        screen.update { it.copy(busy = true) }
+        fun List<ScanNameOffer>.marked(failed: Boolean) = map { if (it.gtin == gtin) it.copy(addFailed = failed) else it }
+        screen.update { it.copy(busy = true, scanNames = it.scanNames.marked(failed = false)) }
         viewModelScope.launch {
             try {
                 scans.add(offer, name, quantity)
                 screen.update { it.copy(busy = false, scanNames = it.scanNames.filterNot { pending -> pending.gtin == gtin },
                     lastScan = ScanResult(gtin, name.trim())) }
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { screen.update { it.copy(busy = false, historyError = true) } }
+            catch (_: Exception) { screen.update { it.copy(busy = false, scanNames = it.scanNames.marked(failed = true)) } }
         }
     }
 

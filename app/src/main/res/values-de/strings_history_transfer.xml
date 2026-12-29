@@ -2,6 +2,8 @@
 <resources>
     <string name="archive_unlock">Geschützte Sicherung öffnen</string>
     <string name="archive_passphrase">Passphrase</string>
+    <string name="archive_passphrase_repeat">Passphrase wiederholen</string>
+    <string name="archive_passphrase_mismatch">Die Passphrasen stimmen nicht überein.</string>
     <string name="archive_export_summary">%1$s\n%2$s</string>
     <string name="archive_sensitive">Diese Sicherung enthält lesbare Einkaufsdaten des Haushalts und persönliche Einstellungen. Zugangsdaten, Mitgliedschaften und Produktcache sind ausgeschlossen. Wähle einen privaten Speicherort oder eine Passphrase.</string>
     <string name="archive_include_photos">Belegfotos einschließen</string>

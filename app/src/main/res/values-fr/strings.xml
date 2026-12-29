@@ -33,6 +33,10 @@
     <string name="scan_permission_grant">Utiliser la caméra</string>
     <string name="scan_permission_denied">Pas d’accès à la caméra. Saisissez le code, cela fonctionne aussi.</string>
     <string name="scan_camera_unavailable">La caméra n’est pas disponible ici. Saisissez le code.</string>
+    <string name="scan_torch">Lampe torche</string>
+    <string name="camera_refused">Usuals n’est pas autorisé à utiliser la caméra. Vous pouvez modifier ce choix dans les paramètres de l’application sur votre téléphone.</string>
+    <string name="app_settings_open">Ouvrir les paramètres de l’application</string>
+    <string name="app_settings_failed">Les paramètres de l’application ne se sont pas ouverts. Cherchez Usuals dans les paramètres du téléphone.</string>
     <string name="scan_manual_title">Saisir le code</string>
     <string name="scan_manual_label">Code-barres</string>
     <string name="scan_manual_hint">EAN-13, EAN-8 ou UPC-A.</string>

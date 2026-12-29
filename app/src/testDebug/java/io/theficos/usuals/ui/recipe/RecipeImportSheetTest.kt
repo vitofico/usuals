@@ -4,6 +4,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.*
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -72,5 +75,21 @@ class RecipeImportSheetTest {
         } }
         compose.onNodeWithText("Open text or Markdown file").performScrollTo().performSemanticsAction(SemanticsActions.OnClick) { it() }
         compose.runOnIdle { assert(failures == 1) }
+    }
+
+    @Test fun `an ingredient is chosen by its name and its other controls stay separate`() {
+        val toggled = mutableListOf<Int>()
+        var kept: Boolean? = null
+        val row = io.theficos.usuals.recipe.IngredientReview("milk", "200 ml milk", io.theficos.usuals.parse.ParsedItem("Milk"), io.theficos.usuals.recipe.IngredientReason.NONE)
+        compose.setContent { UsualsTheme {
+            RecipeImportSheet(RecipeUiState(result = RecipeLoad.Review("https://example.org/r", "Pancakes", null, listOf(row))),
+                onUrl = {}, onRead = {}, onModel = {}, onToggle = { toggled += it }, onAdd = {}, onDismiss = {}, onPantry = { _, keep -> kept = keep })
+        } }
+        compose.onNodeWithText("Milk").performScrollTo().assertIsToggleable().assertHeightIsAtLeast(48.dp).assertIsOff()
+            .performSemanticsAction(SemanticsActions.OnClick) { it() }
+        compose.runOnIdle { assert(toggled == listOf(0)) }
+        compose.onNodeWithText("Usually keep this").performScrollTo().assertIsToggleable().performSemanticsAction(SemanticsActions.OnClick) { it() }
+        compose.runOnIdle { assert(kept == true); assert(toggled.size == 1) }
+        compose.onNodeWithText("Pancakes").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
     }
 }

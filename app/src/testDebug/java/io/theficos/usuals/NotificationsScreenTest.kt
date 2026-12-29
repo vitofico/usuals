@@ -46,4 +46,20 @@ class NotificationsScreenTest {
         compose.runOnIdle { assertTrue(raw != null) }
     }
 
+    @Test fun notificationsBlockedInAndroidAreSaidWhileTheSwitchStaysOnAndClearedOnReturn() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        val android = shadowOf(app.getSystemService(android.app.NotificationManager::class.java))
+        android.setNotificationsEnabled(false)
+        val controller = SharedNotifications({ null }, {}, {}, {}, { 100L })
+        controller.bind("synthetic-account")
+        controller.configure(enabled = true)
+        compose.setContent { UsualsTheme { Column { NotificationsPanel(controller, null) } } }
+        val blocked = compose.activity.getString(R.string.reminder_permission)
+        compose.onNodeWithText(blocked).assertExists()
+        compose.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.STARTED)
+        android.setNotificationsEnabled(true)
+        compose.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+        compose.onNodeWithText(blocked).assertDoesNotExist()
+    }
 }

@@ -2,6 +2,8 @@
 <resources>
     <string name="archive_unlock">Apri backup protetto</string>
     <string name="archive_passphrase">Frase segreta</string>
+    <string name="archive_passphrase_repeat">Ripeti la frase segreta</string>
+    <string name="archive_passphrase_mismatch">Le frasi segrete non coincidono.</string>
     <string name="archive_export_summary">%1$s\n%2$s</string>
     <string name="archive_sensitive">Questo backup contiene dati della spesa e preferenze personali leggibili. Credenziali, membri e cache dei prodotti sono esclusi. Scegli una destinazione privata o proteggilo con una frase segreta.</string>
     <string name="archive_include_photos">Includi foto degli scontrini</string>

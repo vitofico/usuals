@@ -110,4 +110,39 @@ class ReceiptEditorTest {
         assertThat(store.saves).isEqualTo(1)
         assertThat(store.reads).isEqualTo(0)
     }
+
+    @Test fun a_refused_photo_says_what_is_wrong_with_it() = runTest {
+        var problem = io.theficos.usuals.ui.recipe.ImportProblem.TOO_LARGE
+        val store = object : ReceiptStore by Store() {
+            override suspend fun photo(uri: String): ModelImage = throw io.theficos.usuals.ui.recipe.ImportFailure(problem)
+        }
+        val editor = ReceiptEditor(this, store, { "2026-10-25" }, ZoneId.of("UTC")) {}
+        editor.open("list"); editor.photo("content://qa/receipt"); runCurrent()
+        assertThat(editor.state.value!!.problem).isEqualTo(ReceiptProblem.PHOTO_TOO_LARGE)
+        problem = io.theficos.usuals.ui.recipe.ImportProblem.INVALID_IMAGE
+        editor.photo("content://qa/receipt"); runCurrent()
+        assertThat(editor.state.value!!.problem).isEqualTo(ReceiptProblem.PHOTO_INVALID)
+    }
+
+    @Test fun a_photo_copy_is_confirmed_until_the_photo_changes() = runTest {
+        val written = java.io.ByteArrayOutputStream()
+        var full = false
+        val files = object : HistoryFiles by NoHistoryFiles {
+            override fun write(uri: String): java.io.OutputStream = if (full) throw java.io.IOException() else written
+        }
+        val editor = ReceiptEditor(this, Store(), { "2026-10-25" }, ZoneId.of("UTC"), files, StandardTestDispatcher(testScheduler)) {}
+        editor.open("list"); editor.photo("content://qa/receipt"); runCurrent()
+        val id = editor.state.value!!.id
+        editor.export(id, "content://qa/copy"); runCurrent()
+        assertThat(written.toByteArray()).isEqualTo(byteArrayOf(1))
+        assertThat(editor.state.value!!.exported).isTrue()
+        full = true
+        editor.export(id, "content://qa/copy"); runCurrent()
+        assertThat(editor.state.value!!.exported).isFalse()
+        assertThat(editor.state.value!!.problem).isNotNull()
+        full = false
+        editor.export(id, "content://qa/copy"); runCurrent()
+        editor.photo("content://qa/other"); runCurrent()
+        assertThat(editor.state.value!!.exported).isFalse()
+    }
 }

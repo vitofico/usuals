@@ -25,10 +25,12 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.NonCancellable
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -90,14 +92,16 @@ class HistoryViewModel(
                 history.purchases.filter { it.boughtAt == retainedSince }.map { it.tripId }
         else emptySet()
     }
+    /** True from the first failed read until one succeeds. Only the flow below touches it. */
+    private var unreadable = false
     private val histories = (if (store is ScopedHistoryStore) store.observeShopping().map { Triple(it.listId, it.history, store.listName(it.listId)) }
         else store.observe().map { Triple("", it, store.selectedName()) }).distinctUntilChanged().mapLatest { (scope, history, name) ->
             Sourced(scope, history, baskets(history), shoppingStats(clock(), history), name,
                 history.purchases.mapTo(mutableSetOf()) { it.id.value }, history.purchases.map { it to folded(it.name) })
-        }.retryWhen { failure, attempt ->
+        }.onEach { unreadable = false }.retryWhen { failure, attempt ->
             if (failure is CancellationException) throw failure
             // One notice is enough while the same failure repeats.
-            problemOf(failure).let { if (told.value.notice != it) tell(it) }
+            if (!unreadable) { unreadable = true; tell(HistoryNotice.FAILED) }
             delay(1_000L shl attempt.coerceAtMost(5).toInt())
             true
         }.flowOn(workDispatcher)
@@ -215,14 +219,24 @@ class HistoryViewModel(
     val lockedArchive = locked.asStateFlow()
     fun forgetLockedArchive() { locked.value = null }
 
-    /** Writes the archive to [uri]. Clears [secret] in every case. */
-    fun exportArchive(uri: String, includeReceipts: Boolean, secret: CharArray?) = transfer(secret, reading = false) {
-        withContext(fileDispatcher) {
-            val staged = java.io.File.createTempFile("usuals-snapshot-", ".json", files.temporary)
-            try {
-                staged.outputStream().use { store.writeArchive(it, includeReceipts) }
-                files.write(uri).use { ArchiveFileCodec.writeFile(staged, it, secret, files.temporary) }
-            } finally { staged.delete() }
+    /**
+     * Writes the archive to [uri], or removes what a failure left there. Clears [secret] in every case.
+     * A [protect]ed export whose passphrase did not survive the file picker writes nothing.
+     */
+    fun exportArchive(uri: String, includeReceipts: Boolean, secret: CharArray?, protect: Boolean = secret != null) = transfer(secret, reading = false) {
+        var opened = false
+        try {
+            if (protect && secret == null) throw ArchiveProtectionLost()
+            withContext(fileDispatcher) {
+                val staged = java.io.File.createTempFile("usuals-snapshot-", ".json", files.temporary)
+                try {
+                    staged.outputStream().use { store.writeArchive(it, includeReceipts) }
+                    files.write(uri).also { opened = true }.use { ArchiveFileCodec.writeFile(staged, it, secret, files.temporary) }
+                } finally { staged.delete() }
+            }
+        } catch (failure: Throwable) {
+            withContext(NonCancellable + fileDispatcher) { files.discard(uri, opened) }
+            throw failure
         }
         tell(HistoryNotice.EXPORTED)
     }

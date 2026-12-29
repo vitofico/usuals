@@ -2,6 +2,8 @@
 <resources>
     <string name="archive_unlock">Open protected backup</string>
     <string name="archive_passphrase">Passphrase</string>
+    <string name="archive_passphrase_repeat">Repeat passphrase</string>
+    <string name="archive_passphrase_mismatch">The passphrases do not match.</string>
     <string name="archive_export_summary">%1$s\n%2$s</string>
     <string name="archive_sensitive">This backup contains readable household shopping data and personal preferences. Credentials, membership and product caches are excluded. Choose a private destination or protect it with a passphrase.</string>
     <string name="archive_include_photos">Include receipt photos</string>

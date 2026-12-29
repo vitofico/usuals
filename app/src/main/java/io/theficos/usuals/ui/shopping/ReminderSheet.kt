@@ -2,7 +2,6 @@
 package io.theficos.usuals.ui.shopping
 
 import android.Manifest
-import android.app.NotificationManager
 import android.app.TimePickerDialog
 import android.content.Intent
 import android.os.Build
@@ -23,11 +22,15 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.core.app.NotificationManagerCompat
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.theficos.usuals.R
 import io.theficos.usuals.di.REMINDER_CHANNEL
 import io.theficos.usuals.ui.components.opens
+import io.theficos.usuals.ui.components.announced
+import io.theficos.usuals.ui.components.canNotify
+import io.theficos.usuals.ui.components.channelBlocked
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -48,13 +51,7 @@ fun ReminderSheet(controller: ReminderController, onDismiss: () -> Unit) {
     var failed by remember { mutableStateOf(false) }
     var settingsFailed by remember { mutableStateOf(false) }
     val owner = LocalLifecycleOwner.current
-    fun channelBlocked() = context.getSystemService(NotificationManager::class.java)
-        .getNotificationChannel(REMINDER_CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE
-    fun notificationAccess(): Boolean {
-        return NotificationManagerCompat.from(context).areNotificationsEnabled() &&
-            (Build.VERSION.SDK_INT < 33 || androidx.core.content.ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED) &&
-            !channelBlocked()
-    }
+    fun notificationAccess() = context.canNotify(REMINDER_CHANNEL)
     var deliverable by remember { mutableStateOf(notificationAccess()) }
     DisposableEffect(owner, context) {
         val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) { deliverable = notificationAccess(); denied = !deliverable } }
@@ -77,7 +74,7 @@ fun ReminderSheet(controller: ReminderController, onDismiss: () -> Unit) {
     }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text(stringResource(R.string.reminder_title), style = MaterialTheme.typography.headlineSmall)
+            Text(stringResource(R.string.reminder_title), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
             Text(stringResource(R.string.reminder_help))
             if (settings.unavailable) Text(stringResource(R.string.shopping_preferences_unavailable))
             else {
@@ -119,18 +116,18 @@ fun ReminderSheet(controller: ReminderController, onDismiss: () -> Unit) {
                     TextButton(onClick = { save(false) }) { Text(stringResource(R.string.reminder_disable)) }
                 }
                 if (denied || settings.enabled && !deliverable) {
-                    Text(stringResource(R.string.reminder_permission))
+                    Text(stringResource(R.string.reminder_permission), Modifier.announced())
                     TextButton(onClick = {
-                        val action = if (channelBlocked()) Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS else Settings.ACTION_APP_NOTIFICATION_SETTINGS
+                        val action = if (context.channelBlocked(REMINDER_CHANNEL)) Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS else Settings.ACTION_APP_NOTIFICATION_SETTINGS
                         settingsFailed = !opens { context.startActivity(Intent(action)
                             .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
                             .putExtra(Settings.EXTRA_CHANNEL_ID, REMINDER_CHANNEL)) }
                     }) {
                         Text(stringResource(R.string.reminder_notification_settings))
                     }
-                    if (settingsFailed) Text(stringResource(R.string.reminder_settings_failed), color = MaterialTheme.colorScheme.error)
+                    if (settingsFailed) Text(stringResource(R.string.reminder_settings_failed), Modifier.announced(), color = MaterialTheme.colorScheme.error)
                 }
-                if (failed) Text(stringResource(R.string.reminder_failed), color = MaterialTheme.colorScheme.error)
+                if (failed) Text(stringResource(R.string.reminder_failed), Modifier.announced(), color = MaterialTheme.colorScheme.error)
             }
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.shopping_close)) }
         }

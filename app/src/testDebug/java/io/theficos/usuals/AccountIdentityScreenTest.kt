@@ -79,4 +79,16 @@ class AccountIdentityScreenTest {
         waiting.complete(Unit)
         compose.waitUntil { !vm.state.value.busy }
     }
+
+    @Test fun settingsSectionsAreHeadingsAndTheModelKindsAreOneChoiceOfFullHeight() {
+        val vm = SettingsViewModel(worker = Dispatchers.Main.immediate)
+        compose.setContent { UsualsTheme { SettingsScreen(vm, {}, advanced = true) } }
+        val heading = SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.Heading)
+        compose.onNodeWithText(compose.activity.getString(R.string.settings_advanced)).assert(heading)
+        compose.onNodeWithText(compose.activity.getString(R.string.settings_model_title)).assert(heading).performClick()
+        compose.onNodeWithText(compose.activity.getString(R.string.settings_provider_ollama)).performScrollTo()
+            .assertHeightIsAtLeast(androidx.compose.ui.unit.Dp(48f))
+            .assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.Role, androidx.compose.ui.semantics.Role.RadioButton))
+            .onParent().assert(SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.SelectableGroup))
+    }
 }

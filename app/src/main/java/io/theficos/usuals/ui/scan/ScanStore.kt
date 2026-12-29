@@ -16,6 +16,8 @@ data class ScanNameOffer(
     val problem: ScanNameProblem? = null,
     val quality: io.theficos.usuals.enrich.ProductQuality? = null,
     val draft: ScanNameDraft? = null,
+    /** The last confirmation could not be saved, so the product is not on the list. */
+    val addFailed: Boolean = false,
 )
 
 /** How the latest confirmation ended: [addedName] is null when the person chose not to add it. */

@@ -4,6 +4,7 @@ package io.theficos.usuals.ui.recipe
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
@@ -17,13 +18,10 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.platform.LocalContext
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.content.ContextCompat
 import android.Manifest
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.graphics.BitmapFactory
 import androidx.compose.ui.Alignment
@@ -31,6 +29,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import io.theficos.usuals.R
 import io.theficos.usuals.recipe.IngredientReason
 import io.theficos.usuals.recipe.IngredientReview
@@ -44,8 +45,13 @@ import kotlinx.coroutines.withContext
 import io.theficos.usuals.ui.list.parseEditableAmount
 import io.theficos.usuals.ui.list.quantityText
 import io.theficos.usuals.ui.components.actionFor
+import io.theficos.usuals.ui.components.announced
 import io.theficos.usuals.ui.components.opens
 import io.theficos.usuals.ui.components.rememberLinkOpener
+import io.theficos.usuals.ui.components.rememberCameraAllowed
+import io.theficos.usuals.ui.components.CameraRefused
+import io.theficos.usuals.ui.components.CheckRow
+import io.theficos.usuals.ui.components.SwitchRow
 
 @Composable
 fun RecipeImportSheet(state: RecipeUiState, onUrl: (String) -> Unit, onRead: () -> Unit, onModel: () -> Unit,
@@ -59,7 +65,6 @@ fun RecipeImportSheet(state: RecipeUiState, onUrl: (String) -> Unit, onRead: () 
                       onPantry: (String, Boolean) -> Unit = { _, _ -> }, onScale: (Double) -> Unit = {},
                       onExcerpt: (String) -> Unit = {}, onReviewExcerpt: () -> Unit = {},
                       onSetTotal: (IngredientReview) -> Unit = {}) {
-    val context = LocalContext.current
     var editing by remember { mutableStateOf<Pair<Int, ParsedItem>?>(null) }
     var scaling by remember { mutableStateOf(false) }
     var setTotal by remember(state.result) { mutableStateOf<IngredientReview?>(null) }
@@ -74,6 +79,8 @@ fun RecipeImportSheet(state: RecipeUiState, onUrl: (String) -> Unit, onRead: () 
     editing?.let { (index, item) -> IngredientEditor(item, { editing = null }) { onEdit(index, it); editing = null } }
     if (scaling) ServingEditor({ scaling = false }) { onScale(it); scaling = false }
     var capture by rememberSaveable { mutableStateOf<String?>(null) }
+    var cameraAllowed by rememberCameraAllowed()
+    var cameraRefused by rememberSaveable { mutableStateOf(false) }
     val photo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { onPhoto(it.toString()) } }
     val markdown = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { onMarkdownFile(it.toString()) } }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
@@ -85,7 +92,8 @@ fun RecipeImportSheet(state: RecipeUiState, onUrl: (String) -> Unit, onRead: () 
         try { camera.launch(Uri.parse(uri)) } catch (_: Exception) { releasePhoto(uri); capture = null; onFileFailure() }
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) takePhoto() else onFileFailure()
+        cameraAllowed = granted
+        if (granted) takePhoto() else cameraRefused = true
     }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().heightIn(max = 700.dp).padding(24.dp).imePadding(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -93,7 +101,7 @@ fun RecipeImportSheet(state: RecipeUiState, onUrl: (String) -> Unit, onRead: () 
                 Icon(Icons.AutoMirrored.Outlined.MenuBook, null, tint = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.padding(end = 12.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape)
                         .padding(8.dp).size(24.dp))
-                Text(stringResource(R.string.recipe_title), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                Text(stringResource(R.string.recipe_title), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).semantics { heading() })
                 TextButton(onClick = onDismiss) { Text(stringResource(R.string.recipe_close)) }
             }
             if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -107,7 +115,7 @@ fun RecipeImportSheet(state: RecipeUiState, onUrl: (String) -> Unit, onRead: () 
                         })) }) }
                 }
                 // Above the input, so it stays visible over the keyboard after a long paste.
-                (state.result as? RecipeLoad.Failed)?.let { Text(recipeProblem(it), color = MaterialTheme.colorScheme.error) }
+                (state.result as? RecipeLoad.Failed)?.let { Text(recipeProblem(it), Modifier.announced(), color = MaterialTheme.colorScheme.error) }
                 when (state.source) {
                     RecipeSource.URL -> {
                         OutlinedTextField(state.url, onUrl, label = { Text(stringResource(R.string.recipe_url)) }, singleLine = true,
@@ -126,8 +134,9 @@ fun RecipeImportSheet(state: RecipeUiState, onUrl: (String) -> Unit, onRead: () 
                         Text(modelDisclosureText(state.disclosure))
                         Text(stringResource(R.string.recipe_model_attempts))
                         OutlinedButton(enabled = !state.busy, onClick = { if (!opens { photo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) onFileFailure() }) { Text(stringResource(R.string.recipe_choose_photo)) }
-                        OutlinedButton(enabled = !state.busy, onClick = {
-                            if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) takePhoto()
+                        if (cameraRefused && !cameraAllowed) CameraRefused()
+                        else OutlinedButton(enabled = !state.busy, onClick = {
+                            if (cameraAllowed) takePhoto()
                             else permission.launch(Manifest.permission.CAMERA)
                         }) { Text(stringResource(R.string.recipe_take_photo)) }
                     }
@@ -136,7 +145,7 @@ fun RecipeImportSheet(state: RecipeUiState, onUrl: (String) -> Unit, onRead: () 
                     null -> if (state.source == RecipeSource.URL) Text(stringResource(R.string.recipe_intro, stringResource(R.string.app_name)))
                     is RecipeLoad.Failed -> Unit
                     is RecipeLoad.Unstructured -> {
-                        result.failure?.let { Text(recipeProblem(it), color = MaterialTheme.colorScheme.error) }
+                        result.failure?.let { Text(recipeProblem(it), Modifier.announced(), color = MaterialTheme.colorScheme.error) }
                         Text(stringResource(R.string.recipe_no_structured))
                         if (result.truncated) Text(stringResource(R.string.capture_truncated))
                         OutlinedTextField(result.text, onExcerpt, label = { Text(stringResource(R.string.capture_excerpt)) },
@@ -187,9 +196,9 @@ fun RecipeImportSheet(state: RecipeUiState, onUrl: (String) -> Unit, onRead: () 
             }
             when (val result = state.result) {
                 is RecipeLoad.Review -> {
-                    if (result.changeFailed) Text(stringResource(R.string.recipe_change_failed), color = MaterialTheme.colorScheme.error)
-                    if (result.totalFailed) Text(stringResource(R.string.capture_changed), color = MaterialTheme.colorScheme.error)
-                    result.title?.let { Text(it, style = MaterialTheme.typography.headlineSmall) }
+                    if (result.changeFailed) Text(stringResource(R.string.recipe_change_failed), Modifier.announced(), color = MaterialTheme.colorScheme.error)
+                    if (result.totalFailed) Text(stringResource(R.string.capture_changed), Modifier.announced(), color = MaterialTheme.colorScheme.error)
+                    result.title?.let { Text(it, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall) }
                     result.servings?.let { Text(stringResource(R.string.recipe_servings, it)) }
                     if (RecipeScaling.servings(result.servings) != null) TextButton(onClick = { scaling = true }, enabled = !state.busy) { Text(stringResource(R.string.recipe_scale)) }
                     if (result.sourceIngredientCount > 150 && result.url.isNotBlank()) {
@@ -205,18 +214,20 @@ fun RecipeImportSheet(state: RecipeUiState, onUrl: (String) -> Unit, onRead: () 
                                 color = if (index in state.selected) MaterialTheme.colorScheme.primaryContainer
                                     else MaterialTheme.colorScheme.surfaceVariant,
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 12.dp)) {
-                                Checkbox(index in state.selected, { onToggle(index) }, enabled = !state.busy && row.reason != IngredientReason.ON_LIST)
-                                Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
-                                    Text(row.item.name, style = MaterialTheme.typography.bodyLarge)
-                                    Text(row.original, style = MaterialTheme.typography.bodySmall)
-                                    TextButton(onClick = { editing = index to row.item }, enabled = !state.busy, modifier = Modifier.actionFor(stringResource(R.string.recipe_edit_ingredient), row.item.name)) { Text(stringResource(R.string.recipe_edit_ingredient)) }
-                                    if (row.reason != IngredientReason.ON_LIST) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Checkbox(row.reason == IngredientReason.PANTRY, { onPantry(row.key, it) }, enabled = !state.busy)
-                                            Text(stringResource(R.string.recipe_usually_keep), style = MaterialTheme.typography.bodySmall)
-                                        }
+                            Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp)) {
+                                val selectable = !state.busy && row.reason != IngredientReason.ON_LIST
+                                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(index in state.selected, enabled = selectable, role = Role.Checkbox) { onToggle(index) },
+                                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Checkbox(index in state.selected, onCheckedChange = null, enabled = selectable)
+                                    Column(Modifier.weight(1f).padding(top = 8.dp)) {
+                                        Text(row.item.name, style = MaterialTheme.typography.bodyLarge)
+                                        Text(row.original, style = MaterialTheme.typography.bodySmall)
                                     }
+                                }
+                                Column(Modifier.padding(start = 36.dp)) {
+                                    TextButton(onClick = { editing = index to row.item }, enabled = !state.busy, modifier = Modifier.actionFor(stringResource(R.string.recipe_edit_ingredient), row.item.name)) { Text(stringResource(R.string.recipe_edit_ingredient)) }
+                                    if (row.reason != IngredientReason.ON_LIST) CheckRow(stringResource(R.string.recipe_usually_keep), row.reason == IngredientReason.PANTRY,
+                                        { onPantry(row.key, it) }, enabled = !state.busy, style = MaterialTheme.typography.bodySmall)
                                     row.item.quantity?.let { Text(quantityText(it), style = MaterialTheme.typography.labelMedium) }
                                     row.listed?.let { Text(stringResource(R.string.capture_listed, quantityText(it))) }
                                     row.shortfall?.let { Text(stringResource(R.string.capture_gap, quantityText(it))) }
@@ -247,15 +258,10 @@ fun RecipeImportSheet(state: RecipeUiState, onUrl: (String) -> Unit, onRead: () 
 }
 
 @Composable
-private fun EmojiQuantitySwitch(checked: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(stringResource(R.string.recipe_emoji_quantities))
-            Text(stringResource(R.string.recipe_emoji_quantities_help), style = MaterialTheme.typography.bodySmall)
-        }
-        Switch(checked, onChange, enabled = enabled)
+private fun EmojiQuantitySwitch(checked: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean) =
+    SwitchRow(stringResource(R.string.recipe_emoji_quantities), checked, onChange, enabled) {
+        Text(stringResource(R.string.recipe_emoji_quantities_help), style = MaterialTheme.typography.bodySmall)
     }
-}
 
 @Composable
 private fun recipeProblem(result: RecipeLoad.Failed): String {

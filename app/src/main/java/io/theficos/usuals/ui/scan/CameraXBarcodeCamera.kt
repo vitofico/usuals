@@ -9,6 +9,7 @@ import androidx.camera.core.CameraSelector
 import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview as CameraXPreview
+import androidx.camera.core.TorchState
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -24,14 +25,27 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.FlashlightOff
+import androidx.compose.material.icons.outlined.FlashlightOn
+import androidx.compose.material3.FilledIconToggleButton
+import androidx.compose.material3.Icon
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.Observer
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import io.theficos.usuals.R
 import io.theficos.usuals.capture.ScanAnalyzer
 import java.util.concurrent.Executor
 import java.util.concurrent.ExecutorService
@@ -69,18 +83,18 @@ class CameraXBarcodeCamera(context: Context, private val qrAccept: ((String) -> 
     /**
      * Asked of the package manager rather than of CameraX, because this is read
      * before the permission is offered and CameraX cannot answer without one.
-     * A phone that declares no camera is a phone where the permission dialog
-     * would buy the person nothing.
+     * A device that declares no back camera is one where the permission dialog
+     * would buy the person nothing: [CameraSession.bind] accepts no other.
      */
     override val isAvailable: Boolean =
-        appContext.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
+        appContext.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA)
 
     @Composable
     override fun Preview(onCode: (String) -> Unit, modifier: Modifier) {
         // Deliberately not `rememberSaveable`. A camera that would not start a
         // minute ago may well start now, and a rotation is a cheap moment to
         // find out.
-        var broken by remember { mutableStateOf(false) }
+        var broken by remember { mutableStateOf(!isAvailable) }
 
         if (broken) {
             CameraUnavailableNotice(modifier)
@@ -184,7 +198,8 @@ private fun CameraPreviewSurface(
     // A small label held close is out of focus range and a curved one glares,
     // so the person can tap to focus and pinch to zoom. Taps and pinches only:
     // a one-finger drag still scrolls the screen around the preview.
-    AndroidView(factory = { previewView }, modifier = modifier
+    Box(modifier) {
+      AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize()
         .pointerInput(previewView) { detectTapGestures { camera?.focusAt(previewView, it) } }
         .pointerInput(previewView) {
             awaitEachGesture {
@@ -198,6 +213,25 @@ private fun CameraPreviewSurface(
                 } while (event.changes.any { it.pressed })
             }
         })
+      // A QR code on another screen lights itself.
+      if (qrAccept == null) camera?.let { TorchToggle(it, Modifier.align(Alignment.BottomEnd).padding(4.dp)) }
+    }
+}
+
+/** Lights a dark cupboard. Follows the camera, which turns the torch off itself when it closes or the app is left. */
+@Composable
+internal fun TorchToggle(camera: Camera, modifier: Modifier = Modifier) {
+    if (!camera.cameraInfo.hasFlashUnit()) return
+    val owner = LocalLifecycleOwner.current
+    var lit by remember(camera) { mutableStateOf(false) }
+    DisposableEffect(camera, owner) {
+        val observer = Observer<Int> { lit = it == TorchState.ON }
+        camera.cameraInfo.torchState.observe(owner, observer)
+        onDispose { camera.cameraInfo.torchState.removeObserver(observer) }
+    }
+    FilledIconToggleButton(checked = lit, onCheckedChange = { camera.cameraControl.enableTorch(it) }, modifier = modifier) {
+        Icon(if (lit) Icons.Outlined.FlashlightOn else Icons.Outlined.FlashlightOff, stringResource(R.string.scan_torch))
+    }
 }
 
 private fun Camera.focusAt(view: PreviewView, at: Offset) {

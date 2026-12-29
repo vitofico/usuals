@@ -75,4 +75,24 @@ class RapidScanTest {
         assertThat(vm.state.value.scanNames).isEmpty()
         assertThat(confirmed).hasSize(1)
     }
+
+    @Test fun `a product that could not be added says so on its own offer until the next try`() = runTest(main.dispatcher) {
+        var fail = true
+        val scans = object : ScanStore {
+            override suspend fun lookup(gtin: Gtin) = ScanNameOffer(gtin, null, null, false)
+            override suspend fun add(offer: ScanNameOffer, name: String, quantity: io.theficos.usuals.model.Quantity?): ItemId {
+                if (fail) throw java.io.IOException()
+                return ItemId("scan")
+            }
+        }
+        val vm = ListViewModel(FakeItemStore(), LocalUtteranceParser(), FakeSpeechSource(false), scanStore = scans, compute = main.dispatcher)
+        vm.onScanned(milk)
+        vm.onConfirmScanName(milk, "Milk")
+        assertThat(vm.state.value.scanNames.single().addFailed).isTrue()
+        assertThat(vm.state.value.busy).isFalse()
+        fail = false
+        vm.onConfirmScanName(milk, "Milk")
+        assertThat(vm.state.value.scanNames).isEmpty()
+        assertThat(vm.state.value.lastScan).isEqualTo(ScanResult(milk, "Milk"))
+    }
 }

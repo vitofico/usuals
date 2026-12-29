@@ -956,7 +956,7 @@ private fun EmptyInstruction() {
                 io.theficos.usuals.ui.theme.BrandCollage(Modifier.size(width = 240.dp, height = artworkHeight).padding(bottom = 16.dp))
             }
             Text(stringResource(R.string.quiet_list_empty_title), style = MaterialTheme.typography.headlineSmall,
-                modifier = Modifier.padding(bottom = 8.dp),
+                modifier = Modifier.padding(bottom = 8.dp).semantics { heading() },
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             Text(stringResource(R.string.quiet_list_empty_help), style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -1035,7 +1035,7 @@ private fun ItemList(
         if (state.deferred.isNotEmpty()) {
             item(key = "deferred-heading") {
                 Column(Modifier.padding(20.dp)) {
-                    Text(stringResource(R.string.shopping_next_time), style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.shopping_next_time), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
                     Text(stringResource(R.string.shopping_next_time_help), style = MaterialTheme.typography.bodySmall)
                 }
             }
