@@ -405,8 +405,9 @@ function messageDialog(head, description, confirm, values = {}, cancel = closeDi
 // Without a limit a stalled connection would leave the start screen waiting for good, with no way to try again.
 const startupFetch = (path, cache) =>
   fetch(path, { credentials: "same-origin", cache, redirect: "error", signal: AbortSignal.timeout(15000) });
-async function localeLoad(language, active = () => true) {
-  const response = await startupFetch(`/locales/${language}.json`, "no-cache");
+const localeFetch = (language) => startupFetch(`/locales/${language}.json`, "no-cache");
+async function localeLoad(language, active = () => true, request = localeFetch(language)) {
+  const response = await request;
   requireThat(response.ok);
   const next = await response.json();
   if (!active()) return;
@@ -592,15 +593,16 @@ function appearanceDialog() {
     el("div", { class: "button-row" }, button(t("close"), closeDialog)),
   ));
 }
-async function loadAccount() {
+const accountRequest = () => Promise.all([api("/auth/config"), api("/api/me").then((value) => {
+  requireThat(value.user && value.user.id && value.csrfToken);
+  return value;
+}).catch((error) => {
+  if (error.code !== "unauthenticated") throw error;
+  return null;
+})]);
+async function loadAccount(request = accountRequest()) {
   const own = generation;
-  const [configuration, me] = await Promise.all([api("/auth/config"), api("/api/me").then((value) => {
-    requireThat(value.user && value.user.id && value.csrfToken);
-    return value;
-  }).catch((error) => {
-    if (error.code !== "unauthenticated") throw error;
-    return null;
-  })]);
+  const [configuration, me] = await request;
   if (own !== generation) return;
   config = configuration;
   account = me;
@@ -2308,7 +2310,13 @@ document.addEventListener("keydown", (event) => {
 });
 $("preferences").addEventListener("click", preferencesDialog);
 const startupLoading = [...$("content").childNodes];
+const localeCode = /^[a-z]{2}(?:-[A-Za-z0-9]{2,8})?$/;
 async function bootstrap() {
+  let saved = null;
+  try { saved = localStorage.getItem("usuals-language"); } catch {}
+  // None of these waits for another's answer. The inventory confirms the saved language before its texts are used.
+  const guess = localeCode.test(saved) ? saved : "en", texts = localeFetch(guess), signedIn = accountRequest();
+  for (const early of [texts, signedIn]) early.catch(() => {});
   let inventory = await startupFetch("/api/locale-inventory", "no-store");
   if (inventory.status === 404) inventory = await startupFetch("/locales.json", "no-store");
   requireThat(inventory.ok);
@@ -2316,16 +2324,12 @@ async function bootstrap() {
   availableLocales = inventoryRows.map(row => typeof row === "string" ? row : row.code);
   localeNames = Object.fromEntries(inventoryRows.filter(row => typeof row === "object").map(row => [row.code, row.nativeName]));
   requireThat(Array.isArray(availableLocales) && availableLocales.includes("en") &&
-    availableLocales.every((code) => /^[a-z]{2}(?:-[A-Za-z0-9]{2,8})?$/.test(code)));
-  let preferred = "en";
-  try {
-    const saved = localStorage.getItem("usuals-language");
-    if (availableLocales.includes(saved)) preferred = saved;
-  } catch {}
-  await localeLoad(preferred);
+    availableLocales.every((code) => localeCode.test(code)));
+  const preferred = availableLocales.includes(saved) ? saved : "en";
+  await localeLoad(preferred, undefined, preferred === guess ? texts : undefined);
   Promise.all([loadImportResources(), instanceInfo()]).catch(() => {});
   if (location.hash) history.replaceState(null, "", location.pathname + location.search);
-  await loadAccount();
+  await loadAccount(signedIn);
   if (signInFailure) { notice(signInFailure, true); signInFailure = null; }
   else if (!tutorialSeen && !pendingConnect && !pendingConnectionId && !config?.emailInvitations) tutorialDialog();
 }

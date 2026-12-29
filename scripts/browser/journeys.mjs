@@ -70,7 +70,7 @@ try {
         if (inventoryCalls === 1) return json(route, { code: "unavailable" }, 503);
         return json(route, [{ code: "en", nativeName: "English" }, { code: "it", nativeName: "Italiano" }, { code: "de", nativeName: "Deutsch" }]);
       }
-      if (pathname === "/locales/en.json") { catalogCalls++; if (catalogCalls === 1) return json(route, {}, 503); return route.continue(); }
+      if (pathname === "/locales/en.json") { catalogCalls++; if (catalogCalls === 2) return json(route, {}, 503); return route.continue(); }
       if (pathname === "/auth/config") return json(route, { enabled: true, localEnabled: true, oidcEnabled: false, directoryVisibility: "collaborators" });
       if (pathname === "/api/me") return json(route, { user: { id: isPeer ? "peer" : "me", name: isPeer ? "Other synthetic shopper" : "Synthetic shopper", username: isPeer ? "peer" : "synthetic", local: true }, csrfToken: "synthetic-csrf" });
       if (pathname === "/model-origins.json") return json(route, { origins: [] });
