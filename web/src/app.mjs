@@ -296,7 +296,7 @@ async function leaveAccount(message = null) {
   store = lists = feed = selected = notificationChoices = activity = session = null;
   ShoppingSession.forget(tabStore());
   clearActivity();
-  lastFinish = null; checks = new CheckQueue(); captureRequests.clear(); variants.clear();
+  lastFinish = null; checks = checkQueue(); captureRequests.clear(); variants.clear();
   additions = 0; guardUnload();
   captureInput.value = ""; captureScope = null; pickedOpen.clear();
   reviewProgress = null;
@@ -750,7 +750,7 @@ let archivedOpen = false;
 const pickedOpen = new Map();
 const captureRequests = new CaptureRequests();
 const variants = new Map();
-let captureScope = null, lastFinish = null, checks = new CheckQueue();
+let captureScope = null, lastFinish = null, checks = checkQueue();
 let reviewProgress = null;
 let session = null;
 // Additions from the moment they leave the field, including those that wait for an earlier action.
@@ -1499,25 +1499,31 @@ function quantityText({ quantity, unit }) {
 }
 /** Like the app, a row starts with a capital; the stored name keeps the person's own casing. */
 const displayName = (name) => name.replace(/^\p{Ll}/u, (first) => first.toUpperCase());
-function queueCheck(listId, row, checked) {
-  const own = generation, payload = check(row, checked, Date.now());
-  checks.enqueue(listId, row.id, async () => {
-    if (own !== generation || !store?.lists.has(listId)) return false;
+const queueCheck = (listId, row, checked) =>
+  checks.enqueue(listId, { id: row.id, name: row.facts.name, payload: check(row, checked, Date.now()) });
+/** The ticks of one signed-in account. */
+function checkQueue() {
+  const own = generation;
+  return new CheckQueue(async (listId, ticks) => {
+    if (own !== generation || !store?.lists.has(listId)) return [];
     try {
-      const result = await lists.apply(listId, "check", payload);
-      return !problem(result) && result.list.projection.rows[row.id]?.facts.checked === checked;
+      const sent = ticks.map(({ payload }) => intent(listId, "check", payload));
+      const { results, list } = await lists.send(listId, sent);
+      return ticks.map(({ id, payload }, index) => !problem({ results: results.filter((result) => result.id === sent[index].id), list }) &&
+        list.projection.rows[id]?.facts.checked === payload.checked);
     } catch (error) {
       if (own === generation && (selected === listId || error?.code === "unauthenticated")) failure(error);
-      return false;
+      return [];
     }
-  }, () => {
+  }, (listId, ticks) => {
     if (own !== generation) return;
     guardUnload();
     if (screen === "lists" && selected === listId) renderLists();
     dialogRefresh?.();
-    // The row is drawn again, and in shopping mode it is one labelled button, so its own text is never announced.
-    if (checks.failed(listId, row.id)) $("announcement").textContent = t("checkFailedNamed", { name: row.facts.name });
-    else if (checks.pending(listId, row.id)) $("announcement").textContent = "";
+    // The rows are drawn again, and in shopping mode each is one labelled button, so their own text is never announced.
+    const failed = ticks.filter(({ id }) => checks.failed(listId, id));
+    if (failed.length) $("announcement").textContent = failed.map(({ name }) => t("checkFailedNamed", { name })).join(" ");
+    else if (ticks.some(({ id }) => checks.pending(listId, id))) $("announcement").textContent = "";
   });
 }
 function itemNode(listId, row) {
