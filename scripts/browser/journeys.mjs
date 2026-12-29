@@ -305,7 +305,8 @@ try {
     const entries = page.locator(".whats-new-entry h3");
     await entries.first().waitFor();
     assert.deepEqual((await entries.allTextContents()).slice(0, 4), [
-      "Find your way around the store", "Buy the right amount", "Keep different products separate", "The Aegean palette",
+      "Write amounts your way", "Keep the screen on while you shop",
+      "Find your way around the store", "Buy the right amount",
     ]);
     await scan("whats-new");
     await page.locator(".whats-new-page > button").first().click();

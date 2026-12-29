@@ -60,10 +60,10 @@ class NotificationsScreenTest {
         controller.configure(enabled = true)
         compose.setContent { UsualsTheme { Column { NotificationsPanel(controller, null) } } }
         val blocked = compose.activity.getString(R.string.reminder_permission)
-        compose.onNodeWithText(blocked).assertExists()
+        compose.waitUntil { compose.onAllNodesWithText(blocked).fetchSemanticsNodes().isNotEmpty() }
         compose.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.STARTED)
         android.setNotificationsEnabled(true)
         compose.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
-        compose.onNodeWithText(blocked).assertDoesNotExist()
+        compose.waitUntil { compose.onAllNodesWithText(blocked).fetchSemanticsNodes().isEmpty() }
     }
 }
