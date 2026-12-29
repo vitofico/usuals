@@ -22,6 +22,13 @@ internal data class WebCaller(val session: String, val user: WebUser, val csrf: 
 internal data class WebLoginStart(val location: String, val browserToken: String) { override fun toString() = "WebLoginStart([redacted])" }
 internal data class WebLoginComplete(val token: String, val expires: Long) { override fun toString() = "WebLoginComplete([redacted])" }
 
+/** Signs [user] out everywhere: browsers, phones and connections that wait for approval. */
+internal fun revokeSignIns(c: Connection, user: String) {
+    c.execute("UPDATE web_session SET revoked=true WHERE user_id=?", id(user))
+    c.execute("UPDATE native_session SET revoked=true WHERE user_id=?", id(user))
+    c.execute("DELETE FROM connection_ticket WHERE user_id=?", id(user))
+}
+
 /** Browser accounts: sign-in, sessions and administration. Sessions slide to 30 days from use. */
 class WebIdentity internal constructor(
     val config: WebIdentityConfig,
@@ -174,9 +181,7 @@ class WebIdentity internal constructor(
         }
         expect(c.execute("UPDATE web_user SET disabled=? WHERE id=? AND (issuer=? OR issuer=?)", update.disabled, id(target), config.oidc?.issuer ?: "", if (config.localEnabled) WebIdentityConfig.LOCAL_ISSUER else "") == 1, "not_found", 404)
         if (update.disabled) {
-            c.execute("UPDATE web_session SET revoked=true WHERE user_id=?", id(target))
-            c.execute("UPDATE native_session SET revoked=true WHERE user_id=?", id(target))
-            c.execute("DELETE FROM connection_ticket WHERE user_id=?", id(target))
+            revokeSignIns(c, target)
         }
         c.query("SELECT ${userColumns()} FROM web_user WHERE id=?", id(target), read = ::user).single()
     }
@@ -189,9 +194,7 @@ class WebIdentity internal constructor(
     internal fun revokeUser(caller: WebCaller, target: String) = db.transaction { c ->
         expect(current(c, caller).user.admin, "forbidden", 403)
         expect(c.query("SELECT issuer FROM web_user WHERE id=? FOR UPDATE", id(target)) { config.accepts(it.getString(1)) }.singleOrNull() == true, "not_found", 404)
-        c.execute("UPDATE web_session SET revoked=true WHERE user_id=?", id(target))
-        c.execute("UPDATE native_session SET revoked=true WHERE user_id=?", id(target))
-        c.execute("DELETE FROM connection_ticket WHERE user_id=?", id(target))
+        revokeSignIns(c, target)
     }
     internal fun current(c: Connection, caller: WebCaller): WebCaller {
         accountRead(c)
