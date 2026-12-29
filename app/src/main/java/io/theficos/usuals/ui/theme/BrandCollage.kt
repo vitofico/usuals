@@ -45,6 +45,9 @@ private const val CutLetterHeaderOpacity = 0.62f
 internal const val CutLetterBackdropOpacity = 0.26f
 private const val CutLetterContinuationOpacity = 0.16f
 
+/** Draws the paper tile ahead of the first frame that needs it. */
+internal fun preparePaperGrain() { PaperGrain }
+
 /** One small, repeating alpha tile; pigment only fades, preserving its contrast bounds. */
 private val PaperGrain: ImageBitmap by lazy {
     val edge = 192

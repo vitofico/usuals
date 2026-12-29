@@ -89,7 +89,6 @@ class BasketOverviewTest {
             scanned(nova = NovaGroup.PROCESSED, nutri = NutriScore.C),
         ))
         assertThat(result.notFood).isEqualTo(4)
-        assertThat(result.foodItems).isEqualTo(1)
         assertThat(result.processing.eligible).isEqualTo(1)
         assertThat(result.processing.ultraProcessed).isEqualTo(0)
         assertThat(result.nutriScore.eligible).isEqualTo(1)
@@ -98,7 +97,7 @@ class BasketOverviewTest {
     @Test fun `does-not-apply products stay in the processing mix but leave the grade counts`() {
         val water = scanned(nova = NovaGroup.UNPROCESSED, notApplicable = true, category = Category.DRINKS)
         val result = overview(listOf(water, scanned(nutri = NutriScore.B)))
-        assertThat(result.foodItems).isEqualTo(2)
+        assertThat(result.processing.eligible).isEqualTo(2)
         assertThat(result.processing.unprocessed).isEqualTo(1)
         assertThat(result.nutriScore.eligible).isEqualTo(1)
         assertThat(result.nutriScore.known).isEqualTo(1)
@@ -128,14 +127,14 @@ class BasketOverviewTest {
             BasketLine("milk", "milk", Category.DAIRY, true, ProductQuality(novaGroup = NovaGroup.UNPROCESSED, nutriScore = NutriScore.A)),
             typed("bread", key = "bread"), typed("Bread", key = "bread"),
         ))
-        assertThat(result.foodItems).isEqualTo(2)
+        assertThat(result.processing.eligible).isEqualTo(2)
         assertThat(result.processing.unprocessed).isEqualTo(1)
         assertThat(result.nutriScore.counts.getValue(NutriScore.A)).isEqualTo(1)
     }
 
     @Test fun `an empty basket has nothing to show and nothing to divide by`() {
         val result = overview(emptyList())
-        assertThat(result.foodItems).isEqualTo(0)
+        assertThat(result.processing.eligible).isEqualTo(0)
         assertThat(result.processing.enough).isFalse()
         assertThat(result.processing.ultraShare.kind).isEqualTo(UltraShare.Kind.NONE)
         assertThat(result.nutriScore.enough).isFalse()

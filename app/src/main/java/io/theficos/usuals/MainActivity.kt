@@ -21,7 +21,9 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.theficos.usuals.di.ServiceLocator
 import io.theficos.usuals.widget.EXTRA_OPEN_LIST
+import io.theficos.usuals.ui.theme.BackgroundStyle
 import io.theficos.usuals.ui.theme.UsualsTheme
+import io.theficos.usuals.ui.theme.preparePaperGrain
 
 /**
  * The only activity.
@@ -90,6 +92,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ServiceLocator.init(applicationContext)
+        if (ServiceLocator.themePreferences.backgroundStyle.value == BackgroundStyle.ARTWORK) lifecycleScope.launch(Dispatchers.Default) { preparePaperGrain() }
         ServiceLocator.widgetUpdater.start()
         lifecycleScope.launch(Dispatchers.IO) { runCatching { ServiceLocator.reminders.reconcile() } }
         shareConsumed = shareConsumedIn(savedInstanceState)

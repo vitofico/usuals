@@ -171,6 +171,8 @@ class LocalReplica(private val database: UsualsDatabase, private val reducer: Re
     /** Pending intents in submission order. One whose id was accepted with other contents waits for review instead. */
     suspend fun pendingIntents(list: String, limit: Int): List<Intent> = database.withTransaction {
         val dao = database.syncDao()
+        val queued = dao.unacknowledged(list)
+        if (queued.isEmpty()) return@withTransaction emptyList()
         val dismissed = dao.dismissals(list).toSet()
         val accepted = stored(list, optimistic = false)?.seen.orEmpty()
         val blocked = dao.failures(list).flatMap { failed ->
@@ -178,7 +180,7 @@ class LocalReplica(private val database: UsualsDatabase, private val reducer: Re
             listOf(source.id) + producedIds(source.payload)
         }.toMutableSet()
         buildList {
-            for (record in dao.unacknowledged(list)) {
+            for (record in queued) {
                 val source = json.decodeFromString<Intent>(record.command)
                 if (record.intentId in dismissed || (accepted[source.id] != null && accepted[source.id] != source)) continue
                 if (references(source.payload, blocked)) {
@@ -356,8 +358,9 @@ class LocalReplica(private val database: UsualsDatabase, private val reducer: Re
         if (newer) lists.update(updated)
         val optimistic = rebase(server.id, confirmed)
         materialize(server.id, before, optimistic)
-        if (newer || saved == null) save(server.id, optimistic = false, json.encodeToString(confirmed))
-        save(server.id, optimistic = true, json.encodeToString(optimistic))
+        val encoded = json.encodeToString(optimistic)
+        if (newer || saved == null) save(server.id, optimistic = false, if (confirmed === optimistic) encoded else json.encodeToString(confirmed))
+        save(server.id, optimistic = true, encoded, optimistic)
         // Settled intents leave the outbox, except those a conflict still shows; the newest stay as far back as the server remembers.
         database.syncDao().prune(server.id, listOf(confirmed, optimistic).flatMap { it.conflicts.keys + it.rejected.keys }.toSet(), Reducer.RESEND_HORIZON)
     }

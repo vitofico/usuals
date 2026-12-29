@@ -305,10 +305,9 @@ class ItemRepository(
         if (payloads.isNotEmpty()) replica.submitAll(scope, "preference", payloads)
         database.historyDao().saveLocalPreferences(values.map { LocalPreferenceEntity(scope, it.key, it.muted, it.snoozedUntil) })
     }
-    internal suspend fun saveAlias(value: ItemAliasEntity, version: ListVersion? = null): Boolean = database.withTransaction {
-        if (version != null) require(version.list == value.listId)
+    internal suspend fun saveAlias(value: ItemAliasEntity): Boolean = database.withTransaction {
         val result = replica.submitTo(value.listId, "alias", buildJsonObject {
-            put("expected", (if (version != null) version.aliasRevision else replica.projection(value.listId).aliasRevision)?.let(::JsonPrimitive) ?: JsonNull)
+            put("expected", replica.projection(value.listId).aliasRevision?.let(::JsonPrimitive) ?: JsonNull)
             put("delta", buildJsonObject { put(value.fromKey, value.toKey) })
         })
         require(result.outcome in setOf(Outcome.APPLIED, Outcome.CONFLICT))

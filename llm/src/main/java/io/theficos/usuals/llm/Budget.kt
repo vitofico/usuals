@@ -45,7 +45,6 @@ class ModelBudget(
 
     companion object {
         const val DEFAULT_DAILY_CALL_CEILING = 200
-        const val DISABLED = 0
         private const val MILLIS_PER_DAY = 86_400_000L
     }
 }

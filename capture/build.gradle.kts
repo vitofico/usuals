@@ -18,7 +18,6 @@ android {
 dependencies {
     api(project(":core:model"))
     api(project(":core:parse"))
-    implementation(libs.androidx.core.ktx)
     api(libs.zxing.core)
     implementation(libs.androidx.camera.core)
 

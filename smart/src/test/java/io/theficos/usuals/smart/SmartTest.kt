@@ -71,6 +71,17 @@ class SmartTest {
         assertThat(CategoryClassifier(listOf(pack)).classify("latte")).isEqualTo(Category.DAIRY)
     }
 
+    @Test fun `the longest phrase decides and a shared phrase keeps the earlier category`() {
+        val classifier = CategoryClassifier(listOf(
+            InputLanguage.read("category.PRODUCE=peas\ncategory.FROZEN=frozen peas\ncategory.DAIRY=oat milk\n".reader()),
+            InputLanguage.read("category.DRINKS=oat milk\n".reader()),
+        ))
+        assertThat(classifier.classify("2 bags of frozen peas")).isEqualTo(Category.FROZEN)
+        assertThat(classifier.classify("Peasant bread")).isEqualTo(Category.OTHER)
+        assertThat(classifier.classify("oat milk")).isEqualTo(Category.DAIRY)
+        assertThat(CategoryClassifier(emptyList()).classify("oat milk")).isEqualTo(Category.OTHER)
+    }
+
     @Test fun `repeat rules respect the day boundary and active items`() {
         val preference = ItemPreference("milk", repeatEveryDays = 21)
         val noPurchases = HistorySnapshot(preferences = listOf(preference))

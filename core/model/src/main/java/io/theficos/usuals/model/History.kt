@@ -42,7 +42,4 @@ data class FinishedTrip(val trip: Trip, val count: Int, val agedOut: Int = 0)
 /** One transactionally consistent local list projection. */
 data class ShoppingSnapshot(val listId: String = "", val items: List<Item> = emptyList(), val history: HistorySnapshot = HistorySnapshot(),
     // A revision-only acknowledgement must still emit through StateFlow equality.
-    val revisions: Map<ItemId, ItemVersion> = items.mapNotNull { item -> item.version?.let { item.id to it } }.toMap(),
-    val listVersion: ListVersion? = null)
-
-data class ListVersion(val list: String, val aliasRevision: String?)
+    val revisions: Map<ItemId, ItemVersion> = items.mapNotNull { item -> item.version?.let { item.id to it } }.toMap())

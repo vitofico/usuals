@@ -3,6 +3,7 @@ package io.theficos.usuals
 import androidx.test.platform.app.InstrumentationRegistry
 import android.system.Os
 import io.theficos.usuals.auth.*
+import io.theficos.usuals.di.VaultSyncStateStore
 import io.theficos.usuals.sync.*
 import java.io.File
 import java.security.KeyStore
@@ -48,5 +49,21 @@ class SyncVaultDeviceTest {
         assertNull(vault.get("client"))
         vault.put("client", "fresh-private-state")
         assertFalse(File(directory, "keys.v1").readBytes().contentEquals(before))
+    }
+    @Test fun theAccountStateIsKeptOnceReadButNeverAfterAFailedRead() = isolated { name, _ ->
+        val alias = "usuals_sync_wrap_v1_$name"
+        val keys = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val signedIn = VaultSyncStateStore(context, SyncVault(context, name)).update { it.copy(requiresUploadApproval = true) }
+        val store = VaultSyncStateStore(context, SyncVault(context, name))
+        assertEquals(signedIn, store.read())
+        keys.deleteEntry(alias)
+        assertEquals(signedIn, store.read())
+        // A store that could not open the vault reads as signed out, and sees the state written once it recovers.
+        val locked = VaultSyncStateStore(context, SyncVault(context, name))
+        assertEquals(ClientState(), locked.read())
+        locked.prune()
+        assertEquals(ClientState(), locked.read())
+        assertEquals(signedIn, locked.update { signedIn })
+        assertEquals(signedIn, locked.read())
     }
 }

@@ -28,9 +28,10 @@ import io.theficos.usuals.model.Quantity
  * strange speech-recogniser result loses the thing the person just said.
  */
 class LocalUtteranceParser(
-    packs: List<InputLanguage> = InputLanguages.available,
+    packs: List<InputLanguage>? = null,
 ) : UtteranceParser {
-    private val grammar = InputGrammar(packs)
+    /** Built on first use, so starting the app does not wait for the language packs. */
+    private val grammar by lazy { InputGrammar(packs ?: InputLanguages.available) }
 
     override fun parse(utterance: String): List<ParsedItem> = parseCapture(utterance).items
 

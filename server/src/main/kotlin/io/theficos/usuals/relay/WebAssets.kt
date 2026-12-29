@@ -2,8 +2,12 @@ package io.theficos.usuals.relay
 
 import io.ktor.http.*
 import io.ktor.server.application.*
+import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
+import io.theficos.usuals.sync.Wire
+import java.io.ByteArrayOutputStream
+import java.util.zip.GZIPOutputStream
 
 /** Only packaged browser assets are public. Never fall back to HTML for API paths. */
 internal fun Route.webAssets(models: BrowserModels = BrowserModels()) {
@@ -54,27 +58,31 @@ private suspend fun ApplicationCall.browserAsset(path: String, models: BrowserMo
         response.headers.append(HttpHeaders.CacheControl, "private, no-cache")
         response.headers.append(HttpHeaders.ETag, asset.tag)
         if (request.headers[HttpHeaders.IfNoneMatch]?.split(',')?.any {
-                it.trim().removePrefix("W/") == asset.tag || it.trim() == "*"
+                it.trim() == asset.tag || it.trim() == "*"
             } == true) {
             respond(HttpStatusCode.NotModified)
             return
         }
     }
-    respondBytes(asset.bytes, requireNotNull(type))
+    response.headers.append(HttpHeaders.Vary, HttpHeaders.AcceptEncoding)
+    val gzip = asset.gzip.takeIf { request.acceptEncodingItems().any { it.value == "gzip" && it.quality > 0 } }
+    if (gzip != null) response.headers.append(HttpHeaders.ContentEncoding, "gzip")
+    respondBytes(gzip ?: asset.bytes, requireNotNull(type))
 }
 
-
-// Concurrent requests share the finite packaged bytes instead of allocating a font per request.
+// Concurrent requests share the finite packaged bytes, compressed once, instead of allocating a font per request.
 private object BrowserAssetCache {
-    class Asset(val bytes: ByteArray, val tag: String?)
+    class Asset(val bytes: ByteArray, val gzip: ByteArray, val tag: String?)
     private val files = mutableMapOf<String, Asset>()
     @Synchronized fun read(path: String): Asset? {
         files[path]?.let { return it }
         val stream = javaClass.getResourceAsStream("/web/$path") ?: return null
         val bytes = stream.use { it.readNBytes(2 * 1024 * 1024 + 1) }
         if (bytes.size > 2 * 1024 * 1024) return null
-        val tag = if (path == "assets/manrope.ttf" || path == "assets/mark.svg")
-            "\"${io.theficos.usuals.sync.Wire.hash(bytes)}\"" else null
-        return Asset(bytes, tag).also { files[path] = it }
+        // Browsers revalidate every file, so an upgrade never mixes modules. The page itself carries the content
+        // security policy and is always read again. The tag is weak because both encodings share it.
+        val tag = if (path == "index.html") null else "W/\"${Wire.hash(bytes)}\""
+        val gzip = ByteArrayOutputStream().also { out -> GZIPOutputStream(out).use { it.write(bytes) } }.toByteArray()
+        return Asset(bytes, gzip, tag).also { files[path] = it }
     }
 }

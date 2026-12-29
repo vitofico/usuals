@@ -239,7 +239,7 @@ class HistoryViewModelTest {
 
         enabled = true
         val overview = HistoryViewModel(store, basket = basket, workDispatcher = main.dispatcher).state.value.baskets.getValue("trip")
-        assertThat(overview.foodItems).isEqualTo(2)
+        assertThat(overview.processing.eligible).isEqualTo(2)
         assertThat(overview.notFood).isEqualTo(1)
         assertThat(overview.processing.unprocessed).isEqualTo(2)
         assertThat(overview.processing.freshProduce).isEqualTo(1)

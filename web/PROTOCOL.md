@@ -26,7 +26,8 @@ never stops the app from starting.
 ## Transport
 
 - Same-origin `fetch` only, with the session cookie, `redirect: "error"` and
-  `cache: "no-store"`. No credential, secret or token is placed in a URL, log or
+  `cache: "no-store"`; only the packaged language catalog is revalidated instead.
+  No credential, secret or token is placed in a URL, log or
   browser storage.
 - Mutations send `Content-Type: application/json` and `X-CSRF-Token` from
   `GET /api/me`; the browser adds `Origin` itself.

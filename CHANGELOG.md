@@ -1,5 +1,12 @@
 # Changelog
 
+## Faster opening and lighter lists
+
+- The browser app opens with far less data. Files are compressed, reused between
+  visits after a quick check with the server, and requested together.
+- Grouping a list by category takes a fraction of the work on Android and the web,
+  so ticking items stays smooth on long lists.
+
 ## Adding items and finishing a shared shop
 
 - Android has a shortcut for typing an item, a text sharing preview and a
