@@ -6,6 +6,8 @@ import kotlinx.serialization.encodeToString
 import java.security.MessageDigest
 import java.sql.Connection
 import java.util.UUID
+import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
 
 @Serializable internal data class SendInvitation(val email: String, val locale: String = "en")
 @Serializable internal data class InvitationView(val id: String, val email: String, val state: String, val delivery: String, val expiresAt: Long, val resendAt: Long, val senderId: String)
@@ -26,6 +28,9 @@ internal class Invitations(private val relay: Relay, private val config: WebIden
     private val cipher = relay.cipher
     @Volatile private var stopped = false
     private var worker: Thread? = null
+    /** Mail that this process queued and committed. The worker sends it at once; the poll finds retries and other replicas' mail. */
+    private val queued = Semaphore(0)
+    private var cleaned = 0L
     /** Set from the first failed delivery until one succeeds, so an outage writes one line and not one per invitation. */
     private var failing = false
     private val lifetime = 7L * 86400000
@@ -80,7 +85,7 @@ internal class Invitations(private val relay: Relay, private val config: WebIden
                 id(invitation), id(caller.user.id), list?.let(::id), email, digest(token), now, now + lifetime, now, locale,
                 sealed(invitation, token, email, caller.user.displayName.ifBlank { caller.user.email ?: "" }, locale), now)
             find(c, invitation)!!.view(now)
-        }
+        }.also { queued.release() }
     }
     fun page(caller: WebCaller, list: String?, verify: (Connection) -> Unit): InvitationPage = db.transaction { c ->
         verify(c)
@@ -106,7 +111,7 @@ internal class Invitations(private val relay: Relay, private val config: WebIden
                     digest(token), sealed(row.id, token, row.email, senderName(c, row.sender), row.locale), clock(), clock(), clock() + lifetime, id(row.id))
             } else c.execute("UPDATE email_invitation SET state='revoked',delivery='cancelled',mail_cipher=NULL WHERE id=?", id(row.id))
             find(c, invitation)!!.view(clock())
-        }
+        }.also { if (resend) queued.release() }
     }
     fun challenge(ip: String): InvitationStart {
         relay.auth.limit("invitation:context:$ip", 20)
@@ -190,7 +195,7 @@ internal class Invitations(private val relay: Relay, private val config: WebIden
     }
     /** Locked outbox row across a bounded SMTP attempt: replicas skip it; SMTP retries can duplicate mail, never access. */
     fun deliverOne(): Boolean = db.transaction { c ->
-        clean(c)
+        if (clock() - cleaned >= 3600000) { clean(c); cleaned = clock() }
         val item = c.query("SELECT id,mail_cipher,attempts FROM email_invitation WHERE delivery='queued' AND next_attempt<=? ORDER BY next_attempt,id LIMIT 1 FOR UPDATE SKIP LOCKED", clock()) {
             Triple(it.getObject(1).toString(), it.getBytes(2), it.getInt(3))
         }.singleOrNull() ?: return@transaction false
@@ -212,7 +217,7 @@ internal class Invitations(private val relay: Relay, private val config: WebIden
     }
     fun start() {
         check(worker == null)
-        worker = Thread({ while (!stopped) { try { if (!deliverOne()) Thread.sleep(1000) } catch (_: InterruptedException) { break } catch (error: Exception) { failures.record(error); try { Thread.sleep(2000) } catch (_: InterruptedException) { break } } } }, "invitation-outbox").apply { isDaemon = true; start() }
+        worker = Thread({ while (!stopped) { try { queued.drainPermits(); if (!deliverOne()) queued.tryAcquire(30, TimeUnit.SECONDS) } catch (_: InterruptedException) { break } catch (error: Exception) { failures.record(error); try { Thread.sleep(2000) } catch (_: InterruptedException) { break } } } }, "invitation-outbox").apply { isDaemon = true; start() }
     }
     override fun close() { stopped = true; worker?.interrupt(); mail.close() }
 }
