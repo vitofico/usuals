@@ -119,8 +119,8 @@ class RowFactsListTest {
         )
         val vm = vm(facts)
         val rows = vm.state.value.pending.associate { it.rawName to it.allergens }
-        assertThat(rows["milk"]).isEqualTo(AllergenMatch(contains = listOf("en:milk"), allergensStated = true))
-        assertThat(rows["pesto"]).isEqualTo(AllergenMatch(listOf("en:milk"), listOf("en:nuts"), allergensStated = true))
+        assertThat(rows["milk"]).isEqualTo(AllergenMatch(contains = listOf("en:milk")))
+        assertThat(rows["pesto"]).isEqualTo(AllergenMatch(listOf("en:milk"), listOf("en:nuts")))
         assertThat(rows["beer"]).isNull()
         assertThat(rows["bread"]).isNull()
         facts.cache.value = mapOf(milk to ProductQuality(allergens = emptyList()))

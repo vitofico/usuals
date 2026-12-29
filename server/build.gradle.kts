@@ -22,7 +22,6 @@ dependencies {
     implementation(libs.relay.hikari)
     implementation(libs.relay.mail)
     testImplementation(libs.relay.ktor.test)
-    testImplementation(project(":core:parse"))
     testImplementation(libs.junit)
     testImplementation(libs.truth)
 }

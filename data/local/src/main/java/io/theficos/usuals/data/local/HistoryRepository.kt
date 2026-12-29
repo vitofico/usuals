@@ -11,7 +11,6 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import androidx.sqlite.db.SimpleSQLiteQuery
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.*
 import io.theficos.usuals.sync.*
 import java.util.UUID
@@ -33,9 +32,7 @@ class HistoryRepository(
             emit(database.withTransaction {
                 val scope = listId()
                 val rows = items.items(scope)
-                val token = rows.firstOrNull()?.version?.let { ListVersion(scope, it.aliasRevision) }
-                    ?: ListVersion(scope, replica.projection(scope).aliasRevision)
-                ShoppingSnapshot(scope, rows, history.read(scope), listVersion = token)
+                ShoppingSnapshot(scope, rows, history.read(scope))
             })
         }
     }
@@ -108,7 +105,7 @@ class HistoryRepository(
     }
 
     suspend fun savePreference(value: ItemPreference, version: ItemVersion? = null) = items.savePreference(value.entity().copy(listId = listId()), version)
-    suspend fun saveAlias(value: ItemAlias, version: ListVersion? = null) = items.saveAlias(ItemAliasEntity(value.fromKey, value.toKey, listId()), version)
+    suspend fun saveAlias(value: ItemAlias) = items.saveAlias(ItemAliasEntity(value.fromKey, value.toKey, listId()))
 
     suspend fun exportJson(): String = exportDocument().toString().also(ShoppingArchiveContract::checkSize)
     suspend fun exportDocument(): JsonObject {

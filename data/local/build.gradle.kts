@@ -29,7 +29,6 @@ dependencies {
     implementation(project(":sync"))
     implementation(project(":enrich"))
     implementation(project(":core:parse"))
-    implementation(libs.androidx.core.ktx)
     implementation(libs.kotlinx.coroutines.android)
     api(libs.room.runtime)
     api(libs.room.ktx)
@@ -41,7 +40,6 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.turbine)
     testImplementation(libs.androidx.test.core)
-    testImplementation(libs.room.testing)
 }
 
 // Room also exports schemas outside the build directory. Recreate them on CI cache hits.

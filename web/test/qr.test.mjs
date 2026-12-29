@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { qrMatrix } from "../src/qr.mjs";
-import jsQR from "../src/vendor/jsqr.mjs";
+import jsQR from "./vendor/jsqr.mjs";
 import { b64 } from "../src/wire.mjs";
 
 function pixels(matrix, scale = 4) {

@@ -3,9 +3,7 @@ package io.theficos.usuals.smart
 import io.theficos.usuals.model.*
 import io.theficos.usuals.parse.ItemIdentity
 
-data class ReplayScore(val hits: Int, val slots: Int, val shown: Int = slots, val firstThree: Int = 0) {
-    val precisionAtSix: Double get() = if (slots == 0) 0.0 else hits.toDouble() / slots
-}
+data class ReplayScore(val hits: Int, val slots: Int, val shown: Int = slots, val firstThree: Int = 0)
 
 data class CompanionScore(val slots: Int, val shown: Int, val hits: Int, val review: Int, val lastTrip: Int, val staples: Int) {
     val improves: Boolean get() = shown >= 8 && hits > maxOf(review, lastTrip, staples)
@@ -32,7 +30,7 @@ private class Score {
 }
 
 /** A local replay experiment. A pair needs support on three shops and lift over ordinary popularity. */
-internal data class Companion(val anchor: String, val key: String, val together: Int, val anchorTrips: Int)
+internal data class Companion(val anchor: String, val key: String, val together: Int)
 
 internal fun companionFor(anchor: String, shops: List<Set<String>>, eligible: List<String>, present: Set<String>): Companion? {
     if (shops.size < 6 || anchor !in present) return null
@@ -42,7 +40,7 @@ internal fun companionFor(anchor: String, shops: List<Set<String>>, eligible: Li
         val both = withAnchor.count { key in it }
         val usual = shops.count { key in it }
         if (both < 3 || both * 4 < withAnchor.size * 3 || both.toLong() * shops.size * 4 <= usual.toLong() * withAnchor.size * 5) null
-        else Companion(anchor, key, both, withAnchor.size)
+        else Companion(anchor, key, both)
     }.maxByOrNull { it.together }
 }
 

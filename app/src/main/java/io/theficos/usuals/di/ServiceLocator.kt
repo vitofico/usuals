@@ -12,8 +12,6 @@ import io.theficos.usuals.enrich.*
 import io.theficos.usuals.smart.BarcodeCategories
 import io.theficos.usuals.ui.scan.ScanStore
 import io.theficos.usuals.ui.history.HistoryStore
-import io.theficos.usuals.ui.history.PromptMemory
-import io.theficos.usuals.llm.LlmClient
 import io.theficos.usuals.llm.ModelBudget
 import io.theficos.usuals.parse.LocalUtteranceParser
 import io.theficos.usuals.parse.InputLanguages
@@ -66,8 +64,6 @@ object ServiceLocator {
     fun init(context: Context) {
         if (application == null) application = context.applicationContext
     }
-
-    val appContext: Context get() = context
 
     private val context: Context
         get() = requireNotNull(application) { "ServiceLocator.init(context) has not been called" }

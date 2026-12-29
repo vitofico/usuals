@@ -72,7 +72,7 @@ class SuggestionTest {
     @Test fun `companion needs repeated evidence above popularity and only one revealed item`() {
         val shops = List(3) { setOf("bread", "jam", "milk") } + List(3) { setOf("milk") }
         val eligible = listOf("milk", "jam")
-        assertThat(companionFor("bread", shops, eligible, setOf("bread"))).isEqualTo(Companion("bread", "jam", 3, 3))
+        assertThat(companionFor("bread", shops, eligible, setOf("bread"))).isEqualTo(Companion("bread", "jam", 3))
         assertThat(companionFor("bread", shops.take(3), eligible, setOf("bread"))).isNull()
         assertThat(companionFor("bread", shops, eligible, setOf("bread", "jam"))).isNull()
         val history = facts(shops.map { it.toList() } + listOf(listOf("bread", "jam")))

@@ -1,8 +1,6 @@
 package io.theficos.usuals.relay
 
 import com.sun.net.httpserver.HttpServer
-import com.zaxxer.hikari.HikariDataSource
-import java.lang.management.ManagementFactory
 import java.net.InetSocketAddress
 import java.util.concurrent.atomic.AtomicLong
 

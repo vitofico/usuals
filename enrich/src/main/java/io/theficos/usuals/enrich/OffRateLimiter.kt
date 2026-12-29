@@ -177,10 +177,7 @@ class OffRateLimiter(
         /** OFF's documented ceiling for product reads from one address. */
         const val PRODUCT_READS_PER_MINUTE: Int = 15
 
-        /** OFF's documented ceiling for searches, lower because a search costs them more. */
-        const val SEARCHES_PER_MINUTE: Int = 10
-
-        /** The window both of those ceilings are counted over. */
+        /** The window that ceiling is counted over. */
         const val ONE_MINUTE_MILLIS: Long = 60_000
 
         /**

@@ -38,11 +38,10 @@ Additional runtime components:
   - Zip4j 2.12.0 (Apache-2.0), used by Android to read and write optional
     passphrase-protected shopping archives. https://github.com/srikanth-lingala/zip4j
 
-Additional code included in the web assets:
+Additional code used only by the web tests:
 
-  - jsQR 1.4.0 (Apache-2.0) is used only in QR tests as an independent decoder.
-    The browser generates phone codes with Nayuki. The jsQR license is included
-    with the web assets.
+  - jsQR 1.4.0 (Apache-2.0), an independent decoder for the QR tests. It is not
+    part of the packaged web client. Its license is next to it in web/test/vendor.
 
 Optional Open Food Facts data is attributed in the product sheet under ODbL.
 Product records are fetched by the device after opt-in and are not bundled as

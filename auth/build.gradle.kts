@@ -20,9 +20,7 @@ dependencies {
     api(project(":core:model"))
     implementation(project(":sync"))
     implementation(libs.kotlinx.serialization.json)
-    implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.security.crypto)
-    implementation(libs.kotlinx.coroutines.android)
 
     testImplementation(libs.junit)
     testImplementation(libs.truth)

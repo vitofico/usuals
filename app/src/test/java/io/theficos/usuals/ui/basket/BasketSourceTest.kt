@@ -42,7 +42,7 @@ class BasketSourceTest {
         val overview = source.forList(listOf(item("milk"), item("cola", cola), item("crisps", unknown), item("tomatoes")), history)
 
         assertThat(asked).containsExactly(setOf(milk, cola, unknown))
-        assertThat(overview.foodItems).isEqualTo(4)
+        assertThat(overview.processing.eligible).isEqualTo(4)
         // Remembered milk, scanned cola and produce by name; the crisps' barcode has nothing saved.
         assertThat(overview.processing.unprocessed).isEqualTo(2)
         assertThat(overview.processing.freshProduce).isEqualTo(1)

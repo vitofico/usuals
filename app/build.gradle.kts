@@ -79,7 +79,6 @@ dependencies {
     implementation(project(":sync"))
     implementation(libs.okhttp)
     implementation(libs.work.runtime.ktx)
-    implementation(libs.zxing.core)
     implementation(project(":recipe"))
     implementation(project(":auth"))
     implementation(project(":enrich"))
@@ -94,7 +93,6 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.zip4j)
-    implementation(libs.androidx.security.crypto)
 
     // CameraX lives here as well as in :capture, deliberately.
     //
@@ -115,7 +113,6 @@ dependencies {
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
-    implementation(libs.compose.ui.tooling.preview)
     implementation(libs.compose.material3)
     implementation(libs.compose.material.icons.extended)
     debugImplementation(libs.compose.ui.tooling)
@@ -123,7 +120,6 @@ dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.2")
 
     androidTestImplementation(libs.androidx.test.runner)
-    androidTestImplementation(libs.androidx.test.junit)
     androidTestImplementation(libs.junit)
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.ui.test.junit4)
@@ -135,7 +131,6 @@ dependencies {
     testImplementation(libs.robolectric)
     testImplementation(project(":testing"))
     testImplementation(libs.kotlinx.coroutines.test)
-    testImplementation(libs.turbine)
     testImplementation(libs.androidx.test.core)
 
     // Compose screen tests run under Robolectric so `scripts/dgradle test`

@@ -30,8 +30,6 @@ data class BasketLine(
  * items to be shown at all.
  */
 data class BasketOverview(
-    /** Distinct food items: everything except household, personal care and non-food products. */
-    val foodItems: Int,
     val notFood: Int,
     val processing: ProcessingMix,
     val nutriScore: GradeCounts,
@@ -45,7 +43,7 @@ data class ProcessingMix(
     /** NOVA 2 and 3: culinary ingredients and processed foods read the same at basket level. */
     val processed: Int = 0,
     val ultraProcessed: Int = 0,
-    /** Every food item, known or not. */
+    /** Every distinct food item, known or not. Household, personal care and non-food products are left out. */
     val eligible: Int = 0,
 ) {
     val known: Int get() = unprocessed + processed + ultraProcessed
@@ -123,7 +121,6 @@ fun basketOverview(lines: List<BasketLine>, isProduceName: (String) -> Boolean):
         line.quality?.nutriScore?.let { grades[it] = grades.getValue(it) + 1 }
     }
     return BasketOverview(
-        foodItems = food.size,
         notFood = notFood.size,
         processing = ProcessingMix(unprocessed, fresh, processed, ultra, food.size),
         nutriScore = GradeCounts(grades.toMap(), gradeEligible),
