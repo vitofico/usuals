@@ -142,7 +142,34 @@ class WebIdentityTest {
         val loggedOut = browser.post("/auth/logout") { header(HttpHeaders.Cookie, session); header(HttpHeaders.Origin, f.origin); header("X-CSRF-Token", csrf) }
         assertThat(loggedOut.status.value).isEqualTo(204)
         assertThat(browser.get("/api/me") { header(HttpHeaders.Cookie, session) }.status.value).isEqualTo(401)
-        assertThat(browser.get("/auth/callback?state=${query.getValue("state")}&code=synthetic-code") { header(HttpHeaders.Cookie, loginCookie.substringBefore(';')) }.status.value).isEqualTo(401)
+        assertThat(browser.get("/auth/callback?state=${query.getValue("state")}&code=synthetic-code") { header(HttpHeaders.Cookie, loginCookie.substringBefore(';')) }.headers[HttpHeaders.Location]).isEqualTo("/?signin=expired")
+    }
+    @Test fun aFailedSignInReturnsToTheAppWithItsReasonAndUnknownCallbackParametersAreIgnored() = testApplication {
+        application { relayModule(Relay(db, identity, auth, f.relay.cipher), webIdentity = web) }
+        val browser = createClient { followRedirects = false }
+        suspend fun begin(): Pair<String, String> {
+            val start = browser.get("/auth/login"); val query = OidcFixture.query(start.headers[HttpHeaders.Location]!!); provider.nonce = query.getValue("nonce")
+            return query.getValue("state") to start.headers.getAll(HttpHeaders.SetCookie)!!.single().substringBefore(';')
+        }
+        suspend fun callback(query: String, cookie: String) = browser.get("/auth/callback?$query") { header(HttpHeaders.Cookie, cookie) }
+        fun failed(response: HttpResponse, reason: String) {
+            assertThat(response.status.value).isEqualTo(302)
+            assertThat(response.headers[HttpHeaders.Location]).isEqualTo("/?signin=$reason")
+            assertThat(response.headers[HttpHeaders.CacheControl]).isEqualTo("no-store")
+            assertThat(response.headers.getAll(HttpHeaders.SetCookie).orEmpty().none { "usuals-session" in it }).isTrue()
+        }
+        val (state, cookie) = begin()
+        failed(callback("error=access_denied&state=$state", cookie), "cancelled")
+        failed(callback("error=server_error&state=$state", cookie), "unavailable")
+        failed(callback("state=$state&state=$state&code=synthetic-code", cookie), "expired")
+        failed(callback("state=$state&code=synthetic-code&iss=https://other.example", cookie), "expired")
+        val signedIn = callback("state=$state&code=synthetic-code&scope=openid&authuser=0", cookie)
+        assertThat(signedIn.headers[HttpHeaders.Location]).isEqualTo("/")
+        assertThat(signedIn.headers.getAll(HttpHeaders.SetCookie)!!.any { it.startsWith("__Host-usuals-session=") }).isTrue()
+        db.transaction { it.execute("UPDATE web_user SET disabled=true") }
+        val (again, binding) = begin()
+        failed(callback("state=$again&code=synthetic-code", binding), "forbidden")
+        failed(browser.get("/auth/register"), "unavailable")
     }
     @Test fun withoutAccountsNoAccountOrListRoutesExist() = testApplication {
         application { relayModule(f.relay) }
@@ -155,16 +182,19 @@ class WebIdentityTest {
         val slow = OidcTransport { url, form, basic ->
             entered.countDown(); check(release.await(10, TimeUnit.SECONDS)); provider.transport.json(url, form, basic)
         }
-        val isolated = WebIdentity(provider.config(), db, auth, OidcClient(provider.config(), slow) { now }) { now }
+        val mail = MailConfiguration("mailpit", 1025, "usuals@example.test", startTls = false, local = true)
+        val configuration = WebIdentityConfig(f.origin, provider.config(), false)
+        val invitations = Invitations(f.relay, configuration, object : InvitationMailer { override fun send(message: InvitationMail) {} }, mail) { now }
+        val isolated = WebIdentity(configuration, db, auth, OidcClient(provider.config(), slow) { now }, { now }, invitations)
         application { relayModule(Relay(db, identity, auth, f.relay.cipher), webIdentity = isolated) }
         val browser = createClient { followRedirects = false }
         coroutineScope {
             val held = async { browser.get("/auth/login") }
             try {
                 assertThat(withContext(Dispatchers.IO) { entered.await(2, TimeUnit.SECONDS) }).isTrue()
-                val catchUp = withTimeout(2000) { browser.get("/readyz") }
-                assertThat(catchUp.status.value).isEqualTo(200)
-                assertThat(withTimeout(1000) { browser.get("/auth/login") }.status.value).isEqualTo(503)
+                assertThat(withTimeout(2000) { browser.get("/auth/config") }.status.value).isEqualTo(200)
+                assertThat(withTimeout(2000) { browser.get("/api/invitations/challenge") }.status.value).isEqualTo(200)
+                assertThat(withTimeout(1000) { browser.get("/auth/login") }.headers[HttpHeaders.Location]).isEqualTo("/?signin=unavailable")
             } finally { release.countDown(); held.await() }
         }
     }

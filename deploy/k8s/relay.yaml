@@ -65,6 +65,7 @@ spec:
           readinessProbe:
             httpGet: {path: /readyz, port: http}
             periodSeconds: 5
+            timeoutSeconds: 4
           volumeMounts:
             - {name: identity, mountPath: /identity, readOnly: true}
             - {name: secrets, mountPath: /run/secrets, readOnly: true}

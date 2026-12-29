@@ -591,5 +591,9 @@
   "favoriteChange": "{before} → {after}",
   "hiddenItems": "Sugerencias ocultas",
   "restoreNamed": "Volver a mostrar {name}",
-  "resetMutedHelp": "¿Restaurar todas las sugerencias ocultas de esta lista en este navegador?"
+  "resetMutedHelp": "¿Restaurar todas las sugerencias ocultas de esta lista en este navegador?",
+  "signInCancelled": "Se canceló el inicio de sesión.",
+  "signInExpired": "Este inicio de sesión tardó demasiado o no se pudo confirmar. Vuelve a intentarlo.",
+  "signInUnavailable": "Ahora no es posible iniciar sesión. Vuelve a intentarlo en un momento.",
+  "username_taken": "Este nombre de usuario ya está en uso. Elige otro."
 }

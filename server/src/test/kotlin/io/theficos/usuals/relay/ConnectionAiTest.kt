@@ -357,6 +357,34 @@ class ConnectionAiTest {
         val csrf = client.post("/api/connect/${uuid()}/approve") { header(HttpHeaders.Origin, "https://evil.invalid") }
         assertThat(csrf.status.value).isEqualTo(401)
     }
+    @Test fun aiRequestsProviderFailuresAndFaultsReachTheOperator() = testApplication {
+        var failure: RuntimeException? = null
+        val gateway = AiGateway(db, AiConfiguration(listOf(AiProvider("private", "Private", "https://models.invalid/v1", "model"))), { now }) {
+            object : LlmClient {
+                override suspend fun probe() = ModelCapabilities(true, true, "model")
+                override suspend fun parseUtterance(utterance: String): List<ParsedItem> { failure?.let { throw it }; return emptyList() }
+            }
+        }
+        val metrics = RelayMetrics(db); val lines = mutableListOf<String>()
+        application { relayModule(f.relay, metrics, webIdentity = web, ai = gateway, failures = FailureLog { lines += it }) }
+        val revision = gateway.settings(user).revision
+        suspend fun send(action: String, request: AiRequest) = client.post("/v1/ai/$action") {
+            header(HttpHeaders.Cookie, "__Host-usuals-session=$cookieToken"); header(HttpHeaders.Origin, f.origin); header("X-CSRF-Token", caller.csrf)
+            contentType(ContentType.Application.Json); setBody(Wire.json.encodeToString(AiRequest.serializer(), request))
+        }
+        assertThat(send("probe", AiRequest(revision = revision)).status.value).isEqualTo(200)
+        assertThat(metrics.render()).contains("usuals_operation_duration_seconds_count{family=\"ai\"} 1")
+        assertThat(metrics.render()).contains("usuals_ai_provider_errors_total 0")
+        failure = ModelCallException(ModelProblem(ModelProblem.Kind.TIMEOUT))
+        assertThat(send("text", AiRequest(text = "milk", revision = revision)).status.value).isEqualTo(200)
+        assertThat(metrics.render()).contains("usuals_ai_provider_errors_total 1")
+        assertThat(lines).isEmpty()
+        failure = IllegalStateException("private marker")
+        assertThat(send("text", AiRequest(text = "milk", revision = revision)).status.value).isEqualTo(503)
+        assertThat(metrics.render()).contains("usuals_request_server_errors_total 1")
+        assertThat(lines.single()).startsWith("usuals_failure java.lang.IllegalStateException at ")
+        assertThat(lines.single()).doesNotContain("private marker")
+    }
     @Test fun saturatedInferenceLeavesRelayReadinessResponsive() = testApplication {
         val started = Channel<Unit>(2); val release = CompletableDeferred<Unit>()
         val gateway = AiGateway(db, AiConfiguration(listOf(AiProvider("private", "Private", "https://models.invalid/v1", "model"))), { now }) {

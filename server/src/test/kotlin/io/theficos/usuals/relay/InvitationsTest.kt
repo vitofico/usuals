@@ -1,6 +1,7 @@
 package io.theficos.usuals.relay
 
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
@@ -142,6 +143,73 @@ class InvitationsTest {
         assertThat(db.transaction { c -> c.query("SELECT mail_cipher IS NULL,delivery FROM email_invitation WHERE id=?", id(invitation.id)) { it.getBoolean(1) to it.getString(2) }.single() }).isEqualTo(true to "sent")
         restarted.close()
     }
+    private fun delivery(invitation: InvitationView) = db.transaction { c -> c.query("SELECT delivery,attempts,mail_cipher IS NULL FROM email_invitation WHERE id=?", id(invitation.id)) {
+        Triple(it.getString(1), it.getInt(2), it.getBoolean(3)) }.single() }
+
+    @Test fun mailFailuresAreCountedAndAnOutageIsWrittenOnce() {
+        val alice = login("alice@example.test"); val shared = create(alice)
+        val metrics = RelayMetrics(db); val lines = mutableListOf<String>()
+        val counted = Invitations(f.relay, configuration, mail, limits, metrics, write = { lines += it }) { now }
+        val invitation = invite(alice, shared.id, "bob@example.test")
+        mailUnavailable = true
+        repeat(7) { assertThat(counted.deliverOne()).isTrue(); now += 3600000 }
+        assertThat(delivery(invitation)).isEqualTo(Triple("queued", 7, false))
+        assertThat(metrics.render()).contains("usuals_invitation_mail_total{result=\"retry\"} 7")
+        assertThat(metrics.render()).contains("usuals_invitation_mail_queued 1")
+        assertThat(counted.deliverOne()).isTrue()
+        assertThat(delivery(invitation)).isEqualTo(Triple("failed", 8, true))
+        assertThat(metrics.render()).contains("usuals_invitation_mail_total{result=\"failed\"} 1")
+        assertThat(lines).containsExactly("usuals_invitation_mail_failing java.lang.IllegalStateException")
+        mailUnavailable = false
+        invite(login("alice@example.test"), shared.id, "carol@example.test"); assertThat(counted.deliverOne()).isTrue()
+        assertThat(metrics.render()).contains("usuals_invitation_mail_total{result=\"sent\"} 1")
+        counted.close()
+    }
+
+    /** An SMTP server that answers each command with [answer], or with success, and remembers what it was told. */
+    private class Smtp(private val answer: (String) -> String?) : AutoCloseable {
+        val heard: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf<String>())
+        private val server = java.net.ServerSocket(0, 5, java.net.InetAddress.getLoopbackAddress())
+        val port get() = server.localPort
+        init { kotlin.concurrent.thread(isDaemon = true) { runCatching { while (true) server.accept().use { socket ->
+            val reader = socket.getInputStream().bufferedReader()
+            fun say(line: String) { socket.getOutputStream().write("$line\r\n".toByteArray()) }
+            say("220 synthetic")
+            var data = false
+            while (true) {
+                val line = reader.readLine() ?: break
+                heard += line
+                if (data) { if (line == ".") { data = false; say(answer(".") ?: "250 ok") } }
+                else if (line == "DATA") { data = true; say("354 go on") }
+                else { say(answer(line) ?: "250 ok"); if (line == "QUIT") break }
+            }
+        } } } }
+        override fun close() { runCatching { server.close() } }
+    }
+
+    @Test fun aRefusedRecipientOrMessageFailsAtOnceAndEverythingElseIsTriedAgain() {
+        val alice = login("alice@example.test"); val shared = create(alice)
+        for ((index, case) in listOf(
+            Triple("RCPT", "550 no such user", "failed"), Triple("RCPT", "451 try later", "queued"), Triple(".", "554 refused", "failed"),
+            Triple("MAIL", "550 sender not allowed", "queued"), Triple("RCPT", "530 authentication required", "queued"),
+        ).withIndex()) Smtp { line -> case.second.takeIf { line.startsWith(case.first) } }.use { smtp ->
+            val configured = MailConfiguration("127.0.0.1", smtp.port, "usuals@example.test", startTls = false, local = true)
+            Invitations(f.relay, configuration, SmtpInvitationMailer(configured), configured, write = {}) { now }.use { outbox ->
+                val invitation = invite(alice, shared.id, "person$index@example.test")
+                assertThat(outbox.deliverOne()).isTrue()
+                assertWithMessage(case.second).that(delivery(invitation)).isEqualTo(Triple(case.third, 1, case.third == "failed"))
+            }
+        }
+    }
+
+    @Test fun mailNamesThePublicServerAndSaysItIsAutomatic() = Smtp { null }.use { smtp ->
+        val configured = MailConfiguration("127.0.0.1", smtp.port, "usuals@mail.example.test", startTls = false, local = true, greeting = "usuals.example.test")
+        SmtpInvitationMailer(configured).use { it.send(InvitationMail("bob@example.test", "Alice", "https://usuals.example.test/join#token", "en")) }
+        assertThat(smtp.heard).contains("EHLO usuals.example.test")
+        assertThat(smtp.heard.single { it.startsWith("Message-ID:") }).matches("Message-ID: ?<[^@<>]+@mail\\.example\\.test>")
+        assertThat(smtp.heard).contains("Auto-Submitted: auto-generated")
+    }
+
     @Test fun unrelatedAccountsCannotEnumerateOrAddPeopleByUuid() {
         val alice = login("alice@example.test"); val bob = login("bob@example.test"); val eve = login("eve@example.test")
         val shared = create(alice)

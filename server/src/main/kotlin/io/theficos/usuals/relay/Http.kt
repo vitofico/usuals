@@ -3,6 +3,7 @@ package io.theficos.usuals.relay
 import io.ktor.http.*
 import io.ktor.utils.io.*
 import io.ktor.server.application.*
+import io.ktor.server.http.HttpRequestLifecycle
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
@@ -11,7 +12,9 @@ import io.ktor.server.plugins.statuspages.*
 import io.ktor.util.AttributeKey
 import io.theficos.usuals.sync.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.decodeFromJsonElement
@@ -22,7 +25,8 @@ private val idle = AttributeKey<Long>("idle")
 
 @OptIn(ExperimentalCoroutinesApi::class)
 fun Application.relayModule(relay: Relay, operations: RelayMetrics = RelayMetrics(relay.db), ingress: TrustedIngress = TrustedIngress(), webIdentity: WebIdentity? = null,
-    browserModels: BrowserModels = BrowserModels(), ai: AiGateway = AiGateway(relay.db, AiConfiguration()), accountPolicy: AccountPolicy? = null, accountLifecycle: AccountLifecycle? = null) {
+    browserModels: BrowserModels = BrowserModels(), ai: AiGateway = AiGateway(relay.db, AiConfiguration()), accountPolicy: AccountPolicy? = null, accountLifecycle: AccountLifecycle? = null,
+    failures: FailureLog = FailureLog(), requestMillis: Long = 15000) {
     val connections = webIdentity?.let { Connections(relay.db, relay, it) }
     val lifecycle = accountLifecycle ?: webIdentity?.let { AccountLifecycle(relay, it, null) }
     val aiSlots = Semaphore(2)
@@ -44,19 +48,28 @@ fun Application.relayModule(relay: Relay, operations: RelayMetrics = RelayMetric
     val identityRequests = Semaphore(1)
     // A stored list is up to 7 MB encoded and several times that decoded, so at most two requests hold one.
     val listWork = Semaphore(2)
+    // An upload is up to 8 MB. Its sender may be slow, so it is read under this and not in a request slot.
+    val uploads = Semaphore(4)
+    // Database work does not stop at a time limit. Its late answer would begin and then break off, and hide the 503.
+    sendPipeline.intercept(ApplicationSendPipeline.Before) { currentCoroutineContext().ensureActive() }
     install(StatusPages) {
         exception<Throwable> { call, error ->
             val classified = classifyFailure(error)
+            failures.record(error)
             if (classified.status == 429) call.response.headers.append(HttpHeaders.RetryAfter, "60")
             call.respondText(Wire.json.encodeToString(ErrorResponse.serializer(), classified.response()), ContentType.Application.Json,
                 HttpStatusCode.fromValue(classified.status))
         }
     }
-    /** One of the request slots, the 15 s limit and the database dispatcher. */
-    suspend fun <T> admit(identity: Boolean = false, block: suspend () -> T): T {
+    /** One of the request slots, taken at once or within [wait] ms, the 15 s limit and the database dispatcher. */
+    suspend fun <T> admit(identity: Boolean = false, wait: Long = 0, block: suspend () -> T): T {
         val admission = if (identity) identityRequests else requests
-        expect(admission.tryAcquire(), "unavailable", 503)
-        try { return withTimeout(15000) { withContext(if (identity) identityIo else io) { block() } } } finally { admission.release() }
+        var admitted = admission.tryAcquire()
+        try {
+            if (!admitted && wait > 0) withTimeoutOrNull(wait) { admission.acquire(); admitted = true }
+            expect(admitted, "unavailable", 503)
+            return within(requestMillis) { withContext(if (identity) identityIo else io) { block() } }
+        } finally { if (admitted) admission.release() }
     }
     suspend fun RoutingContext.run(identity: Boolean = false, admitted: Boolean = true, family: OperationFamily = OperationFamily.OTHER, block: suspend RoutingContext.() -> Unit) {
         val started = System.nanoTime(); var status = 200
@@ -65,10 +78,36 @@ fun Application.relayModule(relay: Relay, operations: RelayMetrics = RelayMetric
             if (admitted) admit(identity) { block() } else block()
             status = call.response.status()?.value ?: 200
         } catch (error: Throwable) {
-            status = if (error is kotlinx.coroutines.CancellationException) 503 else classifyFailure(error).status
+            // A cancelled call is a client that left: neither its error nor ours.
+            status = if (error is kotlinx.coroutines.CancellationException) 0 else classifyFailure(error).status
             throw error
         } finally {
             operations.active.decrementAndGet(); operations.finished(status, System.nanoTime() - started - (call.attributes.getOrNull(idle) ?: 0), if (identity) OperationFamily.IDENTITY else family)
+        }
+    }
+    /** Reads a small body before a slot is taken, so a slow sender holds none. */
+    suspend fun RoutingContext.runWithBody(max: Int, identity: Boolean = false, block: suspend RoutingContext.(ByteArray) -> Unit) = run(identity, admitted = false) {
+        call.privateResponse()
+        val body = call.smallBody(max)
+        admit(identity) { block(body) }
+    }
+    /** Checks the account, then reads the upload without a request slot. At most four uploads are in memory at a time. */
+    suspend fun RoutingContext.upload(max: Int, block: suspend RoutingContext.(AccountAccess, String, ByteArray) -> Unit) = run(admitted = false, family = OperationFamily.LIST_WRITE) {
+        call.privateResponse()
+        val list = call.routeId("id"); val access = admit { call.accountAccess() }
+        var reading = false
+        try {
+            val body = within(requestMillis) { uploads.acquire(); reading = true; call.bytes(max) }
+            admit(wait = 8000) { block(access, list, body) }
+        } finally { if (reading) uploads.release() }
+    }
+    /** Sign-in through a provider is a page navigation: a failure returns to the app, which explains it, instead of showing raw JSON. */
+    suspend fun RoutingContext.signInPage(block: suspend RoutingContext.() -> Unit) {
+        call.privateResponse()
+        try { run(identity = true, block = block) } catch (error: Exception) {
+            val code = classifyFailure(error).code
+            failures.record(error)
+            call.respondRedirect("/?signin=" + if (code in signInProblems) code else if (code == "unauthenticated") "expired" else "unavailable")
         }
     }
     /** Builds and encodes a list response under [listWork]; the bytes are written after it is released. */
@@ -84,13 +123,22 @@ fun Application.relayModule(relay: Relay, operations: RelayMetrics = RelayMetric
     routing {
         webAssets(browserModels)
         get("/healthz") { call.respondText("ok") }
-        get("/readyz") { run { val ready = relay.db.ready(); call.respondText(if (ready) "ok" else "unavailable", status = if (ready) HttpStatusCode.OK else HttpStatusCode.ServiceUnavailable) } }
+        // Outside the request slots and metrics: busy requests must not take the only server out of service.
+        val probe = Mutex(); var ready = false; var probed: Long? = null
+        get("/readyz") {
+            val ok = probe.withLock {
+                if (probed.let { it == null || System.nanoTime() - it > 2_000_000_000 }) {
+                    ready = withContext(Dispatchers.IO) { relay.db.ready() }; probed = System.nanoTime()
+                }
+                ready
+            }
+            call.respondText(if (ok) "ok" else "unavailable", status = if (ok) HttpStatusCode.OK else HttpStatusCode.ServiceUnavailable)
+        }
         get("/v1/server-info") { call.json(relay.identity.info()) }
-        if (accountPolicy != null) put("/api/service/accounts/{id}/limits") { run {
-            call.privateResponse()
+        if (accountPolicy != null) put("/api/service/accounts/{id}/limits") { runWithBody(1024) { body ->
             expect(call.request.headers.getAll(HttpHeaders.Authorization)?.size == 1 && call.request.headers[HttpHeaders.Cookie] == null, "unauthenticated", 401)
             accountPolicy.authenticate(call.request.headers[HttpHeaders.Authorization])
-            call.json(accountPolicy.put(call.routeId("id"), call.body(1024)))
+            call.json(accountPolicy.put(call.routeId("id"), decode(body, 1024)))
         } }
         if (lifecycle?.serviceEnabled == true) route("/api/service/accounts/{id}/closure/{requestId}") {
             fun ApplicationCall.lifecycleAuth() {
@@ -109,44 +157,49 @@ fun Application.relayModule(relay: Relay, operations: RelayMetrics = RelayMetric
             call.json(FeatureCatalog(relay.identity.serverId, listOf("historyDeletion", "occasionPacks")))
         }
         if (webIdentity != null && connections != null) {
-            post("/v1/connect") { run { call.privateResponse(); call.json(connections.start(call.body(4096), ingress.client(call.request.local.remoteHost, call.request.headers.getAll("X-Forwarded-For").orEmpty()))) } }
-            post("/api/connect/offers") { run { call.privateResponse(); call.json(connections.offer(call.webCaller(webIdentity), call.body(1024))) } }
+            post("/v1/connect") { runWithBody(4096) { body -> call.json(connections.start(decode(body, 4096), ingress.client(call.request.local.remoteHost, call.request.headers.getAll("X-Forwarded-For").orEmpty()))) } }
+            post("/api/connect/offers") { runWithBody(1024) { body -> call.json(connections.offer(call.webCaller(webIdentity), decode(body, 1024))) } }
             get("/api/connect/offers/{id}") { run { call.privateResponse(); call.json(connections.offerView(call.reader(webIdentity), call.routeId("id"))) } }
             get("/api/connect/{id}") { run { call.privateResponse(); call.json(connections.view(call.reader(webIdentity), call.routeId("id"))) } }
             post("/api/connect/{id}/approve") { run { call.privateResponse(); connections.approve(call.webCaller(webIdentity), call.routeId("id")); call.json(ConnectResult(true)) } }
             get("/api/connections") { run { call.privateResponse(); call.json(connections.sessions(call.reader(webIdentity))) } }
             post("/api/connections/{id}/revoke") { run { call.privateResponse(); connections.revoke(call.webCaller(webIdentity), call.routeId("id")); call.json(ConnectResult(false)) } }
-            post("/v1/connect/{id}/complete") { run { call.privateResponse(); call.json(connections.complete(call.routeId("id"), call.body(2048), ingress.client(call.request.local.remoteHost, call.request.headers.getAll("X-Forwarded-For").orEmpty()))) } }
+            post("/v1/connect/{id}/complete") { runWithBody(2048) { body -> call.json(connections.complete(call.routeId("id"), decode(body, 2048), ingress.client(call.request.local.remoteHost, call.request.headers.getAll("X-Forwarded-For").orEmpty()))) } }
             post("/v1/connection/logout") { run { call.privateResponse(); call.json(connections.logout(call.bearer())) } }
             get("/v1/connection/account") { run { call.privateResponse(); call.json(connections.account(call.bearer())) } }
             get("/v1/ai/settings") { run { call.privateResponse(); call.json(ai.settings(call.accountAccess(mutation = false).user)) } }
-            post("/v1/ai/settings") { run { call.privateResponse(); val access = call.accountAccess(); call.json(ai.select(access.user, call.body(8192), access.verify)) } }
-            for (action in listOf("probe", "probe-image", "text", "image")) post("/v1/ai/$action") {
+            post("/v1/ai/settings") { runWithBody(8192) { body -> val access = call.accountAccess(); call.json(ai.select(access.user, decode(body, 8192), access.verify)) } }
+            for (action in listOf("probe", "probe-image", "text", "image")) post("/v1/ai/$action") { run(admitted = false, family = OperationFamily.AI) {
                 call.privateResponse()
                 expect(aiSlots.tryAcquire(), "unavailable", 503)
                 try {
-                    withTimeout(40000) { withContext(aiIo) {
+                    within(40000) { withContext(aiIo) {
                         val access = call.accountAccess()
-                        val request = withTimeout(5000) { call.body<AiRequest>(if (action == "image") 2900000 else 130000) }
+                        val max = if (action == "image") 2900000 else 130000
+                        val request = within(5000) { decode<AiRequest>(call.bytes(max), max) }
                         val reply = try { ai.execute(access.user, action, request, access.verify) }
                         catch (failure: io.theficos.usuals.llm.ModelCallException) { AiReply(reachable = false, structured = false, problem = failure.problem.kind.name) }
+                        if (reply.problem != null) operations.providerFailed()
                         call.json(reply)
                     } }
                 } finally { aiSlots.release() }
-            }
+            } }
             val lists = requireNotNull(lifecycle).lists
-            get("/api/account/export") { run {
+            route("/api/account/export") { compressed(); get { run {
                 call.privateResponse()
                 call.response.headers.append(HttpHeaders.ContentDisposition, "attachment; filename=\"usuals-account.json\"")
                 val caller = call.reader(webIdentity)
-                call.json(AccountExport(caller.user, lists.changes(AccountAccess(caller.user.id) { c -> webIdentity.current(c, caller) }, call.request.queryParameters["cursor"], 200)))
-            } }
-            post("/api/account/closure-requests") { run {
-                call.privateResponse(); call.json(requireNotNull(lifecycle).authorize(call.webCaller(webIdentity), call.body(2048)))
+                call.listed(AccountExport.serializer()) {
+                    AccountExport(caller.user, lists.changes(AccountAccess(caller.user.id) { c -> webIdentity.current(c, caller) }, call.request.queryParameters["cursor"], 200))
+                }
+            } } }
+            // Checks a password, so it belongs with the sign-in work.
+            post("/api/account/closure-requests") { runWithBody(2048, identity = true) { body ->
+                call.json(requireNotNull(lifecycle).authorize(call.webCaller(webIdentity), decode(body, 2048)))
             } }
             route("/api/lists") {
-                install(Compression) { mode = CompressionConfig.Mode.CompressResponse; gzip { minimumSize(1024) } }
-                get("changes") { run(admitted = false, family = OperationFamily.FEED) {
+                compressed()
+                route("changes") { install(HttpRequestLifecycle) { cancelCallOnClose = true }; get { run(admitted = false, family = OperationFamily.FEED) {
                     call.privateResponse()
                     val cursor = call.request.queryParameters["cursor"]
                     val includeActivity = call.request.queryParameters["activity"] == "1"
@@ -156,7 +209,7 @@ fun Application.relayModule(relay: Relay, operations: RelayMetrics = RelayMetric
                     // Registered before the first read, so a change committed in between still wakes this request.
                     val waiter = if (wait > 0) lists.waiters.register(access.user) else null
                     try {
-                        suspend fun answer(always: Boolean) = admit {
+                        suspend fun answer(always: Boolean, wait: Long = 0) = admit(wait = wait) {
                             val queued = System.nanoTime()
                             val bytes = listWork.withPermit {
                                 operations.queueWait(System.nanoTime() - queued)
@@ -174,29 +227,28 @@ fun Application.relayModule(relay: Relay, operations: RelayMetrics = RelayMetric
                                 operations.waiting.decrementAndGet()
                                 call.attributes.put(idle, System.nanoTime() - started)
                             }
-                            answer(true)
+                            // One change wakes every device of every member at once, so they queue for a slot. The web
+                            // app gives up after 35 s: 25 s of waiting, this queue and the read itself fit in that.
+                            answer(true, wait = 8000)
                         }
                     } finally { if (waiter != null) lists.waiters.release(access.user, waiter) }
-                } }
-                // Uploads are read before taking a list-work permit, so a slow sender cannot hold one.
-                put("{id}") { run(family = OperationFamily.LIST_WRITE) {
-                    call.privateResponse(); val access = call.accountAccess(); val list = call.routeId("id"); var created = false
-                    val body = call.bytes(8 * 1024 * 1024)
+                } } }
+                put("{id}") { upload(8 * 1024 * 1024) { access, list, body ->
+                    var created = false
                     call.listed(ListView.serializer(), { if (created) HttpStatusCode.Created else HttpStatusCode.OK }) {
                         lists.create(access, list, decode(body, 8 * 1024 * 1024, payload = true)).also { created = it.second }.first
                     }
                 } }
-                post("{id}/intents") { run(family = OperationFamily.LIST_WRITE) {
-                    call.privateResponse(); val access = call.accountAccess(); val list = call.routeId("id"); val body = call.bytes(2 * 1024 * 1024)
+                post("{id}/intents") { upload(2 * 1024 * 1024) { access, list, body ->
                     call.listed(BatchView.serializer()) { lists.apply(access, list, decode(body, 2 * 1024 * 1024, payload = true)) }
                 } }
                 delete("{id}") { run { call.privateResponse(); lists.delete(call.accountAccess(), call.routeId("id")); call.respond(HttpStatusCode.NoContent) } }
-                post("{id}/members") { run {
-                    call.privateResponse(); val access = call.accountAccess(); val list = call.routeId("id"); val request = call.body<AddMember>(1024)
+                post("{id}/members") { runWithBody(1024) { body ->
+                    val access = call.accountAccess(); val list = call.routeId("id"); val request = decode<AddMember>(body, 1024)
                     call.listed(ListView.serializer()) { lists.add(access, list, request) }
                 } }
-                put("{id}/archived") { run {
-                    call.privateResponse(); val access = call.accountAccess(); val list = call.routeId("id"); val request = call.body<ArchiveList>(1024)
+                put("{id}/archived") { runWithBody(1024) { body ->
+                    val access = call.accountAccess(); val list = call.routeId("id"); val request = decode<ArchiveList>(body, 1024)
                     call.listed(ListView.serializer()) { lists.archive(access, list, request) }
                 } }
                 delete("{id}/members/{userId}") { run {
@@ -205,15 +257,14 @@ fun Application.relayModule(relay: Relay, operations: RelayMetrics = RelayMetric
             }
             get("/api/people") { run { call.privateResponse(); call.json(lists.people(call.accountAccess(mutation = false), call.request.queryParameters["q"] ?: "")) } }
             webIdentity.invitations?.let { invitations ->
-                get("/api/invitations/challenge") { run(identity = true) {
+                get("/api/invitations/challenge") { run {
                     call.privateResponse()
                     val start = invitations.challenge(ingress.client(call.request.local.remoteHost, call.request.headers.getAll("X-Forwarded-For").orEmpty()))
                     call.webCookie(webIdentity, webIdentity.invitationCookieName(), start.token, 1800)
                     call.json(start.result)
                 } }
-                post("/api/invitations/context") { run(identity = true) {
-                    call.privateResponse()
-                    invitations.attach(call.request.cookies[webIdentity.invitationCookieName()] ?: "", call.request.headers[HttpHeaders.Origin], call.request.headers["X-CSRF-Token"], call.identityBody(1024))
+                post("/api/invitations/context") { runWithBody(1024) { body ->
+                    invitations.attach(call.request.cookies[webIdentity.invitationCookieName()] ?: "", call.request.headers[HttpHeaders.Origin], call.request.headers["X-CSRF-Token"], decode(body, 1024))
                     call.respond(HttpStatusCode.NoContent)
                 } }
                 get("/api/invitations/current") { run {
@@ -236,8 +287,8 @@ fun Application.relayModule(relay: Relay, operations: RelayMetrics = RelayMetric
                         call.privateResponse(); val caller = call.reader(webIdentity)
                         call.json(invitations.page(caller, if (admin) null else call.routeId("id")) { webIdentity.current(it, caller) })
                     } }
-                    post { run {
-                        call.privateResponse(); val caller = call.webCaller(webIdentity); val request = call.identityBody<SendInvitation>(1024)
+                    post { runWithBody(1024) { body ->
+                        val caller = call.webCaller(webIdentity); val request = decode<SendInvitation>(body, 1024)
                         call.json(invitations.send(caller, if (admin) null else call.routeId("id"), request) { webIdentity.current(it, caller) }, HttpStatusCode.Created)
                     } }
                     post("{invitationId}/resend") { run {
@@ -259,20 +310,17 @@ fun Application.relayModule(relay: Relay, operations: RelayMetrics = RelayMetric
         get("/auth/config") { run { call.privateResponse(); call.json(WebAuthConfig(webIdentity != null, if (webIdentity?.config?.oidc != null) "/auth/login" else null, webIdentity?.config?.oidc != null, webIdentity?.config?.localEnabled == true,
             if (webIdentity?.config?.oidc?.registrationEnabled == true) "/auth/register" else null, webIdentity?.invitations != null, webIdentity?.config?.invitationOnly == true, webIdentity?.config?.directory ?: "all")) } }
         if (webIdentity != null) {
-            for (register in listOf(false, true)) get(if (register) "/auth/register" else "/auth/login") { run(identity = true) {
-                call.privateResponse()
+            for (register in listOf(false, true)) get(if (register) "/auth/register" else "/auth/login") { signInPage {
                 val start = webIdentity.begin(ingress.client(call.request.local.remoteHost, call.request.headers.getAll("X-Forwarded-For").orEmpty()), register,
                     call.request.queryParameters["fresh"] == "true", call.request.cookies[webIdentity.invitationCookieName()])
                 call.webCookie(webIdentity, webIdentity.loginCookieName(), start.browserToken, 300)
                 call.respondRedirect(start.location)
             } }
-            get("/auth/callback") { run(identity = true) {
-                call.privateResponse()
+            get("/auth/callback") { signInPage {
                 call.webCookie(webIdentity, webIdentity.loginCookieName(), "", 0)
-                expect(call.request.queryParameters.names().all { it in setOf("state", "code", "iss", "error", "error_description", "error_uri", "session_state") })
                 fun single(name: String) = call.request.queryParameters.getAll(name)?.singleOrNull() ?: reject("unauthenticated", 401)
-                call.request.queryParameters["iss"]?.let { expect(it == webIdentity.config.oidc?.issuer, "unauthenticated", 401) }
-                expect(call.request.queryParameters["error"] == null, "unauthenticated", 401)
+                if ("iss" in call.request.queryParameters) expect(single("iss") == webIdentity.config.oidc?.issuer, "unauthenticated", 401)
+                call.request.queryParameters["error"]?.let { if (it == "access_denied") reject("cancelled", 401) else reject("identity_unavailable", 503) }
                 val complete = webIdentity.complete(single("code"), single("state"), call.request.cookies[webIdentity.loginCookieName()] ?: "",
                     ingress.client(call.request.local.remoteHost, call.request.headers.getAll("X-Forwarded-For").orEmpty()))
                 call.webCookie(webIdentity, webIdentity.sessionCookieName(), complete.token, WebIdentity.SESSION_SECONDS)
@@ -294,8 +342,8 @@ fun Application.relayModule(relay: Relay, operations: RelayMetrics = RelayMetric
                 call.privateResponse(); webIdentity.revoke(call.webCaller(webIdentity), call.routeId("id")); call.respond(HttpStatusCode.NoContent)
             } }
             get("/api/admin/users") { run { call.privateResponse(); call.json(webIdentity.users(call.webToken(webIdentity), call.request.queryParameters["after"])) } }
-            post("/api/admin/users/{id}") { run {
-                call.privateResponse(); call.json(webIdentity.update(call.webCaller(webIdentity), call.routeId("id"), call.body(1024)))
+            post("/api/admin/users/{id}") { runWithBody(1024) { body ->
+                call.json(webIdentity.update(call.webCaller(webIdentity), call.routeId("id"), decode(body, 1024)))
             } }
             post("/api/admin/users/{id}/revoke-sessions") { run {
                 call.privateResponse(); webIdentity.revokeUser(call.webCaller(webIdentity), call.routeId("id")); call.respond(HttpStatusCode.NoContent)
@@ -310,22 +358,21 @@ fun Application.relayModule(relay: Relay, operations: RelayMetrics = RelayMetric
                 post("/auth/local/login") { run(identity = true) {
                     call.privateResponse(); call.webCookie(webIdentity, webIdentity.localCookieName(), "", 0)
                     val result = webIdentity.localLogin(call.request.cookies[webIdentity.localCookieName()] ?: "", call.request.headers[HttpHeaders.Origin], call.request.headers["X-CSRF-Token"],
-                        ingress.client(call.request.local.remoteHost, call.request.headers.getAll("X-Forwarded-For").orEmpty())) { call.identityBody(2048) }
+                        ingress.client(call.request.local.remoteHost, call.request.headers.getAll("X-Forwarded-For").orEmpty())) { decode(call.smallBody(2048), 2048) }
                     call.webCookie(webIdentity, webIdentity.sessionCookieName(), result.token, WebIdentity.SESSION_SECONDS); call.respond(HttpStatusCode.NoContent)
                 } }
                 post("/auth/local/activate") { run(identity = true) {
                     call.privateResponse(); call.webCookie(webIdentity, webIdentity.localCookieName(), "", 0)
                     val result = webIdentity.localActivate(call.request.cookies[webIdentity.localCookieName()] ?: "", call.request.headers[HttpHeaders.Origin], call.request.headers["X-CSRF-Token"],
-                        ingress.client(call.request.local.remoteHost, call.request.headers.getAll("X-Forwarded-For").orEmpty())) { call.identityBody(2048) }
+                        ingress.client(call.request.local.remoteHost, call.request.headers.getAll("X-Forwarded-For").orEmpty())) { decode(call.smallBody(2048), 2048) }
                     call.webCookie(webIdentity, webIdentity.sessionCookieName(), result.token, WebIdentity.SESSION_SECONDS); call.respond(HttpStatusCode.NoContent)
                 } }
-                post("/auth/local/password") { run(identity = true) {
-                    call.privateResponse()
-                    webIdentity.localPassword(call.webCaller(webIdentity), call.body(2048), ingress.client(call.request.local.remoteHost, call.request.headers.getAll("X-Forwarded-For").orEmpty()))
+                post("/auth/local/password") { runWithBody(2048, identity = true) { body ->
+                    webIdentity.localPassword(call.webCaller(webIdentity), decode(body, 2048), ingress.client(call.request.local.remoteHost, call.request.headers.getAll("X-Forwarded-For").orEmpty()))
                     call.webCookie(webIdentity, webIdentity.sessionCookieName(), "", 0); call.respond(HttpStatusCode.NoContent)
                 } }
-                post("/api/admin/local-users") { run {
-                    call.privateResponse(); call.json(webIdentity.localCreate(call.webCaller(webIdentity), call.body(1024)), HttpStatusCode.Created)
+                post("/api/admin/local-users") { runWithBody(1024) { body ->
+                    call.json(webIdentity.localCreate(call.webCaller(webIdentity), decode(body, 1024)), HttpStatusCode.Created)
                 } }
                 post("/api/admin/users/{id}/reset-local-password") { run {
                     call.privateResponse(); call.json(webIdentity.localReset(call.webCaller(webIdentity), call.routeId("id")))
@@ -334,6 +381,12 @@ fun Application.relayModule(relay: Relay, operations: RelayMetrics = RelayMetric
         }
     }
 }
+/** The web app has a sentence for each of these; it also knows "expired" and "unavailable". */
+private val signInProblems = setOf("cancelled", "forbidden", "invitation_required", "email_verification_required", "reauthentication_required")
+/** A limit this server sets is its own failure, not a cancelled call: the client gets the usual JSON error. */
+private suspend fun <T> within(millis: Long, block: suspend CoroutineScope.() -> T): T =
+    try { withTimeout(millis, block) } catch (_: TimeoutCancellationException) { reject("unavailable", 503) }
+private fun Route.compressed() { install(Compression) { mode = CompressionConfig.Mode.CompressResponse; gzip { minimumSize(1024) } } }
 private fun WebIdentity.sessionCookieName() = if (config.secureCookies) "__Host-usuals-session" else "usuals-session"
 private fun WebIdentity.loginCookieName() = if (config.secureCookies) "__Host-usuals-login" else "usuals-login"
 private fun WebIdentity.localCookieName() = if (config.secureCookies) "__Host-usuals-local-login" else "usuals-local-login"
@@ -353,9 +406,7 @@ private fun ApplicationCall.privateResponse() {
     response.headers.append("Referrer-Policy", "no-referrer")
     response.headers.append("X-Content-Type-Options", "nosniff")
 }
-private suspend inline fun <reified T> ApplicationCall.identityBody(max: Int): T =
-    try { withTimeout(3000) { body<T>(max) } } catch (_: TimeoutCancellationException) { reject("unavailable", 503) }
-private suspend inline fun <reified T> ApplicationCall.body(max: Int = 1024 * 1024): T = decode(bytes(max), max)
+private suspend fun ApplicationCall.smallBody(max: Int): ByteArray = within(3000) { bytes(max) }
 /** [payload] admits the JSON nulls and larger objects that list projections and intents carry. */
 private inline fun <reified T> decode(bytes: ByteArray, max: Int, payload: Boolean = false): T = Wire.json.decodeFromJsonElement(Wire.strictJson(bytes, max, payload))
 private suspend fun ApplicationCall.bytes(max: Int): ByteArray {
@@ -364,7 +415,8 @@ private suspend fun ApplicationCall.bytes(max: Int): ByteArray {
     expect(request.contentType().match(ContentType.Application.Json))
     val channel = receiveChannel(); val buffer = ByteArray(8192); val output = ByteArrayOutputStream()
     while (true) {
-        val n = channel.readAvailable(buffer, 0, minOf(buffer.size, max - output.size() + 1))
+        // The sender went away in the middle of its body.
+        val n = try { channel.readAvailable(buffer, 0, minOf(buffer.size, max - output.size() + 1)) } catch (_: java.io.IOException) { reject() }
         if (n < 0) break
         output.write(buffer, 0, n); expect(output.size() <= max, "too_large", 413)
     }

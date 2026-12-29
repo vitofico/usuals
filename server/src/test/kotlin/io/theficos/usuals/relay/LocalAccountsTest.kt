@@ -177,6 +177,15 @@ class LocalAccountsTest {
         assertThat(browser.get("/api/lists/changes") { header(HttpHeaders.Cookie, cookie) }.status.value).isEqualTo(401)
         assertThat(browser.post("/auth/local/signup").status.value).isEqualTo(404)
     }
+    @Test fun aTakenUsernameIsSaidSoWhateverItsLetterCase() {
+        val administrator = caller(activate("operator", setup()))
+        web.localCreate(administrator, LocalCreateRequest("Member"))
+        for (name in listOf("member", "MEMBER")) {
+            val error = assertThrows(RelayError::class.java) { web.localCreate(administrator, LocalCreateRequest(name)) }
+            assertThat(error.code to error.status).isEqualTo("username_taken" to 409)
+        }
+        denied("username_taken") { setup("member") }
+    }
     @Test fun invalidLocalLoginCsrfIsRejectedBeforeInvokingBodyReader() {
         val challenge = web.localChallenge("lazy-body")
         var read = false

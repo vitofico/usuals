@@ -591,5 +591,9 @@
   "favoriteChange": "{before} → {after}",
   "hiddenItems": "Suggestions masquées",
   "restoreNamed": "Afficher à nouveau {name}",
-  "resetMutedHelp": "Rétablir toutes les suggestions masquées de cette liste dans ce navigateur ?"
+  "resetMutedHelp": "Rétablir toutes les suggestions masquées de cette liste dans ce navigateur ?",
+  "signInCancelled": "La connexion a été annulée.",
+  "signInExpired": "Cette connexion a pris trop de temps ou n’a pas pu être confirmée. Réessayez.",
+  "signInUnavailable": "La connexion est impossible pour le moment. Réessayez dans un instant.",
+  "username_taken": "Cet identifiant est déjà utilisé. Choisissez-en un autre."
 }

@@ -121,15 +121,33 @@ class AccountLifecycleTest {
     }
 
     @Test fun exportUsesTheSameAccountAclAndNeverIncludesCredentials() = testApplication {
-        application { relayModule(f.relay, webIdentity = f.web) }
+        val metrics = RelayMetrics(db)
+        application { relayModule(f.relay, metrics, webIdentity = f.web) }
         val own = create(alice); val shared = create(bob); create(f.account("Unrelated"))
         Lists(f.relay, f.web.config).add(access(bob), shared, AddMember(alice.id))
         val response = client.get("/api/account/export") { header(HttpHeaders.Cookie, "__Host-usuals-session=${alice.cookie}") }
         assertThat(response.status).isEqualTo(HttpStatusCode.OK)
+        assertThat(metrics.render()).contains("usuals_list_queue_wait_seconds_count 1")
         val body = response.bodyAsText(); val json = Wire.json.parseToJsonElement(body).jsonObject
         assertThat(json.getValue("account").jsonObject.getValue("id").jsonPrimitive.content).isEqualTo(alice.id)
         assertThat(json.getValue("lists").jsonObject.getValue("lists").jsonArray.map { it.jsonObject.getValue("id").jsonPrimitive.content }).containsExactly(own, shared)
         for (secret in listOf(password, alice.cookie, alice.bearer, "password_hash", "salt")) assertThat(body).doesNotContain(secret)
+    }
+
+    @Test fun aLargeExportIsCompressed() = testApplication {
+        application { relayModule(f.relay, webIdentity = f.web) }
+        repeat(20) { create(alice) }
+        val response = client.get("/api/account/export") {
+            header(HttpHeaders.Cookie, "__Host-usuals-session=${alice.cookie}"); header(HttpHeaders.AcceptEncoding, "gzip")
+        }
+        assertThat(response.headers[HttpHeaders.ContentEncoding]).isEqualTo("gzip")
+        assertThat(response.headers[HttpHeaders.ContentDisposition]).contains("usuals-account.json")
+    }
+
+    @Test fun closingAnAccountNeedsOnlyOneConnection() {
+        val taken = List(3) { database.pool.connection }
+        try { assertThat(lifecycle.authorize(f.web.reader(alice.cookie), request()).state).isEqualTo("authorized") }
+        finally { taken.forEach { it.close() } }
     }
 
     @Test fun sharingAddedAfterAuthorizationStillBlocksUntilFreshExplicitChoice() {

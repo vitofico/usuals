@@ -92,6 +92,65 @@ class RelayIntegrationTest {
             }
         }
     }
+    @Test fun moreSlowSendersThanSlotsCannotBlockCatchUp() = testApplication {
+        val account = f.account("Synthetic")
+        application { relayModule(f.relay, webIdentity = f.web) }
+        coroutineScope {
+            val held = List(9) { io.ktor.utils.io.ByteChannel() }
+            // Pairing needs no account and has no rate limit before its body; the others upload to a list.
+            val senders = held.flatMapIndexed { index, channel -> listOf("/v1/connect", "/api/lists/${uuid()}/intents").map { path ->
+                async { runCatching { client.post(path) {
+                    bearerAuth(account.bearer)
+                    setBody(object : io.ktor.http.content.OutgoingContent.ReadChannelContent() {
+                        override val contentType = ContentType.Application.Json
+                        override fun readFrom(): io.ktor.utils.io.ByteReadChannel = channel
+                    })
+                } } }
+            } }
+            try {
+                delay(300)
+                repeat(5) { assertThat(withTimeout(2000) { client.get("/api/lists/changes") { bearerAuth(account.bearer) } }.status.value).isEqualTo(200) }
+            } finally { held.forEach { it.cancel(null) }; senders.forEach { it.cancelAndJoin() } }
+        }
+    }
+    @Test fun aFullServerStaysReadyAndItsOwnTimeLimitAnswersTheUsualJsonError() = testApplication {
+        val account = f.account("Synthetic")
+        application { relayModule(f.relay, webIdentity = f.web, requestMillis = 1500) }
+        suspend fun read() = client.get("/api/lists/changes") { bearerAuth(account.bearer) }
+        assertThat(read().status.value).isEqualTo(200)
+        coroutineScope {
+            val requests = db.source.connection.use { holder ->
+                holder.execute("LOCK TABLE list_counter IN ACCESS EXCLUSIVE MODE")
+                try {
+                    // Two reads wait for the table and the rest behind them, so eight of these keep the slots.
+                    List(12) { async { read() } }.also { pending ->
+                        withTimeout(10000) { while (pending.count { it.isCompleted } < 4) delay(5) }
+                        assertThat(client.get("/auth/config").status.value).isEqualTo(503)
+                        assertThat(client.get("/readyz").status.value).isEqualTo(200)
+                        assertThat(pending.count { it.isActive }).isEqualTo(8)
+                        delay(1600)
+                    }
+                } finally { holder.rollback() }
+            }
+            for (response in requests.awaitAll()) {
+                assertThat(response.status.value).isEqualTo(503)
+                assertThat(response.bodyAsText()).isEqualTo("{\"code\":\"unavailable\"}")
+            }
+        }
+    }
+    @Test fun phonesCanReadTheCodeOfARateLimitedAnswer() = testApplication {
+        application { relayModule(f.relay, webIdentity = f.web) }
+        suspend fun connect() = client.post("/v1/connect") {
+            contentType(ContentType.Application.Json)
+            setBody(Wire.json.encodeToString(ConnectStart.serializer(), ConnectStart(SyncCrypto.device().publicKeys, Wire.hash(ByteArray(32)))))
+        }
+        repeat(10) { assertThat(connect().status.value).isEqualTo(200) }
+        val refused = connect()
+        assertThat(refused.status.value).isEqualTo(429)
+        assertThat(refused.headers[HttpHeaders.RetryAfter]).isEqualTo("60")
+        assertThat(ConnectionClient.decode<ServiceError>(refused.bodyAsText().toByteArray()).code).isEqualTo("rate_limited")
+    }
+
     @Test fun heldUploadBodiesCannotBlockCatchUp() = testApplication {
         val account = f.account("Synthetic")
         application { relayModule(f.relay, webIdentity = f.web) }
@@ -127,11 +186,16 @@ class RelayIntegrationTest {
         try {
             val connection = java.net.URI("http://127.0.0.1:${monitor.address.port}/metrics").toURL().openConnection() as java.net.HttpURLConnection
             val metrics = connection.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
-            assertThat(metrics).contains("usuals_requests_total 2")
+            assertThat(metrics).contains("usuals_requests_total 1")
             assertThat(metrics).contains("usuals_request_client_errors_total 1")
             assertThat(metrics).contains("usuals_requests_active 0")
             assertThat(metrics).contains("usuals_requests_waiting 0")
             assertThat(metrics).contains("usuals_storage_probe_ok 1")
+            assertThat(metrics).contains("usuals_invitation_mail_queued 0")
+            assertThat(metrics).containsMatch("usuals_heap_used_bytes [1-9]")
+            assertThat(metrics).contains("usuals_jdbc_connections{state=\"active\"} 0")
+            assertThat(metrics).contains("usuals_jdbc_waiting 0")
+            db.source.connection.use { assertThat(operations.render()).contains("usuals_jdbc_connections{state=\"active\"} 1") }
             assertThat(metrics).doesNotContain(account.id); assertThat(metrics).doesNotContain(account.bearer)
         } finally { monitor.stop(0) }
     }

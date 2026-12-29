@@ -21,14 +21,15 @@ import kotlinx.serialization.json.decodeFromJsonElement
 class AiConfiguration(val profiles: List<AiProvider> = emptyList(), val default: String? = profiles.firstOrNull()?.id,
     val wrappingKey: ByteArray? = null, val dailyLimit: Int = 20, private val environment: Map<String, String> = System.getenv()) {
     init {
-        require(profiles.size <= 16 && profiles.map { it.id }.distinct().size == profiles.size && dailyLimit in 0..10000)
-        require(default == null || profiles.any { it.id == default })
-        require(wrappingKey == null || wrappingKey.size == 32)
+        require(profiles.size <= 16 && profiles.map { it.id }.distinct().size == profiles.size) { "invalid_config:USUALS_AI_PROFILES" }
+        require(dailyLimit in 0..10000) { "invalid_config:USUALS_AI_DAILY_LIMIT" }
+        require(default == null || profiles.any { it.id == default }) { "invalid_config:USUALS_AI_DEFAULT" }
+        require(wrappingKey == null || wrappingKey.size == 32) { "invalid_config:USUALS_AI_KEY_FILE" }
         profiles.forEach { p ->
-            require(p.id.matches(Regex("[a-z0-9-]{1,40}")) && p.label.length in 1..100 && p.model.length in 1..128 && p.imageModel.length in 1..128)
-            require(p.kind in setOf("ANTHROPIC", "OLLAMA", "OPENAI_COMPATIBLE"))
-            require(p.baseUrl.length <= 1024 && ModelEndpoint.permits(p.baseUrl, p.allowHttp, p.keyEnv != null))
-            p.keyEnv?.let { require(it.matches(Regex("[A-Z][A-Z0-9_]{0,100}"))); validateKey(environment[it]) }
+            require(p.id.matches(Regex("[a-z0-9-]{1,40}")) && p.label.length in 1..100 && p.model.length in 1..128 && p.imageModel.length in 1..128) { "invalid_config:USUALS_AI_PROFILES" }
+            require(p.kind in setOf("ANTHROPIC", "OLLAMA", "OPENAI_COMPATIBLE")) { "invalid_config:USUALS_AI_PROFILES" }
+            require(p.baseUrl.length <= 1024 && ModelEndpoint.permits(p.baseUrl, p.allowHttp, p.keyEnv != null)) { "invalid_config:USUALS_AI_PROFILES" }
+            p.keyEnv?.let { require(it.matches(Regex("[A-Z][A-Z0-9_]{0,100}"))) { "invalid_config:USUALS_AI_PROFILES" }; setting(it) { validateKey(environment[it]) } }
         }
     }
     fun key(profile: AiProvider) = profile.keyEnv?.let { environment[it] }
@@ -42,11 +43,12 @@ class AiConfiguration(val profiles: List<AiProvider> = emptyList(), val default:
             return Files.readAllBytes(path)
         }
         fun fromEnvironment(env: Map<String, String> = System.getenv()): AiConfiguration {
-            val text = env["USUALS_AI_PROFILES"] ?: "[]"
-            val profiles = Wire.json.decodeFromJsonElement<List<AiProvider>>(Wire.strictJson(text.toByteArray(), 32768))
-            val key = env["USUALS_AI_KEY_FILE"]?.let { readKey(Path.of(it)) }
+            val profiles = setting("USUALS_AI_PROFILES") {
+                Wire.json.decodeFromJsonElement<List<AiProvider>>(Wire.strictJson((env["USUALS_AI_PROFILES"] ?: "[]").toByteArray(), 32768))
+            }
+            val key = env["USUALS_AI_KEY_FILE"]?.let { setting("USUALS_AI_KEY_FILE") { readKey(Path.of(it)) } }
             return AiConfiguration(profiles, env["USUALS_AI_DEFAULT"] ?: profiles.firstOrNull()?.id, key,
-                env["USUALS_AI_DAILY_LIMIT"]?.toInt() ?: 20, env)
+                number(env, "USUALS_AI_DAILY_LIMIT", 20, 0..10000), env)
         }
     }
 }
@@ -149,13 +151,15 @@ class AiGateway(private val db: Database, val configuration: AiConfiguration,
         val items = if (image != null) client.parseImage(image) else client.parseUtterance(requireNotNull(request.text))
         return AiReply(items = items.map { AiItem(it.name, it.quantity?.amount?.toString(), it.quantity?.unit?.name, it.note) }, model = model)
     }
-    fun rewrap(newKey: ByteArray) {
+    /** Returns how many personal keys were re-encrypted. */
+    fun rewrap(newKey: ByteArray): Int {
         require(newKey.size == 32)
         val replacement = AiGateway(db, AiConfiguration(wrappingKey = newKey))
-        db.maintenance { c ->
-            c.query("SELECT user_id,credential FROM ai_preference WHERE credential IS NOT NULL FOR UPDATE") { it.getObject(1).toString() to it.getBytes(2) }
-                .forEach { (user, value) -> c.execute("UPDATE ai_preference SET credential=? WHERE user_id=?", replacement.encrypt(user, decrypt(user, value)), id(user)) }
+        return db.maintenance { c ->
+            val keys = c.query("SELECT user_id,credential FROM ai_preference WHERE credential IS NOT NULL FOR UPDATE") { it.getObject(1).toString() to it.getBytes(2) }
+            keys.forEach { (user, value) -> c.execute("UPDATE ai_preference SET credential=? WHERE user_id=?", replacement.encrypt(user, decrypt(user, value)), id(user)) }
             c.execute("DELETE FROM ai_vision_check")
+            keys.size
         }
     }
     private fun encrypt(user: String, key: String): ByteArray {

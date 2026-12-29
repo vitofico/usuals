@@ -591,5 +591,9 @@
   "favoriteChange": "{before} → {after}",
   "hiddenItems": "Suggerimenti nascosti",
   "restoreNamed": "Mostra di nuovo {name}",
-  "resetMutedHelp": "Ripristinare tutti i suggerimenti nascosti di questa lista nel browser?"
+  "resetMutedHelp": "Ripristinare tutti i suggerimenti nascosti di questa lista nel browser?",
+  "signInCancelled": "L’accesso è stato annullato.",
+  "signInExpired": "Questo accesso ha richiesto troppo tempo o non è stato confermato. Riprova.",
+  "signInUnavailable": "Al momento non è possibile accedere. Riprova tra poco.",
+  "username_taken": "Questo nome utente è già in uso. Scegline un altro."
 }

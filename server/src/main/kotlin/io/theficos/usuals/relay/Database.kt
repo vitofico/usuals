@@ -31,7 +31,8 @@ class Database(val source: DataSource) {
         val versions = c.query("SELECT version,checksum FROM schema_migration ORDER BY version") { it.getInt(1) to it.getString(2) }
         check(versions == expected) { "migration_mismatch" }
     }
-    fun migrate() = maintenance { c ->
+    /** Returns how many migrations were new. */
+    fun migrate(): Int = maintenance { c ->
         c.query("SELECT pg_advisory_xact_lock(740520261016)") { Unit }
         c.execute("CREATE TABLE IF NOT EXISTS schema_migration (version integer PRIMARY KEY, checksum text NOT NULL)")
         val migrations = migrations()
@@ -41,6 +42,7 @@ class Database(val source: DataSource) {
             c.createStatement().use { it.execute(sql.toString(Charsets.UTF_8)) }
             c.execute("INSERT INTO schema_migration VALUES (?,?)", version, Wire.hash(sql))
         }
+        migrations.size - versions.size
     }
     fun fence(serverId: String, fence: String) = transaction { c ->
         require(fence.isNotBlank())

@@ -25,6 +25,9 @@ class TrustedIngress(cidrs: List<String> = emptyList()) {
         return InetAddress.getByAddress(remote).hostAddress
     }
     companion object {
+        fun fromEnvironment(environment: Map<String, String> = System.getenv()) = setting("USUALS_TRUSTED_PROXY_CIDRS") {
+            TrustedIngress(environment["USUALS_TRUSTED_PROXY_CIDRS"]?.split(',')?.map(String::trim)?.filter(String::isNotEmpty).orEmpty())
+        }
         private fun address(value: String): ByteArray? {
             if (value.length !in 2..45 || value.any { it !in "0123456789abcdefABCDEF:." }) return null
             if (':' !in value && (value.split('.').size != 4 || value.split('.').any { it.toIntOrNull() !in 0..255 })) return null

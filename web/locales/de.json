@@ -591,5 +591,9 @@
   "favoriteChange": "{before} → {after}",
   "hiddenItems": "Ausgeblendete Vorschläge",
   "restoreNamed": "{name} wieder anzeigen",
-  "resetMutedHelp": "Alle ausgeblendeten Vorschläge dieser Liste in diesem Browser wiederherstellen?"
+  "resetMutedHelp": "Alle ausgeblendeten Vorschläge dieser Liste in diesem Browser wiederherstellen?",
+  "signInCancelled": "Die Anmeldung wurde abgebrochen.",
+  "signInExpired": "Diese Anmeldung hat zu lange gedauert oder konnte nicht bestätigt werden. Versuche es erneut.",
+  "signInUnavailable": "Die Anmeldung ist gerade nicht möglich. Versuche es gleich noch einmal.",
+  "username_taken": "Dieser Benutzername ist bereits vergeben. Wähle einen anderen."
 }

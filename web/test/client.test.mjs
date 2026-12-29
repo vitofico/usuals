@@ -38,7 +38,7 @@ test("a route may answer with any of its expected statuses, and 204 has no body"
 });
 
 test("server error codes the interface explains survive, any 401 means signed out, anything else reads as invalid", async () => {
-  for (const [status, body, code] of [[409, '{"code":"list_exists"}', "list_exists"], [409, '{"code":"limit_reached"}', "limit_reached"],
+  for (const [status, body, code] of [[409, '{"code":"list_exists"}', "list_exists"], [409, '{"code":"limit_reached"}', "limit_reached"], [409, '{"code":"username_taken"}', "username_taken"],
     [401, '{"code":"unauthenticated"}', "unauthenticated"], [404, '{"code":"not_found"}', "not_found"], [413, '{"code":"too_large"}', "too_large"],
     [401, "", "unauthenticated"], [500, '{"code":"database_exploded"}', "invalid"], [502, "<html>Bad gateway</html>", "invalid"]])
     await withFetch(async () => new Response(body, { status }), () =>

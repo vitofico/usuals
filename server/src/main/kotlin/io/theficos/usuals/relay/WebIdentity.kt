@@ -188,7 +188,6 @@ class WebIdentity internal constructor(
         return caller
     }
     internal fun requireFresh(c: Connection, caller: WebCaller, password: String) {
-        auth.limit("account-closure:${caller.user.id}", 5)
         if (caller.user.issuer == WebIdentityConfig.LOCAL_ISSUER) {
             expect(password.length in 1..1024, "reauthentication_required", 401)
             val credential = c.query("SELECT salt,password_hash FROM local_credential WHERE user_id=?", id(caller.user.id)) { it.getBytes(1) to it.getBytes(2) }.singleOrNull()

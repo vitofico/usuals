@@ -19,11 +19,15 @@ internal data class InvitationStart(val token: String, val result: InvitationCha
 /** Generic optional email sharing. The token is a pending invitation, never an authentication credential. */
 internal class Invitations(private val relay: Relay, private val config: WebIdentityConfig,
     private val mail: InvitationMailer, private val limits: MailConfiguration,
+    private val operations: RelayMetrics = RelayMetrics(relay.db), private val failures: FailureLog = FailureLog(),
+    private val write: (String) -> Unit = System.err::println,
     private val clock: () -> Long = { relay.auth.now() }) : AutoCloseable {
     private val db = relay.db
     private val cipher = relay.cipher
     @Volatile private var stopped = false
     private var worker: Thread? = null
+    /** Set from the first failed delivery until one succeeds, so an outage writes one line and not one per invitation. */
+    private var failing = false
     private val lifetime = 7L * 86400000
     private val contextLifetime = 30 * 60000L
     private val columns = "id,sender,list_id,email,token_hash,expires,state,accepted_by,last_sent_at,delivery,locale"
@@ -195,16 +199,20 @@ internal class Invitations(private val relay: Relay, private val config: WebIden
         try {
             mail.send(Wire.json.decodeFromString<InvitationMail>(cipher.openMail(row.id, item.second).decodeToString()))
             c.execute("UPDATE email_invitation SET delivery='sent',mail_cipher=NULL WHERE id=?", id(row.id))
-        } catch (_: Exception) {
-            val attempts = item.third + 1
+            operations.mail(MailResult.SENT); failing = false
+        } catch (error: Exception) {
+            val attempts = item.third + 1; val failed = error is MailRefused || attempts >= 8
+            operations.mail(if (failed) MailResult.FAILED else MailResult.RETRY)
+            // Only the type: the message can hold an address.
+            if (error !is MailRefused && !failing) { failing = true; write("usuals_invitation_mail_failing ${(error.cause ?: error).javaClass.name}") }
             c.execute("UPDATE email_invitation SET attempts=?,next_attempt=?,delivery=?,mail_cipher=CASE WHEN ? THEN NULL ELSE mail_cipher END WHERE id=?",
-                attempts, clock() + minOf(3600000L, 30000L * (1L shl minOf(attempts - 1, 7))), if (attempts >= 8) "failed" else "queued", attempts >= 8, id(row.id))
+                attempts, clock() + minOf(3600000L, 30000L * (1L shl minOf(attempts - 1, 7))), if (failed) "failed" else "queued", failed, id(row.id))
         }
         true
     }
     fun start() {
         check(worker == null)
-        worker = Thread({ while (!stopped) { try { if (!deliverOne()) Thread.sleep(1000) } catch (_: InterruptedException) { break } catch (_: Exception) { try { Thread.sleep(2000) } catch (_: InterruptedException) { break } } } }, "invitation-outbox").apply { isDaemon = true; start() }
+        worker = Thread({ while (!stopped) { try { if (!deliverOne()) Thread.sleep(1000) } catch (_: InterruptedException) { break } catch (error: Exception) { failures.record(error); try { Thread.sleep(2000) } catch (_: InterruptedException) { break } } } }, "invitation-outbox").apply { isDaemon = true; start() }
     }
     override fun close() { stopped = true; worker?.interrupt(); mail.close() }
 }

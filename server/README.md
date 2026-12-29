@@ -49,9 +49,12 @@ Build with `scripts/dgradle -p server installDist`. The distribution is under
 - `list-rewrap OLD_KEY_FILE NEW_KEY_FILE`: with traffic stopped, re-encrypt every
   stored list under a new key in one transaction, then point
   `USUALS_LIST_KEY_FILE` at the new file. `ai-rewrap` does the same for AI keys.
+- Each command prints one line when it succeeds. An unknown command, or a missing
+  argument, prints the list of commands and exits with 2 without opening the database.
 - No arguments: start the HTTP server after verifying its persistent identity,
   applying the independent restore fence and checking that the list key opens
-  the stored lists. No implicit migration or key creation.
+  the stored lists. No implicit migration or key creation. A wrong setting stops
+  it with `missing_config:NAME` or `invalid_config:NAME`, never the value.
 
 Configuration is environment-based. Local accounts and Authentik SSO are
 described in [web identity](../docs/sync/web-identity.md); they are disabled by
@@ -83,7 +86,8 @@ stored list is sealed with AES-256-GCM under the list key, a fresh nonce and the
 list id as associated data, so a database copy or backup alone does not reveal
 it and a ciphertext moved onto another list fails to open. Lists are decrypted
 only in memory. Account names and emails stay plaintext. Bodies, credentials and
-database parameters are not logged. There is no access-log plugin.
+database parameters are not logged. An unexpected failure logs only its type,
+SQLState and place in the code. There is no access-log plugin.
 
 One locked counter row orders every list change, so the change feed never skips a
 commit. A batch of intents runs through the reducer under the list row lock and

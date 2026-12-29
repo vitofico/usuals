@@ -24,6 +24,7 @@ const allowedCodes = new Set([
   "not_found",
   "list_exists",
   "limit_reached",
+  "username_taken",
   "rate_limited",
   "too_large",
   "invalid",

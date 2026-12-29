@@ -28,11 +28,16 @@ import { icon } from "./icons.mjs";
 import { categories, categoryClassifier, groupByCategory } from "./categories.mjs";
 import { sharedLine } from "./import.mjs";
 import { utteranceParser } from "./utterance.mjs";
-import { accountName, accountLogin } from "./account-identity.mjs";
+import { accountName, accountLogin, signInProblem } from "./account-identity.mjs";
 
 forgetLegacyVault();
 let pendingInvitationToken = invitationToken(location), invitation = null;
 if (location.pathname === "/join") history.replaceState(null, "", "/join");
+let signInFailure = signInProblem(location.href);
+if (new URL(location.href).searchParams.has("signin")) {
+  const url = new URL(location.href); url.searchParams.delete("signin");
+  history.replaceState(null, "", url);
+}
 const ticketPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 // A phone without a signed-in computer nearby opens /?connect=<ticket>; the ticket waits in this tab through sign-in.
 let pendingConnectionId = null, connectionDone = false;
@@ -2074,7 +2079,8 @@ async function bootstrap() {
   if (location.hash) history.replaceState(null, "", location.pathname + location.search);
   $("content").replaceChildren(loadingAppearance());
   await loadAccount();
-  if (!tutorialSeen && !pendingConnect && !config?.emailInvitations) tutorialDialog();
+  if (signInFailure) { notice(signInFailure, true); signInFailure = null; }
+  else if (!tutorialSeen && !pendingConnect && !config?.emailInvitations) tutorialDialog();
 }
 function startupFailure() {
   $("content").replaceChildren(el("section", { role: "alert" }, el("h1", {}, "Usuals"),

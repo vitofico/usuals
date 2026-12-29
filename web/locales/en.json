@@ -591,5 +591,9 @@
   "favoriteChange": "{before} → {after}",
   "hiddenItems": "Hidden suggestions",
   "restoreNamed": "Show {name} again",
-  "resetMutedHelp": "Restore every hidden suggestion for this list in this browser?"
+  "resetMutedHelp": "Restore every hidden suggestion for this list in this browser?",
+  "signInCancelled": "Sign-in was cancelled.",
+  "signInExpired": "This sign-in took too long or could not be confirmed. Try again.",
+  "signInUnavailable": "Signing in is not possible right now. Try again in a moment.",
+  "username_taken": "This username is already taken. Choose another one."
 }
