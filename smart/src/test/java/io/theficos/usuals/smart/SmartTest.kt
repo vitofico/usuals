@@ -38,16 +38,17 @@ class SmartTest {
     @Test fun `category seeds classify names across input languages`() {
         val classifier = CategoryClassifier(InputLanguages.available)
         val namesByCategory = mapOf(
-            Category.DAIRY to listOf("milk", "yoghurt", "leche", "yogur", "queso", "latte", "lait", "Milch", "tofu", "hummus", "houmous"),
+            Category.DAIRY to listOf("milk", "yoghurt", "leche", "yogur", "queso", "latte", "lait", "Milch", "tofu", "hummus", "houmous",
+                "strawberry yogurt", "strawberry yogurt with honey", "yogur de fresa", "yaourt à la fraise", "Joghurt mit Erdbeeren"),
             Category.PRODUCE to listOf("tomatoes", "manzanas", "zanahorias", "bananas", "mele", "pommes", "Äpfel", "pears", "lemons", "onions", "spring onions", "avocadoes"),
-            Category.BAKERY to listOf("bread", "pane", "pain", "Brot"),
+            Category.BAKERY to listOf("bread", "pane", "pain", "Brot", "garlic bread", "pan de ajo", "pane all'aglio"),
             Category.HOUSEHOLD to listOf("lavavajillas", "carta igienica", "papier toilette", "Toilettenpapier",
                 "toilet roll", "washing powder", "coffee filters", "dishwasher salt", "Küchenpapier", "servilletas", "filtri caffè", "liquide de rinçage"),
-            Category.DRINKS to listOf("apple juice", "beers", "jus d'orange"),
+            Category.DRINKS to listOf("apple juice", "beers", "jus d'orange", "ginger beer", "zumo de piña", "agua con limón"),
             Category.PANTRY to listOf("cereal", "tomato soup", "vegetable oil", "coconut milk", "lemon juice", "aceite", "Kokosmilch",
-                "latte di cocco", "soupe"),
+                "latte di cocco", "soupe", "strawberry jam", "jar of strawberry jam", "arroz con leche", "pasta al pomodoro"),
             Category.PERSONAL_CARE to listOf("hand cream", "lip balm", "shaving cream", "face cream", "Pflaster", "tiritas", "crema viso", "crème visage"),
-            Category.FROZEN to listOf("frozen peas", "pizza", "Pizzen"),
+            Category.FROZEN to listOf("frozen peas", "pizza", "Pizzen", "gelato alla fragola"),
             Category.OTHER to listOf("unknown item"),
         )
         for ((category, names) in namesByCategory) {
@@ -123,6 +124,20 @@ class SmartTest {
         assertThat(ranked.map { it.name }).containsExactly("milk", "mint").inOrder()
         assertThat(HistoryRanker().autocomplete("mi", history, setOf("milk")).single().name).isEqualTo("mint")
         assertThat(HistoryRanker().autocomplete("", history)).isEmpty()
+    }
+
+    @Test fun `autocomplete puts word starts before letters inside a word and never matches a barcode key`() {
+        val history = HistorySnapshot(purchases = listOf(
+            purchase("a", "steak", day), purchase("b", "steak", 2 * day), purchase("c", "green tea", day), purchase("d", "teacakes", day),
+            purchase("e", "rice", day), purchase("f", "rice", 2 * day), purchase("g", "vanilla ice cream", day),
+            purchase("h", "grapes", day), purchase("i", "washing liquid", 3 * day, key = "gtin:4006381333931"),
+        ))
+        fun names(query: String) = HistoryRanker().autocomplete(query, history).map { it.name }
+        assertThat(names("tea")).containsExactly("teacakes", "green tea", "steak").inOrder()
+        assertThat(names("ice")).containsExactly("vanilla ice cream", "rice").inOrder()
+        assertThat(names("g").first()).isEqualTo("grapes")
+        assertThat(names("gt")).isEmpty()
+        assertThat(names("liquid")).containsExactly("washing liquid")
     }
 
     @Test fun `autocomplete hides muted aliases without hiding snoozed purchases or changing history`() {

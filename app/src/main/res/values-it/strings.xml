@@ -23,6 +23,7 @@
     <string name="capture_write_hint">Scrivi cosa ti serve</string>
     <string name="capture_add">Aggiungi</string>
     <string name="capture_speech_unavailable">La dettatura non è disponibile su questo telefono. Scrivi cosa ti serve.</string>
+    <string name="capture_microphone_refused">L’accesso al microfono è disattivato. Scrivi cosa ti serve o consentilo nelle impostazioni dell’app.</string>
     <string name="capture_scan">Scansiona un codice a barre</string>
     <string name="capture_type">Aggiungi</string>
     <string name="scan_title">Scansiona</string>

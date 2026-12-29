@@ -12,6 +12,7 @@
     <string name="shopping_favorites">Favourites</string>
     <string name="shopping_pin">Add to favourites</string>
     <string name="shopping_unpin">Remove favourite</string>
+    <string name="shopping_pin_save_first">Save your changes before adding this to favourites.</string>
     <string name="shopping_no_favorites">Long-press an item and add it to favourites for quick access.</string>
     <string name="shopping_aisle_order">Aisle order</string>
     <string name="shopping_aisle_for">Category order for %1$s</string>

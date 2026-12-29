@@ -10,22 +10,21 @@ enum class Category {
 
 /** The bundled packs unless a caller names others, read on first use: normalizing every seed is too slow for app start. */
 class CategoryClassifier(packs: List<InputLanguage>? = null) {
-    private data class Seed(val key: String, val category: Category)
-    private val seeds by lazy { (packs ?: InputLanguages.available).flatMap { pack ->
-        pack.categorySeeds.flatMap { (code, words) ->
-            val category = Category.entries.firstOrNull { it.name == code } ?: return@flatMap emptyList()
-            words.map { Seed(Normalizer.normalize(it), category) }
+    private val languages by lazy { packs ?: InputLanguages.available }
+
+    /** A phrase two categories share keeps the earlier one. */
+    private val seeds: Map<String, Category> by lazy {
+        val phrases = languages.map { it.categorySeeds }
+        HashMap<String, Category>().apply {
+            for (category in Category.entries) for (words in phrases) for (word in words[category.name].orEmpty()) {
+                Normalizer.normalize(word).takeIf { it.isNotBlank() }?.let { putIfAbsent(it, category) }
+            }
         }
-    }.distinct().filter { it.key.isNotBlank() }.sortedWith(
-        compareByDescending<Seed> { it.key.split(' ').size }.thenByDescending { it.key.length }
-            .thenBy { it.category.ordinal },
-    ) }
+    }
+    private val longest by lazy { seeds.keys.maxOfOrNull { it.split(' ').size } ?: 0 }
+    private val joiners by lazy { languages.flatMap { it.productJoiners }.map(Normalizer::normalize).toSet() }
 
-    /** Each phrase's place in [seeds]. A phrase two categories share keeps the first. */
-    private val ranks by lazy { HashMap<String, Int>().apply { seeds.forEachIndexed { rank, seed -> putIfAbsent(seed.key, rank) } } }
-    private val longest by lazy { seeds.firstOrNull()?.key?.split(' ')?.size ?: 0 }
-
-    private val produceNames by lazy { seeds.filter { it.category == Category.PRODUCE }.map { it.key }.toSet() }
+    private val produceNames by lazy { languages.flatMap { it.categorySeeds[Category.PRODUCE.name].orEmpty() }.map(Normalizer::normalize).toSet() }
 
     /**
      * True when the whole name is a produce seed word. [classify] matches a seed
@@ -34,14 +33,35 @@ class CategoryClassifier(packs: List<InputLanguage>? = null) {
      */
     fun isProduceName(name: String): Boolean = Normalizer.normalize(name) in produceNames
 
+    /**
+     * The longest phrase decides, so "frozen peas" is Frozen even though "peas" is Produce. Among equals the one that
+     * names the product does: the last, as in "strawberry jam", unless a joiner makes the rest a detail, as in "yogur de fresa".
+     */
     fun classify(name: String, override: String? = null): Category {
         Category.entries.firstOrNull { it.name == override }?.let { return it }
         // A name has a handful of phrases and the packs hundreds of seeds, so look its phrases up instead of trying each seed.
         val words = Normalizer.normalize(name).split(' ')
-        val best = words.indices.mapNotNull { from ->
-            (from + 1..minOf(words.size, from + longest)).mapNotNull { to -> ranks[words.subList(from, to).joinToString(" ")] }.minOrNull()
-        }.minOrNull()
-        return best?.let { seeds[it].category } ?: Category.OTHER
+        for (size in minOf(words.size, longest) downTo 1) {
+            val found = (0..words.size - size).mapNotNull { from ->
+                seeds[words.subList(from, from + size).joinToString(" ")]?.let { from to it }
+            }
+            if (found.isEmpty()) continue
+            val end = if (found.size == 1) words.size else detailStart(name, found.first().first + size)
+            return found.last { (from, _) -> from < end }.second
+        }
+        return Category.OTHER
+    }
+
+    /** The first normalized word, from [after] on, that a joiner in [name] turns into a detail. Joiners may be filler, so [name] is read raw. */
+    private fun detailStart(name: String, after: Int): Int {
+        val spoken = name.split(SEPARATORS).filter { it.isNotEmpty() }
+        return spoken.indices.filter { Normalizer.normalize(spoken[it]) in joiners }
+            .map { Normalizer.normalize(spoken.take(it).joinToString(" ")).split(' ').size }
+            .firstOrNull { it >= after } ?: Int.MAX_VALUE
+    }
+
+    private companion object {
+        val SEPARATORS = Regex("[^\\p{L}\\p{M}\\p{Nd}]+")
     }
 }
 

@@ -31,8 +31,10 @@ import io.theficos.usuals.parse.ParsedItem
 import io.theficos.usuals.parse.Normalizer
 import io.theficos.usuals.parse.UtteranceParser
 import io.theficos.usuals.ui.shopping.favoritesOnList
+import io.theficos.usuals.ui.shopping.storeKey
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -52,6 +54,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.withLock
 import java.util.UUID
+
+/** Long enough for a slow recognition service, short enough that the band does not look stuck. */
+internal const val FINAL_RESULT_WAIT = 5_000L
 
 /**
  * The list screen's state, and the only place capture turns into rows.
@@ -214,11 +219,7 @@ class ListViewModel(
                 val open = screen.value
                 if (open.recipe?.let { !selected(it.scope) } == true) recipeJob?.cancel()
                 if (open.capture != CaptureState.Idle && !selected(open.captureScope)) {
-                    if (open.capture is CaptureState.Listening) {
-                        listening?.cancel()
-                        listening = null
-                        speech.stop()
-                    }
+                    if (open.capture is CaptureState.Listening) stopListening()
                     val draft = when (val input = open.capture) {
                         is CaptureState.Typing -> input.takeUnless { it.saving }
                         is CaptureState.Listening -> CaptureState.Typing(input.partial)
@@ -997,16 +998,34 @@ class ListViewModel(
     }
 
     private var listening: Job? = null
+    /** Runs from the release of the band until the recogniser answers. */
+    private var finalWait: Job? = null
 
     // Capture ------------------------------------------------------------
 
     fun onType() {
         val scope = captureDestination() ?: return
         if (screen.value.capture is CaptureState.Typing) return
+        openKeyboard(scope)
+    }
+
+    /** Opens the field with the draft set aside earlier and the words heard so far, so changing to the keyboard loses neither. */
+    private fun openKeyboard(scope: String, withoutSpeech: Boolean = false) {
+        val heard = (screen.value.capture as? CaptureState.Listening)?.partial
+        stopListening()
+        val draft = hiddenDrafts.remove(scope) ?: CaptureState.Typing()
+        screen.update { it.copy(captureScope = scope, editingId = null, capture = draft.copy(
+            draft = listOfNotNull(draft.draft, heard).filter(String::isNotBlank).joinToString(", "),
+            becauseSpeechIsUnavailable = withoutSpeech || draft.becauseSpeechIsUnavailable,
+            microphoneRefused = if (withoutSpeech) permissionRefused else draft.microphoneRefused,
+        )) }
+    }
+
+    private fun stopListening() {
         listening?.cancel()
         listening = null
+        finalWait?.cancel()
         speech.stop()
-        screen.update { it.copy(captureScope = scope, capture = hiddenDrafts.remove(scope) ?: CaptureState.Typing(), editingId = null) }
     }
 
     /** The band has been pressed. */
@@ -1025,31 +1044,34 @@ class ListViewModel(
         if (current.capture is CaptureState.Typing || captureLock.isLocked) return
         if (!current.speechBlocked && speech.isAvailable()) {
             startListening(scope)
-        } else {
-            screen.update {
-                it.copy(
-                    captureScope = scope,
-                    capture = CaptureState.Typing(becauseSpeechIsUnavailable = true),
-                    editingId = null,
-                )
-            }
-        }
+        } else openKeyboard(scope, withoutSpeech = true)
     }
 
     /**
      * The band has been released, or the gesture was cancelled. Both end the
      * capture: a person who slides their thumb off the band has still said the
      * thing, and throwing it away would be the more surprising behaviour.
+     *
+     * Some recognition services never answer a stop. After [FINAL_RESULT_WAIT]
+     * the words heard so far are what was said.
      */
     fun onCaptureEnd() {
-        if (screen.value.capture is CaptureState.Listening) speech.stop()
+        if (screen.value.capture !is CaptureState.Listening) return
+        speech.stop()
+        if (finalWait?.isActive == true) return
+        val scope = screen.value.captureScope
+        finalWait = viewModelScope.launch {
+            delay(FINAL_RESULT_WAIT)
+            val capture = screen.value.capture as? CaptureState.Listening ?: return@launch
+            listening?.cancel()
+            listening = null
+            commit(capture.partial, CaptureState.Idle, scope)
+        }
     }
 
     fun onCaptureCancel() {
         val capture = screen.value.capture as? CaptureState.Listening ?: return
-        listening?.cancel()
-        listening = null
-        speech.stop()
+        stopListening()
         screen.update { it.copy(capture = if (capture.partial.isBlank()) CaptureState.Idle else CaptureState.Typing(capture.partial)) }
     }
 
@@ -1061,16 +1083,8 @@ class ListViewModel(
     fun onSpeechUnavailable() {
         permissionRefused = true
         val scope = captureDestination() ?: return
-        listening?.cancel()
-        listening = null
-        speech.stop()
-        screen.update {
-            it.copy(
-                speechBlocked = true,
-                captureScope = scope,
-                capture = CaptureState.Typing(becauseSpeechIsUnavailable = true),
-            )
-        }
+        screen.update { it.copy(speechBlocked = true) }
+        openKeyboard(scope, withoutSpeech = true)
     }
 
     fun onDraftChange(text: String) {
@@ -1088,7 +1102,7 @@ class ListViewModel(
         // The field stays open with an empty draft: on a phone with no
         // recogniser this is the only way to add anything, and three items
         // should not cost three round trips to the band.
-        val next = CaptureState.Typing(becauseSpeechIsUnavailable = capture.becauseSpeechIsUnavailable)
+        val next = CaptureState.Typing(becauseSpeechIsUnavailable = capture.becauseSpeechIsUnavailable, microphoneRefused = capture.microphoneRefused)
         viewModelScope.launch { commit(capture.draft, next, scope) }
     }
 
@@ -1118,6 +1132,7 @@ class ListViewModel(
 
     private fun startListening(scope: String) {
         listening?.cancel()
+        finalWait?.cancel()
         screen.update { it.copy(captureScope = scope, capture = CaptureState.Listening(), editingId = null) }
         listening = viewModelScope.launch {
             var heard = ""
@@ -1139,6 +1154,7 @@ class ListViewModel(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failed: Exception) {
+                finalWait?.cancel()
                 // A recogniser that dies mid-gesture must not eat what it heard.
                 // Hand the partial to the keyboard and stop offering dictation.
                 screen.update {
@@ -1149,6 +1165,7 @@ class ListViewModel(
                 }
                 return@launch
             }
+            finalWait?.cancel()
             if (blankFinal && heard.isNotBlank()) {
                 screen.update { it.copy(capture = CaptureState.Typing(heard)) }
             } else commit(heard, CaptureState.Idle, scope)
@@ -1163,7 +1180,7 @@ class ListViewModel(
         val parsed = result.items
         if (parsed.isEmpty()) {
             screen.update { it.copy(capture = if (utterance.isBlank()) next else
-                CaptureState.Typing(utterance, (next as? CaptureState.Typing)?.becauseSpeechIsUnavailable ?: false, unrecognized = true)) }
+                (next as? CaptureState.Typing ?: CaptureState.Typing()).copy(draft = utterance, unrecognized = true)) }
             return
         }
         try {
@@ -1365,9 +1382,9 @@ class ListViewModel(
         val ordered = snapshot.items.sortedWith(
             compareBy({ it.position }, { it.createdAt }, { it.id.value }),
         )
-        val stores = ordered.mapNotNull { it.store }.distinct().sorted()
+        val stores = ordered.mapNotNull { item -> item.store?.trim()?.ifEmpty { null } }.distinctBy(::storeKey).sortedWith(String.CASE_INSENSITIVE_ORDER)
         val filter = selectedStore
-        val visible = if (filter == null) ordered else ordered.filter { it.store == filter }
+        val visible = if (filter == null) ordered else ordered.filter { storeKey(it.store) == storeKey(filter) }
         val presentation = smartStore.present(ordered, facts)
         val memory = BarcodeMemory(facts)
         val saved = personal.deferred[snapshot.listId]

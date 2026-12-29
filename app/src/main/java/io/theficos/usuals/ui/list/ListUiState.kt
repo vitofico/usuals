@@ -63,6 +63,7 @@ data class ListUiState(
     val lastScan: io.theficos.usuals.ui.scan.ScanResult? = null,
     val stores: List<String> = emptyList(),
     val selectedStore: String? = null,
+    /** The whole list, whatever the store filter hides. */
     val packRows: List<ListRow> = emptyList(),
     val personal: io.theficos.usuals.ui.shopping.ShoppingPreferences = io.theficos.usuals.ui.shopping.ShoppingPreferences(),
     val favoritesOnList: Set<String> = emptySet(),
@@ -131,6 +132,7 @@ data class ListRow(
  * way, in the same place on screen, which is why it carries the draft rather
  * than opening a dialog. [becauseSpeechIsUnavailable] only decides whether the
  * band explains itself once; it does not change what the band does.
+ * [microphoneRefused] narrows that to a refusal the person can still undo.
  */
 sealed interface CaptureState {
 
@@ -142,6 +144,7 @@ sealed interface CaptureState {
     data class Typing(
         val draft: String = "",
         val becauseSpeechIsUnavailable: Boolean = false,
+        val microphoneRefused: Boolean = false,
         val unrecognized: Boolean = false,
         val incomplete: Boolean = false,
         val saving: Boolean = false,

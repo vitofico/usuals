@@ -18,6 +18,9 @@ class InputLanguage private constructor(private val data: Properties) {
     val ingredientHeadings: List<String> get() = words("ingredient-headings")
     val ignoredRecipeHeadings: List<String> get() = words("ignored-recipe-headings")
 
+    /** Words after which a name only says more about the product before them: "yogur de fresa", "tuna in oil". */
+    val productJoiners: List<String> get() = words("connectors") + words("product-joiners")
+
     val categorySeeds: Map<String, List<String>>
         get() = data.stringPropertyNames().filter { it.startsWith("category.") }.sorted()
             .associate { it.removePrefix("category.") to words(it) }

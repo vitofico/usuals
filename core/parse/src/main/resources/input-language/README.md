@@ -42,7 +42,10 @@ The regression test compares every existing number/unit/multiplier mapping and
 all normalization fields against the original English/Spanish packs.
 
 `ingredient-headings` and `ignored-recipe-headings` identify Markdown ingredient
-sections and instructions/notes. Use comma-separated heading phrases; comparison
+sections and instructions/notes. `product-joiners` extends the connectors when a
+name matches several category seeds: the word before "con" or "with" files the
+item, and what follows is a detail. Without such a word the last match decides.
+Use comma-separated heading phrases; comparison
 folds case and accents. The web build packages the same vocabulary together with
 numbers, units, recipe measures, connectors and phrases. A new key must also be
 added to the key list of `stageWebAssets` in `server/build.gradle.kts`.

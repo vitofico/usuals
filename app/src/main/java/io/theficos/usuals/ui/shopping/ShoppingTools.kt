@@ -180,7 +180,7 @@ class ShoppingToolsStore(
     }
     fun unpin(id: String) = change { it.copy(portable = it.portable.copy(favorites = it.portable.favorites.filterNot { row -> row.id == id })) }
     fun order(store: String, order: List<Category>) = change {
-        it.copy(portable = it.portable.copy(orders = it.portable.orders + (store to order.map(Category::name))))
+        it.copy(portable = it.portable.copy(orders = it.portable.orders.filterKeys { key -> storeKey(key) != storeKey(store) } + (store to order.map(Category::name))))
     }
     fun defer(scope: String, id: String, lifecycle: String, trips: Set<String>) = change {
         val previous = it.deferred[scope]?.takeIf { old -> trips.none { trip -> trip !in old.trips } }
@@ -224,6 +224,9 @@ class ShoppingToolsStore(
     }
 }
 
+/** People on one list spell a store as "Lidl" or "lidl". Both are the same shop. */
+internal fun storeKey(store: String?): String = store.orEmpty().trim().lowercase(java.util.Locale.ROOT)
+
 fun PortableShoppingPreferences.categoryOrder(store: String?): List<Category> =
-    orders[store.orEmpty()].orEmpty().mapNotNull { name -> Category.entries.find { it.name == name } }
+    (orders[store.orEmpty()] ?: orders.entries.firstOrNull { storeKey(it.key) == storeKey(store) }?.value).orEmpty().mapNotNull { name -> Category.entries.find { it.name == name } }
         .let { first -> first + Category.entries.filterNot { it in first } }

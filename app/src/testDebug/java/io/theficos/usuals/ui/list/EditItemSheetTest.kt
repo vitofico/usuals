@@ -108,6 +108,46 @@ class EditItemSheetTest {
         compose.onNodeWithText("Cancel").assertIsDisplayed()
     }
 
+    @Test fun `unsaved changes explain the favourite and the transfer each in its own words`() {
+        compose.setContent { UsualsTheme { EditItemSheet(ListRow(ItemId("milk"), "Milk"), false, {}, {}, {}, onPin = {}, onTransfer = {}) } }
+        compose.onNodeWithText("Name").performTextReplacement("oat milk")
+        compose.onNodeWithText("Save your changes before adding this to favourites.").assertExists()
+        compose.onNodeWithText("Save your changes before moving or copying this item.").assertDoesNotExist()
+        compose.onNodeWithText("More actions").performScrollTo().performClick()
+        compose.onAllNodesWithText("Save your changes before moving or copying this item.").assertCountEquals(1)
+        compose.onAllNodesWithText("Save your changes before adding this to favourites.").assertCountEquals(1)
+    }
+
+    @Test fun `menus tick the current unit and category`() {
+        val row = ListRow(ItemId("milk"), "Milk", Quantity(2.0, MeasureUnit.LITRE), categoryOverride = Category.DAIRY)
+        compose.setContent { UsualsTheme { EditItemSheet(row, false, {}, {}, {}) } }
+        for (current in listOf("l", "Category: Dairy and eggs")) {
+            compose.onNodeWithText(current).performScrollTo().performSemanticsAction(SemanticsActions.OnClick) { it() }
+            compose.onNode(isSelected()).assertTextEquals(if (current == "l") "l" else "Dairy and eggs").performSemanticsAction(SemanticsActions.OnClick) { it() }
+        }
+    }
+
+    @Test fun `stores already on the list are offered and one tap takes their spelling`() {
+        var saved: ItemEdit? = null
+        val row = ListRow(ItemId("milk"), "Milk", store = "market")
+        compose.setContent { UsualsTheme { EditItemSheet(row, false, { saved = it }, {}, {}, stores = listOf("Bakery", "Lidl", "Market")) } }
+        // The store it already has is not offered in another spelling.
+        compose.onNodeWithText("Market").assertDoesNotExist()
+        compose.onNodeWithText("Bakery").assertExists()
+        compose.onNodeWithText("Store tag (optional)").performScrollTo().performTextReplacement("li")
+        compose.onNodeWithText("Bakery").assertDoesNotExist()
+        compose.onNodeWithText("Lidl").performScrollTo().performSemanticsAction(SemanticsActions.OnClick) { it() }
+        compose.onNodeWithText("Save").performSemanticsAction(SemanticsActions.OnClick) { it() }
+        assertThat(saved!!.store).isEqualTo("Lidl")
+    }
+
+    @Test fun `the note says when it is full`() {
+        compose.setContent { UsualsTheme { EditItemSheet(ListRow(ItemId("milk"), "Milk", note = "cold"), false, {}, {}, {}) } }
+        compose.onNodeWithText("A note can have up to 500 characters.").assertDoesNotExist()
+        compose.onNodeWithText("Note (optional)").performTextReplacement("n".repeat(600))
+        compose.onNodeWithText("A note can have up to 500 characters.").assertExists()
+    }
+
     @Test fun `removing an item requires confirming the named item`() {
         var removed: ItemId? = null
         compose.setContent { UsualsTheme { EditItemSheet(ListRow(ItemId("milk"), "Milk"), false, {}, {}, { removed = it }) } }

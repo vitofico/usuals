@@ -24,6 +24,7 @@
     <string name="scan_done">Done scanning</string>
     <string name="edit_store">Store tag (optional)</string>
     <string name="edit_note">Note (optional)</string>
+    <string name="edit_note_limit">A note can have up to %1$d characters.</string>
     <string name="store_all">All stores</string>
     <string name="store_empty">No items for this store. Choose All stores to see the rest.</string>
 </resources>

@@ -7,6 +7,7 @@ import io.theficos.usuals.model.MeasureUnit
 import io.theficos.usuals.model.Quantity
 import io.theficos.usuals.parse.LocalUtteranceParser
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.Test
@@ -278,8 +279,64 @@ class ListViewModelTest {
         vm.onCaptureStart()
 
         assertThat(speech.listenCount).isEqualTo(0)
+        // The reason stays the refusal, not a phone that cannot listen.
         assertThat(vm.state.value.capture)
-            .isEqualTo(CaptureState.Typing("", becauseSpeechIsUnavailable = true))
+            .isEqualTo(CaptureState.Typing("", becauseSpeechIsUnavailable = true, microphoneRefused = true))
+    }
+
+    @Test
+    fun changing_to_the_keyboard_keeps_the_words_already_heard() = runTest(main.dispatcher) {
+        val speech = FakeSpeechSource()
+        val vm = viewModel(FakeItemStore(), speech)
+        vm.onCaptureStart()
+        speech.hear("bread and")
+        vm.onType()
+        assertThat(vm.state.value.capture).isEqualTo(CaptureState.Typing("bread and"))
+        vm.onDraftDismiss()
+        vm.onCaptureStart()
+        speech.hear("milk")
+        vm.onType()
+        assertThat((vm.state.value.capture as CaptureState.Typing).draft).isEqualTo("bread and, milk")
+    }
+
+    @Test
+    fun a_draft_set_aside_returns_when_the_microphone_falls_back_to_the_keyboard() = runTest(main.dispatcher) {
+        val vm = viewModel(FakeItemStore(), FakeSpeechSource())
+        repeat(2) { attempt ->
+            if (attempt == 0) { vm.onType(); vm.onDraftChange("eggs") }
+            vm.onDraftDismiss()
+            if (attempt == 0) vm.onSpeechUnavailable() else vm.onCaptureStart()
+            assertThat((vm.state.value.capture as CaptureState.Typing).draft).isEqualTo("eggs")
+        }
+    }
+
+    @Test
+    fun a_recogniser_that_never_answers_the_release_still_ends_the_capture() = runTest(main.dispatcher) {
+        val store = FakeItemStore()
+        val speech = FakeSpeechSource()
+        val vm = viewModel(store, speech)
+        vm.onCaptureStart()
+        speech.hear("milk")
+        advanceTimeBy(60_000)
+        assertThat(vm.state.value.capture).isEqualTo(CaptureState.Listening("milk"))
+        vm.onCaptureEnd()
+        advanceTimeBy(FINAL_RESULT_WAIT - 1)
+        assertThat(vm.state.value.capture).isEqualTo(CaptureState.Listening("milk"))
+        advanceTimeBy(2)
+        assertThat(vm.state.value.capture).isEqualTo(CaptureState.Idle)
+        assertThat(store.current.single().name).isEqualTo("milk")
+
+        // Nothing heard ends quietly, and an old wait never cuts a new capture short.
+        vm.onCaptureStart(); vm.onCaptureEnd()
+        advanceTimeBy(FINAL_RESULT_WAIT / 2)
+        speech.finish("bread")
+        vm.onCaptureStart()
+        advanceTimeBy(FINAL_RESULT_WAIT)
+        assertThat(vm.state.value.capture).isEqualTo(CaptureState.Listening())
+        vm.onCaptureEnd()
+        advanceTimeBy(FINAL_RESULT_WAIT + 1)
+        assertThat(vm.state.value.capture).isEqualTo(CaptureState.Idle)
+        assertThat(store.current.map { it.name }).containsExactly("milk", "bread")
     }
 
     @Test

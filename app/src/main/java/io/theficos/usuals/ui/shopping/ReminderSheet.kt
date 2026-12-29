@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.theficos.usuals.R
 import io.theficos.usuals.di.REMINDER_CHANNEL
+import io.theficos.usuals.ui.components.ChoiceMenuItem
 import io.theficos.usuals.ui.components.opens
 import io.theficos.usuals.ui.components.announced
 import io.theficos.usuals.ui.components.canNotify
@@ -82,8 +83,7 @@ fun ReminderSheet(controller: ReminderController, onDismiss: () -> Unit) {
                 Box {
                     OutlinedButton(onClick = { chooseDay = true }) { Text(DayOfWeek.of(day).getDisplayName(TextStyle.FULL, locale)) }
                     DropdownMenu(expanded = chooseDay, onDismissRequest = { chooseDay = false }) {
-                        DayOfWeek.entries.forEach { value -> DropdownMenuItem(text = { Text(value.getDisplayName(TextStyle.FULL, locale)) },
-                            onClick = { day = value.value; chooseDay = false }) }
+                        DayOfWeek.entries.forEach { value -> ChoiceMenuItem(value.getDisplayName(TextStyle.FULL, locale), value.value == day) { day = value.value; chooseDay = false } }
                     }
                 }
                 OutlinedButton(onClick = { TimePickerDialog(context, { _, h, m -> hour = h; minute = m }, hour, minute,

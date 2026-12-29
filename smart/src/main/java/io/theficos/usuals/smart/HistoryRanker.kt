@@ -23,12 +23,23 @@ class HistoryRanker {
 
     /** Takes [memories] already grouped, so a caller can reuse one grouping of history across keystrokes. */
     fun autocomplete(query: String, memories: List<ItemMemory>, excluded: Set<String> = emptySet(), limit: Int = 5): List<ItemMemory> {
-        val key = Normalizer.normalize(query)
-        if (key.isBlank()) return emptyList()
-        return memories.filter { it.key !in excluded &&
-            (it.key.contains(key) || Normalizer.normalize(it.name).contains(key)) }
-            .sortedWith(compareByDescending<ItemMemory> { it.key.startsWith(key) }
-                .thenByDescending { it.purchaseCount }.thenByDescending { it.lastBoughtAt }.thenBy { it.key })
-            .take(limit)
+        val typed = Normalizer.normalize(query)
+        if (typed.isBlank()) return emptyList()
+        return memories.filter { it.key !in excluded }.mapNotNull { memory -> matchRank(memory, typed)?.let { memory to it } }
+            .sortedWith(compareBy<Pair<ItemMemory, Int>> { it.second }.thenByDescending { it.first.purchaseCount }
+                .thenByDescending { it.first.lastBoughtAt }.thenBy { it.first.key })
+            .take(limit).map { it.first }
     }
+
+    /** 0 when the name starts with [typed], 1 when a later word does, 2 when it only contains it, null when it does not match. */
+    private fun matchRank(memory: ItemMemory, typed: String): Int? =
+        // A barcode key is not something anyone types; any other key is a name the household uses for the item.
+        listOfNotNull(Normalizer.normalize(memory.name), memory.key.takeUnless { it.startsWith("gtin:") }).mapNotNull { text ->
+            when {
+                text.startsWith(typed) -> 0
+                " $typed" in text -> 1
+                typed in text -> 2
+                else -> null
+            }
+        }.minOrNull()
 }

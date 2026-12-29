@@ -26,7 +26,8 @@ internal fun parseEditableAmount(text: String): Double? = buildString(text.lengt
     })
 }.toDoubleOrNull()
 
-internal fun shareLine(context: Context, row: ListRow): String {
+/** The browser's plain-text line: with [details], the store and note follow the name in brackets. */
+internal fun shareLine(context: Context, row: ListRow, details: Boolean = false): String {
     val prefix = row.quantity?.let { q ->
         val unit = when (q.unit) {
             MeasureUnit.PIECE -> R.string.unit_pieces
@@ -38,7 +39,8 @@ internal fun shareLine(context: Context, row: ListRow): String {
         }
         editableAmount(q, context.resources.configuration.locales[0]) + " " + context.getString(unit)
     }.orEmpty()
-    val name = row.name.replace(Regex("[\\r\\n\\u2028\\u2029]+"), " ")
+    val more = if (details) listOfNotNull(row.store, row.note).filter(String::isNotBlank).joinToString(" · ") else ""
+    val name = (row.name + if (more.isEmpty()) "" else " ($more)").replace(Regex("[\\r\\n\\u2028\\u2029]+"), " ")
     return context.getString(if (row.checked) R.string.share_checked_item else R.string.share_open_item,
         prefix.ifEmpty { name }, if (prefix.isEmpty()) "" else name).trim()
 }

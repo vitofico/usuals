@@ -7,7 +7,11 @@ import io.theficos.usuals.smart.RepeatOffer
 
 data class ItemPresentation(val category: Category, val override: Category?, val repeatEveryDays: Int?, val quantityHint: Quantity? = null, val useRepeatDetails: Boolean = false, val categoryHint: Category? = null)
 data class ItemEdit(val id: ItemId, val name: String, val quantity: Quantity?, val category: Category?, val repeatEveryDays: Int?, val store: String? = null, val version: ItemVersion? = null, val changeCategory: Boolean = true, val changeRepeat: Boolean = true, val note: String? = null, val useRepeatDetails: Boolean = false, val changeRepeatDetails: Boolean = false) {
-    companion object { const val MAX_NOTE = 500 }
+    companion object {
+        const val MAX_NOTE = 500
+        /** A longer note from a pack or the browser stays as it is and can be shortened. It never blocks another edit. */
+        fun noteLimit(stored: String?): Int = maxOf(MAX_NOTE, stored.orEmpty().length)
+    }
 }
 
 interface SmartStore {

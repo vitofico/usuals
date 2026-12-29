@@ -12,6 +12,7 @@
     <string name="shopping_favorites">Favoriten</string>
     <string name="shopping_pin">Zu Favoriten hinzufügen</string>
     <string name="shopping_unpin">Favorit entfernen</string>
+    <string name="shopping_pin_save_first">Speichere deine Änderungen, bevor du diesen Artikel zu den Favoriten hinzufügst.</string>
     <string name="shopping_no_favorites">Halte einen Artikel gedrückt und füge ihn hier für schnellen Zugriff hinzu.</string>
     <string name="shopping_aisle_order">Gangreihenfolge</string>
     <string name="shopping_aisle_for">Kategoriereihenfolge für %1$s</string>

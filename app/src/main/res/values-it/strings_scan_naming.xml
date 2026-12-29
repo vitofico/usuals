@@ -24,6 +24,7 @@
     <string name="scan_done">Termina scansione</string>
     <string name="edit_store">Etichetta negozio (facoltativa)</string>
     <string name="edit_note">Nota (facoltativa)</string>
+    <string name="edit_note_limit">Una nota può avere fino a %1$d caratteri.</string>
     <string name="store_all">Tutti i negozi</string>
     <string name="store_empty">Nessun articolo per questo negozio. Scegli Tutti i negozi per vedere gli altri.</string>
 </resources>

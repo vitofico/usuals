@@ -81,6 +81,7 @@ class ShoppingToolsTest {
         assertThat(restored.state.value.emojiQuantities).isTrue()
         assertThat(restored.state.value.portable.categoryOrder("market").first()).isEqualTo(Category.OTHER)
         assertThat(restored.state.value.portable.categoryOrder("other")).isEqualTo(Category.entries)
+        assertThat(restored.state.value.portable.categoryOrder("Market ").first()).isEqualTo(Category.OTHER)
     }
     @Test fun `deferrals survive restart are scoped and expire only on a new trip`() {
         var disk: String? = null

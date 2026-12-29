@@ -2,6 +2,7 @@
 
 package io.theficos.usuals.ui.list
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
@@ -18,14 +19,16 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import io.theficos.usuals.R
+import io.theficos.usuals.ui.components.ChoiceMenuItem
 import io.theficos.usuals.ui.components.DisclosureSection
+import io.theficos.usuals.ui.shopping.storeKey
 import io.theficos.usuals.model.ItemId
 import io.theficos.usuals.model.MeasureUnit
 import io.theficos.usuals.model.Quantity
 import io.theficos.usuals.smart.Category
 
 @Composable
-internal fun EditItemSheet(row: ListRow, busy: Boolean, onSave: (ItemEdit) -> Unit, onDismiss: () -> Unit, onRemove: (ItemId) -> Unit, onPin: (() -> Unit)? = null, onDefer: (() -> Unit)? = null, pinned: Boolean = false, onProductInfo: (() -> Unit)? = null, onTransfer: (() -> Unit)? = null) {
+internal fun EditItemSheet(row: ListRow, busy: Boolean, onSave: (ItemEdit) -> Unit, onDismiss: () -> Unit, onRemove: (ItemId) -> Unit, onPin: (() -> Unit)? = null, onDefer: (() -> Unit)? = null, pinned: Boolean = false, onProductInfo: (() -> Unit)? = null, onTransfer: (() -> Unit)? = null, stores: List<String> = emptyList()) {
     var name by rememberSaveable(row.id.value) { mutableStateOf(row.rawName) }
     val initialAmount = editableAmount(row.quantity, androidx.compose.ui.platform.LocalConfiguration.current.locales[0])
     var amount by rememberSaveable(row.id.value) { mutableStateOf(initialAmount) }
@@ -33,6 +36,7 @@ internal fun EditItemSheet(row: ListRow, busy: Boolean, onSave: (ItemEdit) -> Un
     var category by rememberSaveable(row.id.value) { mutableStateOf(row.categoryOverride) }
     var store by rememberSaveable(row.id.value) { mutableStateOf(row.store.orEmpty()) }
     var note by rememberSaveable(row.id.value) { mutableStateOf(row.note.orEmpty()) }
+    val noteLimit = ItemEdit.noteLimit(row.note)
     var repeat by rememberSaveable(row.id.value) { mutableStateOf(row.repeatEveryDays?.toString().orEmpty()) }
     var detailsOpen by rememberSaveable(row.id.value) { mutableStateOf(row.note != null || row.store != null || row.categoryOverride != null || row.repeatEveryDays != null) }
     var actionsOpen by rememberSaveable(row.id.value) { mutableStateOf(false) }
@@ -66,22 +70,24 @@ internal fun EditItemSheet(row: ListRow, busy: Boolean, onSave: (ItemEdit) -> Un
                     Box(Modifier.padding(top = 8.dp)) {
                         OutlinedButton(onClick = { unitsOpen = true }, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp)) { Text(unitLabel(unit)) }
                         DropdownMenu(expanded = unitsOpen, onDismissRequest = { unitsOpen = false }) {
-                            MeasureUnit.entries.forEach { choice -> DropdownMenuItem(text = { Text(unitLabel(choice)) }, onClick = { unit = choice; unitsOpen = false }) }
+                            MeasureUnit.entries.forEach { choice -> ChoiceMenuItem(unitLabel(choice), choice == unit) { unit = choice; unitsOpen = false } }
                         }
                     }
                 }
                 DisclosureSection(stringResource(R.string.quiet_item_details), detailsOpen || !validRepeat, { detailsOpen = it || !validRepeat }) {
-                    OutlinedTextField(value = note, onValueChange = { note = it.take(ItemEdit.MAX_NOTE) }, enabled = !busy,
-                        label = { Text(stringResource(R.string.edit_note)) }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = note, onValueChange = { note = it.take(noteLimit) }, enabled = !busy,
+                        label = { Text(stringResource(R.string.edit_note)) },
+                        supportingText = if (note.length >= noteLimit) {{ Text(stringResource(R.string.edit_note_limit, noteLimit)) }} else null, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = store, onValueChange = { store = it.take(80) }, singleLine = true, enabled = !busy,
                         label = { Text(stringResource(R.string.edit_store)) }, modifier = Modifier.fillMaxWidth())
+                    StoreChoices(stores, store, !busy) { store = it }
                     Box {
                         OutlinedButton(onClick = { categoriesOpen = true }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                             Text(stringResource(R.string.quiet_item_category, category?.let { categoryLabel(it) } ?: stringResource(R.string.edit_category_auto)))
                         }
                         DropdownMenu(expanded = categoriesOpen, onDismissRequest = { categoriesOpen = false }) {
-                            DropdownMenuItem(text = { Text(stringResource(R.string.edit_category_auto)) }, onClick = { category = null; categoriesOpen = false })
-                            Category.entries.forEach { choice -> DropdownMenuItem(text = { Text(categoryLabel(choice)) }, onClick = { category = choice; categoriesOpen = false }) }
+                            ChoiceMenuItem(stringResource(R.string.edit_category_auto), category == null) { category = null; categoriesOpen = false }
+                            Category.entries.forEach { choice -> ChoiceMenuItem(categoryLabel(choice), choice == category) { category = choice; categoriesOpen = false } }
                         }
                     }
                     row.categoryHint?.takeIf { category == null && name.trim() == row.rawName }?.let { hint ->
@@ -101,7 +107,7 @@ internal fun EditItemSheet(row: ListRow, busy: Boolean, onSave: (ItemEdit) -> Un
                 onPin?.let { TextButton(onClick = it, enabled = !busy && !changed, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                     Text(stringResource(if (pinned) R.string.shopping_unpin else R.string.shopping_pin))
                 } }
-                if (onPin != null && changed) Text(stringResource(R.string.transfer_save_first), style = MaterialTheme.typography.bodyMedium)
+                if (onPin != null && changed) Text(stringResource(R.string.shopping_pin_save_first), style = MaterialTheme.typography.bodyMedium)
                 DisclosureSection(stringResource(R.string.quiet_item_actions), actionsOpen, { actionsOpen = it }) {
                     if (!row.checked) onDefer?.let { TextButton(onClick = { leave(it) }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.shopping_next_time)) } }
                     onProductInfo?.let { TextButton(onClick = { leave(it) }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.product_details)) } }
@@ -134,6 +140,17 @@ internal fun EditItemSheet(row: ListRow, busy: Boolean, onSave: (ItemEdit) -> Un
         text = { Text(stringResource(R.string.quiet_item_remove_help)) },
         confirmButton = { TextButton(onClick = { removing = false; onRemove(row.id) }, enabled = !busy) { Text(stringResource(R.string.item_remove), color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = { removing = false }) { Text(stringResource(R.string.edit_cancel)) } })
+}
+
+/** The stores this list already uses, narrowed by what is typed, so one shop keeps one spelling. */
+@Composable
+private fun StoreChoices(stores: List<String>, typed: String, enabled: Boolean, onChoose: (String) -> Unit) {
+    val others = stores.filter { storeKey(it) != storeKey(typed) }
+    if (others.isEmpty()) return
+    val shown = others.filter { storeKey(typed) in storeKey(it) }.ifEmpty { others }
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        shown.forEach { SuggestionChip(onClick = { onChoose(it) }, enabled = enabled, label = { Text(it) }) }
+    }
 }
 
 @Composable

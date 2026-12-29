@@ -37,6 +37,7 @@
     <string name="capture_write_hint">Type what you need</string>
     <string name="capture_add">Add</string>
     <string name="capture_speech_unavailable">Dictation is not available on this phone, type what you need.</string>
+    <string name="capture_microphone_refused">Microphone access is off. Type what you need, or allow it in the app settings.</string>
     <string name="capture_scan">Scan a barcode</string>
 
     <string name="capture_type">Add items</string>

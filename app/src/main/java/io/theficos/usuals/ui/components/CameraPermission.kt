@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
@@ -39,11 +40,15 @@ internal fun rememberCameraAllowed(): MutableState<Boolean> {
 
 /** Shown after a refusal instead of asking again: a mistaken "no" can still be undone in Android settings. */
 @Composable
-internal fun CameraRefused() {
+internal fun CameraRefused() = AccessRefused(R.string.camera_refused)
+
+/** What is refused, and the way to the app's settings. */
+@Composable
+internal fun AccessRefused(@StringRes message: Int) {
     val context = LocalContext.current
     var failed by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(stringResource(R.string.camera_refused), style = MaterialTheme.typography.bodyMedium)
+        Text(stringResource(message), style = MaterialTheme.typography.bodyMedium)
         OutlinedButton(onClick = {
             failed = !opens { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))) }
         }) { Text(stringResource(R.string.app_settings_open)) }
