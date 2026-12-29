@@ -106,7 +106,8 @@ rule. Dismissed offers are remembered locally to avoid repeated questions.
 Voice and typed capture save the requested items immediately. An inline batch
 review offers up to three local name corrections per item. Selected choices
 apply together in a transaction and remember positive aliases; explicitly kept
-wording records declined pairs locally for that list. Ignoring the review or
+wording records declined pairs locally for that list, until the list leaves the
+phone or the account signs out. Ignoring the review or
 leaving the screen retains the original captures. Later captures reuse confirmed
 names without copying a historical quantity.
 
@@ -177,7 +178,8 @@ requires updating its explanation and tests.
 
 The home-screen RemoteViews widget shows up to six unchecked rows plus a count.
 A Room flow updates installed widgets while the process is alive, and Android
-widget updates refresh from local storage. There is no polling or network job.
+widget updates refresh from local storage. A background list sync redraws it
+too. The widget itself never polls or uses the network.
 Tapping the widget opens the living list even if Settings was last visible.
 
 ## Server-held lists

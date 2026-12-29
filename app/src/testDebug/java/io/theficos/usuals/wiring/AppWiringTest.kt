@@ -357,4 +357,20 @@ class AppWiringTest {
             store.clear()
         }
     }
+
+    @Test fun a_double_tap_opens_and_closes_one_screen() {
+        launchApp()
+        compose.waitForIdle()
+        fun twice(node: androidx.compose.ui.test.SemanticsNodeInteraction) {
+            val click = requireNotNull(node.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+            compose.runOnIdle { click(); click() }
+            compose.waitForIdle()
+        }
+        goTo(Routes.SETTINGS)
+        twice(compose.onNodeWithText("Account"))
+        assertThat(currentRoute()).isEqualTo(Routes.ACCOUNT)
+        assertThat(nav.previousBackStackEntry?.destination?.route).isEqualTo(Routes.SETTINGS)
+        twice(compose.onNodeWithContentDescription("Back"))
+        assertThat(currentRoute()).isEqualTo(Routes.SETTINGS)
+    }
 }

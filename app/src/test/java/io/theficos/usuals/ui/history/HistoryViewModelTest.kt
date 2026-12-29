@@ -265,4 +265,72 @@ class HistoryViewModelTest {
         vm.clearSelection()
         assertThat(vm.state.value.selected).isEmpty()
     }
+
+    @Test fun `the same notice twice is told twice and a recreated screen repeats none`() = runTest(main.dispatcher) {
+        val vm = vm(FakeHistoryStore())
+        vm.importPast("milk", "not-a-date")
+        val first = vm.state.value.noticeId
+        assertThat(vm.claimNotice(first)).isTrue()
+        assertThat(vm.claimNotice(first)).isFalse()
+        vm.importPast("milk", "not-a-date")
+        assertThat(vm.state.value.notice).isEqualTo(HistoryNotice.INVALID_DATE)
+        assertThat(vm.claimNotice(vm.state.value.noticeId)).isTrue()
+    }
+
+    @Test fun `a history that keeps failing to load is reported once`() = runTest(main.dispatcher) {
+        var reads = 0
+        val store = object : HistoryStore by FakeHistoryStore() {
+            override fun observe() = kotlinx.coroutines.flow.flow<io.theficos.usuals.model.HistorySnapshot> {
+                // The fifth attempt, 15 seconds in, ends the retries and with them the virtual clock.
+                if (++reads < 5) throw java.io.IOException()
+                emit(io.theficos.usuals.model.HistorySnapshot())
+            }
+        }
+        val vm = HistoryViewModel(store, workDispatcher = main.dispatcher)
+        testScheduler.advanceTimeBy(10_001)
+        assertThat(reads).isGreaterThan(2)
+        assertThat(vm.state.value.loaded).isFalse()
+        assertThat(vm.state.value.notice).isNotNull()
+        assertThat(vm.state.value.noticeId).isEqualTo(1)
+    }
+
+    private class MemoryFiles(val archive: ByteArray = ByteArray(0)) : HistoryFiles {
+        val written = java.io.ByteArrayOutputStream()
+        override val temporary = java.io.File(System.getProperty("java.io.tmpdir")!!)
+        override fun read(uri: String) = archive.inputStream()
+        override fun write(uri: String) = written
+    }
+
+    @Test fun `an export outlives the screen that started it`() = runTest(main.dispatcher) {
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val store = object : HistoryStore by FakeHistoryStore() {
+            override suspend fun writeArchive(output: java.io.OutputStream, includeReceipts: Boolean) { gate.await(); output.write("archive".toByteArray()) }
+        }
+        val files = MemoryFiles()
+        val vm = HistoryViewModel(store, workDispatcher = main.dispatcher, files = files, fileDispatcher = main.dispatcher)
+        vm.exportArchive("content://example/archive", true, null)
+        assertThat(vm.transferring.value).isTrue()
+        gate.complete(Unit)
+        assertThat(files.written.toString()).isEqualTo("archive")
+        assertThat(vm.transferring.value).isFalse()
+        assertThat(vm.state.value.notice).isEqualTo(HistoryNotice.EXPORTED)
+    }
+
+    @Test fun `a protected archive waits for the right passphrase and never keeps it`() = runTest(main.dispatcher) {
+        val folder = java.nio.file.Files.createTempDirectory("history").toFile()
+        val plain = java.io.File(folder, "plain").apply { writeText("{}") }
+        val protectedFile = java.io.ByteArrayOutputStream().also { ArchiveFileCodec.writeFile(plain, it, "right one".toCharArray(), folder) }.toByteArray()
+        val vm = HistoryViewModel(FakeHistoryStore(), workDispatcher = main.dispatcher, files = MemoryFiles(protectedFile), fileDispatcher = main.dispatcher)
+        vm.readArchive("content://example/archive")
+        assertThat(vm.lockedArchive.value).isEqualTo(LockedArchive("content://example/archive"))
+        val wrong = "wrong one".toCharArray()
+        vm.readArchive("content://example/archive", wrong)
+        assertThat(vm.lockedArchive.value!!.rejected).isTrue()
+        assertThat(wrong.all { it == '\u0000' }).isTrue()
+        vm.readArchive("content://example/archive", "right one".toCharArray())
+        assertThat(vm.lockedArchive.value).isNull()
+        assertThat(vm.pendingImport.value!!.text).isEqualTo("{}")
+        assertThat(vm.state.value.notice).isNull()
+        folder.deleteRecursively()
+    }
 }

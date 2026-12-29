@@ -27,6 +27,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.theficos.usuals.R
 import io.theficos.usuals.di.REMINDER_CHANNEL
+import io.theficos.usuals.ui.components.opens
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -45,6 +46,7 @@ fun ReminderSheet(controller: ReminderController, onDismiss: () -> Unit) {
     var chooseDay by remember { mutableStateOf(false) }
     var denied by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
+    var settingsFailed by remember { mutableStateOf(false) }
     val owner = LocalLifecycleOwner.current
     fun channelBlocked() = context.getSystemService(NotificationManager::class.java)
         .getNotificationChannel(REMINDER_CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE
@@ -120,12 +122,13 @@ fun ReminderSheet(controller: ReminderController, onDismiss: () -> Unit) {
                     Text(stringResource(R.string.reminder_permission))
                     TextButton(onClick = {
                         val action = if (channelBlocked()) Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS else Settings.ACTION_APP_NOTIFICATION_SETTINGS
-                        context.startActivity(Intent(action)
+                        settingsFailed = !opens { context.startActivity(Intent(action)
                             .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                            .putExtra(Settings.EXTRA_CHANNEL_ID, REMINDER_CHANNEL))
+                            .putExtra(Settings.EXTRA_CHANNEL_ID, REMINDER_CHANNEL)) }
                     }) {
                         Text(stringResource(R.string.reminder_notification_settings))
                     }
+                    if (settingsFailed) Text(stringResource(R.string.reminder_settings_failed), color = MaterialTheme.colorScheme.error)
                 }
                 if (failed) Text(stringResource(R.string.reminder_failed), color = MaterialTheme.colorScheme.error)
             }

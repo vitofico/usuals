@@ -9,6 +9,7 @@
     <string name="reminder_disable">Désactiver le rappel</string>
     <string name="reminder_permission">Autorisez les notifications pour recevoir les rappels. Vous pouvez modifier ce choix dans les paramètres Android.</string>
     <string name="reminder_notification_settings">Paramètres des notifications</string>
+    <string name="reminder_settings_failed">Les paramètres des notifications ne se sont pas ouverts. Cherchez Usuals dans les paramètres du téléphone.</string>
     <string name="reminder_failed">Impossible de sauvegarder le rappel. Réessayez.</string>
     <string name="reminder_channel">Rappels de courses</string>
     <string name="reminder_notification_title">Consultez vos listes</string>

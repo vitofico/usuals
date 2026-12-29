@@ -9,6 +9,8 @@
     <string name="draft_discard_title">¿Descartar cambios?</string>
     <string name="draft_discard_help">Se perderán los cambios sin guardar.</string>
     <string name="draft_discard">Descartar cambios</string>
+    <string name="link_unavailable">Ninguna aplicación de este teléfono puede abrir este enlace. Para abrirlo en otro lugar, usa esta dirección:\n%1$s</string>
+    <string name="action_for">%1$s, %2$s</string>
     <string name="draft_keep_editing">Seguir editando</string>
     <string name="speech_settings_title">Dictado</string>
     <string name="speech_local_only">Usar reconocimiento solo en el dispositivo</string>

@@ -29,14 +29,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import io.theficos.usuals.R
-import kotlinx.coroutines.*
 
 @Composable
 fun ReceiptSheet(editor: ReceiptEditor) {
     val draft by editor.state.collectAsState()
     val current = draft ?: return
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val previewBitmap by rememberReceiptBitmap(current.image)
     var removing by remember(current.id) { mutableStateOf(false) }
     var correctingLine by remember(current.id) { mutableStateOf<Int?>(null) }
@@ -66,13 +64,8 @@ fun ReceiptSheet(editor: ReceiptEditor) {
         photoRequest = null
     }
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/jpeg")) { uri ->
-        val image = draft?.takeIf { it.id == exportRequest }?.image
+        if (uri != null) editor.export(exportRequest, uri.toString())
         exportRequest = null
-        if (uri != null && image != null) scope.launch {
-            try { withContext(Dispatchers.IO) { requireNotNull(context.contentResolver.openOutputStream(uri)).use { it.write(image.bytes()) } } }
-            catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { editor.failed(ReceiptProblem.SAVE) }
-        }
     }
     correctingLine?.let { index ->
         val lines = current.text?.lines().orEmpty()
@@ -120,8 +113,7 @@ fun ReceiptSheet(editor: ReceiptEditor) {
                 }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.recipe_take_photo)) }
             }
             if (current.trip == null) {
-                OutlinedTextField(current.date, editor::date, enabled = !current.busy, singleLine = true,
-                    label = { Text(stringResource(R.string.history_date_label)) }, modifier = Modifier.fillMaxWidth().testTag("receipt_date"))
+                ShopDateField(current.date, editor::date, editor.today(), Modifier.testTag("receipt_date"), enabled = !current.busy)
                 if (current.image != null && current.text == null) {
                     Text(stringResource(R.string.receipt_model_privacy), style = MaterialTheme.typography.bodyMedium)
                     Text(io.theficos.usuals.ui.recipe.modelDisclosureText(current.disclosure))

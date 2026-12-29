@@ -9,6 +9,7 @@
     <string name="reminder_disable">Desactivar recordatorio</string>
     <string name="reminder_permission">Permite las notificaciones para recibir recordatorios. Puedes cambiarlo en los ajustes de Android.</string>
     <string name="reminder_notification_settings">Ajustes de notificaciones</string>
+    <string name="reminder_settings_failed">No se han abierto los ajustes de notificaciones. Busca Usuals en los ajustes del teléfono.</string>
     <string name="reminder_failed">No se pudo guardar el recordatorio. Inténtalo de nuevo.</string>
     <string name="reminder_channel">Recordatorios de compra</string>
     <string name="reminder_notification_title">Revisa tus listas</string>

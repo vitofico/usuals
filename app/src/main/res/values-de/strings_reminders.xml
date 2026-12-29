@@ -9,6 +9,7 @@
     <string name="reminder_disable">Erinnerung ausschalten</string>
     <string name="reminder_permission">Erlaube Benachrichtigungen, um Erinnerungen zu erhalten. Du kannst dies in den Android-Einstellungen ändern.</string>
     <string name="reminder_notification_settings">Benachrichtigungseinstellungen</string>
+    <string name="reminder_settings_failed">Die Benachrichtigungseinstellungen wurden nicht geöffnet. Suche Usuals in den Telefoneinstellungen.</string>
     <string name="reminder_failed">Die Erinnerung konnte nicht gespeichert werden. Versuche es erneut.</string>
     <string name="reminder_channel">Einkaufserinnerungen</string>
     <string name="reminder_notification_title">Prüfe deine Listen</string>

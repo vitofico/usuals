@@ -43,6 +43,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import io.theficos.usuals.ui.list.parseEditableAmount
 import io.theficos.usuals.ui.list.quantityText
+import io.theficos.usuals.ui.components.actionFor
+import io.theficos.usuals.ui.components.opens
+import io.theficos.usuals.ui.components.rememberLinkOpener
 
 @Composable
 fun RecipeImportSheet(state: RecipeUiState, onUrl: (String) -> Unit, onRead: () -> Unit, onModel: () -> Unit,
@@ -116,13 +119,13 @@ fun RecipeImportSheet(state: RecipeUiState, onUrl: (String) -> Unit, onRead: () 
                         OutlinedTextField(state.markdown, onMarkdown, label = { Text(stringResource(R.string.recipe_markdown_text)) }, minLines = 4, maxLines = 7,
                             enabled = !state.busy, modifier = Modifier.fillMaxWidth())
                         EmojiQuantitySwitch(emojiQuantities, onEmojiQuantities, !state.busy)
-                        OutlinedButton(enabled = !state.busy, onClick = { markdown.launch(arrayOf("text/*", "application/octet-stream")) }) { Text(stringResource(R.string.recipe_markdown_file)) }
+                        OutlinedButton(enabled = !state.busy, onClick = { if (!opens { markdown.launch(arrayOf("text/*", "application/octet-stream")) }) onFileFailure() }) { Text(stringResource(R.string.recipe_markdown_file)) }
                         Button(enabled = !state.busy && state.markdown.isNotBlank(), onClick = onReadMarkdown) { Text(stringResource(R.string.recipe_read_markdown)) }
                     }
                     RecipeSource.PHOTO -> {
                         Text(modelDisclosureText(state.disclosure))
                         Text(stringResource(R.string.recipe_model_attempts))
-                        OutlinedButton(enabled = !state.busy, onClick = { photo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text(stringResource(R.string.recipe_choose_photo)) }
+                        OutlinedButton(enabled = !state.busy, onClick = { if (!opens { photo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) onFileFailure() }) { Text(stringResource(R.string.recipe_choose_photo)) }
                         OutlinedButton(enabled = !state.busy, onClick = {
                             if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) takePhoto()
                             else permission.launch(Manifest.permission.CAMERA)
@@ -191,8 +194,8 @@ fun RecipeImportSheet(state: RecipeUiState, onUrl: (String) -> Unit, onRead: () 
                     if (RecipeScaling.servings(result.servings) != null) TextButton(onClick = { scaling = true }, enabled = !state.busy) { Text(stringResource(R.string.recipe_scale)) }
                     if (result.sourceIngredientCount > 150 && result.url.isNotBlank()) {
                         Text(pluralStringResource(R.plurals.recipe_truncated, result.rows.size, result.rows.size, result.sourceIngredientCount))
-                        val uri = androidx.compose.ui.platform.LocalUriHandler.current
-                        TextButton(onClick = { uri.openUri(result.url) }) { Text(stringResource(R.string.recipe_continue_source)) }
+                        val openLink = rememberLinkOpener()
+                        TextButton(onClick = { openLink(result.url) }) { Text(stringResource(R.string.recipe_continue_source)) }
                     }
                     Text(stringResource(if (result.viaModel) R.string.recipe_model_review else R.string.recipe_review_hint), style = MaterialTheme.typography.bodySmall)
                     LazyColumn(Modifier.weight(1f, fill = false)) {
@@ -207,7 +210,7 @@ fun RecipeImportSheet(state: RecipeUiState, onUrl: (String) -> Unit, onRead: () 
                                 Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
                                     Text(row.item.name, style = MaterialTheme.typography.bodyLarge)
                                     Text(row.original, style = MaterialTheme.typography.bodySmall)
-                                    TextButton(onClick = { editing = index to row.item }, enabled = !state.busy) { Text(stringResource(R.string.recipe_edit_ingredient)) }
+                                    TextButton(onClick = { editing = index to row.item }, enabled = !state.busy, modifier = Modifier.actionFor(stringResource(R.string.recipe_edit_ingredient), row.item.name)) { Text(stringResource(R.string.recipe_edit_ingredient)) }
                                     if (row.reason != IngredientReason.ON_LIST) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Checkbox(row.reason == IngredientReason.PANTRY, { onPantry(row.key, it) }, enabled = !state.busy)
@@ -217,7 +220,7 @@ fun RecipeImportSheet(state: RecipeUiState, onUrl: (String) -> Unit, onRead: () 
                                     row.item.quantity?.let { Text(quantityText(it), style = MaterialTheme.typography.labelMedium) }
                                     row.listed?.let { Text(stringResource(R.string.capture_listed, quantityText(it))) }
                                     row.shortfall?.let { Text(stringResource(R.string.capture_gap, quantityText(it))) }
-                                    if (row.canSetTotal) TextButton(onClick = { setTotal = row }, enabled = !state.busy) {
+                                    if (row.canSetTotal) TextButton(onClick = { setTotal = row }, enabled = !state.busy, modifier = Modifier.actionFor(stringResource(R.string.capture_set_total), row.item.name)) {
                                         Text(stringResource(R.string.capture_set_total))
                                     }
                                     if (row.checked) Text(stringResource(R.string.recipe_ticked), style = MaterialTheme.typography.labelSmall)

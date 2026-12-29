@@ -158,6 +158,16 @@ class ConnectionClient(private val store: SyncStateStore, private val transport:
         return current()
     }
     fun cancel() { store.update { it.copy(connecting = null) } }
+    fun expired(attempt: PendingConnection) = clock() >= attempt.ticket.expiresAt
+    /** Gives up [attempt] unless it completed, or another one took its place; true when it was still waiting. */
+    fun cancel(attempt: PendingConnection): Boolean {
+        var waiting = false
+        store.update { state ->
+            waiting = state.connecting?.ticket == attempt.ticket
+            if (waiting) state.copy(connecting = null) else state
+        }
+        return waiting
+    }
     fun enableAi(enabled: Boolean, revision: String? = null) { store.update { it.copy(connection = it.connection?.copy(aiEnabled = enabled, aiRevision = revision)) } }
     suspend fun disconnect() {
         try { if (current() != null) request<ConnectResult>("POST", "/v1/connection/logout") }

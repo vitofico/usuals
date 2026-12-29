@@ -16,6 +16,7 @@
     <string name="history_dismiss">Dismiss</string>
     <string name="history_past_title">Add a past shop</string>
     <string name="history_date_label">Shop date (YYYY-MM-DD)</string>
+    <string name="history_choose_date">Choose date</string>
     <string name="history_paste_label">Paste the items you bought</string>
     <string name="history_import_past">Save past shop</string>
     <string name="history_empty">Finish a shop to start your purchase history.</string>

@@ -56,4 +56,21 @@ class RecipeImportSheetTest {
         compose.onNodeWithText("Read photo with my model").performSemanticsAction(SemanticsActions.OnClick) { it() }
         compose.runOnIdle { assert(reads == 2) }
     }
+
+    @Test fun `a phone without a file picker says the file was not read`() {
+        var failures = 0
+        val registry = object : androidx.activity.result.ActivityResultRegistry() {
+            override fun <I, O> onLaunch(requestCode: Int, contract: androidx.activity.result.contract.ActivityResultContract<I, O>, input: I, options: androidx.core.app.ActivityOptionsCompat?) =
+                throw android.content.ActivityNotFoundException()
+        }
+        val owner = object : androidx.activity.result.ActivityResultRegistryOwner { override val activityResultRegistry = registry }
+        compose.setContent { UsualsTheme {
+            androidx.compose.runtime.CompositionLocalProvider(androidx.activity.compose.LocalActivityResultRegistryOwner provides owner) {
+                RecipeImportSheet(RecipeUiState(source = RecipeSource.MARKDOWN), onUrl = {}, onRead = {}, onModel = {}, onToggle = {}, onAdd = {}, onDismiss = {},
+                    onFileFailure = { failures++ })
+            }
+        } }
+        compose.onNodeWithText("Open text or Markdown file").performScrollTo().performSemanticsAction(SemanticsActions.OnClick) { it() }
+        compose.runOnIdle { assert(failures == 1) }
+    }
 }

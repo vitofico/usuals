@@ -62,4 +62,23 @@ class AndroidRecipeImportFilesTest {
         AndroidRecipeImportFiles(context).releaseCamera(uri)
         assertThat(file.exists()).isFalse()
     }
+
+    @Test fun `a sharp detailed photo is made to fit instead of being refused`() = runTest {
+        val detailed = AndroidRecipeImportFiles(context, maxImageEdge = 4096)
+        val random = java.util.Random(7)
+        val original = Bitmap.createBitmap(4032, 3024, Bitmap.Config.ARGB_8888)
+        val row = IntArray(4032)
+        for (y in 0 until 3024) {
+            for (x in row.indices) row[x] = random.nextInt() or (0xff shl 24)
+            original.setPixels(row, 0, 4032, 0, y, 4032, 1)
+        }
+        val stream = java.io.ByteArrayOutputStream(); original.compress(Bitmap.CompressFormat.JPEG, 80, stream); original.recycle()
+        val uri = source(stream.toByteArray())
+        val bytes = detailed.photo(uri).bytes()
+        assertThat(bytes.size).isAtMost(io.theficos.usuals.llm.ModelImage.MAX_BYTES)
+        val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, size)
+        assertThat(size.outWidth).isAtLeast(1600)
+        detailed.releaseCamera(uri)
+    }
 }

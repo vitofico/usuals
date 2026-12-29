@@ -16,6 +16,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -62,6 +63,14 @@ object Routes {
      * before drawing a frame, while every unit test stayed green.
      */
     val ALL: List<String> = listOf(LIST, SETTINGS, SCAN, HISTORY, ACCOUNT, ADVANCED, WHATS_NEW)
+}
+
+/** A second tap on the same button finds the screen already on top. */
+private fun NavHostController.open(route: String) = navigate(route) { launchSingleTop = true }
+
+/** A screen stays touchable while it animates away, so only the one on top may go back. */
+private fun NavHostController.close(entry: NavBackStackEntry) {
+    if (currentBackStackEntry?.id == entry.id) popBackStack()
 }
 
 /**
@@ -133,7 +142,7 @@ fun UsualsApp(
         }
     }
     LaunchedEffect(accountLink) {
-        if (accountLink != null) navController.navigate(Routes.ACCOUNT) { launchSingleTop = true }
+        if (accountLink != null) navController.open(Routes.ACCOUNT)
     }
     val touring = showTutorial || tutorialRequested
     // The tour is drawn over the graph in the same window, so the screen underneath leaves the accessibility tree.
@@ -145,18 +154,18 @@ fun UsualsApp(
             val listDensityDiscovered by settings.listDensityDiscovered.collectAsStateWithLifecycle()
             ListScreen(
                 vm = listViewModel,
-                onOpenScan = { navController.navigate(Routes.SCAN) },
-                onOpenSettings = { navController.navigate(Routes.SETTINGS) },
-                onOpenHistory = { navController.navigate(Routes.HISTORY) },
+                onOpenScan = { navController.open(Routes.SCAN) },
+                onOpenSettings = { navController.open(Routes.SETTINGS) },
+                onOpenHistory = { navController.open(Routes.HISTORY) },
                 onOpenSavedShop = { trip ->
-                    navController.navigate(Routes.HISTORY)
+                    navController.open(Routes.HISTORY)
                     navController.currentBackStackEntry?.savedStateHandle?.set("initialTrip", trip)
                 },
-                onOpenReceipt = { trip -> receiptScope = listViewModel.state.value.directory.selected; receiptTrip = trip; navController.navigate(Routes.HISTORY) },
+                onOpenReceipt = { trip -> receiptScope = listViewModel.state.value.directory.selected; receiptTrip = trip; navController.open(Routes.HISTORY) },
                 onOpenWallet = { openWallet(false) },
                 onChooseWallet = { openWallet(true) },
                 onOpenSharing = { sharing = listViewModel.state.value.directory.selected },
-                onOpenAccount = { navController.navigate(Routes.ACCOUNT) },
+                onOpenAccount = { navController.open(Routes.ACCOUNT) },
                 sharedText = sharedText?.takeIf { accountLink == null },
                 sharedFile = sharedFile,
                 requestTyping = requestTyping,
@@ -169,25 +178,25 @@ fun UsualsApp(
             )
         }
 
-        composable(Routes.SETTINGS) {
+        composable(Routes.SETTINGS) { entry ->
             val factory = remember(settingsViewModelFactory) { settingsViewModelFactory() }
             val vm: SettingsViewModel = viewModel(factory = factory)
             val seen by ServiceLocator.settingsStore.whatsNewSeen.collectAsStateWithLifecycle()
-            SettingsScreen(vm = vm, speechPreferences = ServiceLocator.speechPreferences, onBack = { navController.popBackStack() },
+            SettingsScreen(vm = vm, speechPreferences = ServiceLocator.speechPreferences, onBack = { navController.close(entry) },
                 onOpenTutorial = { tutorialSession++; tutorialRequested = true },
-                onOpenAccount = { navController.navigate(Routes.ACCOUNT) },
-                onOpenAdvanced = { navController.navigate(Routes.ADVANCED) },
-                onOpenWhatsNew = { navController.navigate(Routes.WHATS_NEW) { launchSingleTop = true } },
+                onOpenAccount = { navController.open(Routes.ACCOUNT) },
+                onOpenAdvanced = { navController.open(Routes.ADVANCED) },
+                onOpenWhatsNew = { navController.open(Routes.WHATS_NEW) },
                 whatsNewUnread = seen != LATEST_UPDATE,
                 palette = palette, onPaletteChange = onPaletteChange, rowFacts = rowFacts,
                 backgroundStyle = backgroundStyle, onBackgroundStyleChange = onBackgroundStyleChange,
                 notifications = ServiceLocator.sharedNotifications, reminders = ServiceLocator.reminders)
         }
 
-        composable(Routes.WHATS_NEW) {
+        composable(Routes.WHATS_NEW) { entry ->
             LaunchedEffect(Unit) { ServiceLocator.settingsStore.markWhatsNewSeen(LATEST_UPDATE) }
             WhatsNewScreen(
-                onBack = { navController.popBackStack() },
+                onBack = { navController.close(entry) },
                 onFindListDensity = {
                     openListDensityMenu = true
                     navController.popBackStack(Routes.LIST, inclusive = false)
@@ -195,15 +204,15 @@ fun UsualsApp(
             )
         }
 
-        composable(Routes.ADVANCED) {
+        composable(Routes.ADVANCED) { entry ->
             val factory = remember(settingsViewModelFactory) { settingsViewModelFactory() }
             val vm: SettingsViewModel = viewModel(factory = factory)
-            SettingsScreen(vm = vm, onBack = { navController.popBackStack() }, advanced = true)
+            SettingsScreen(vm = vm, onBack = { navController.close(entry) }, advanced = true)
         }
-        composable(Routes.ACCOUNT) {
+        composable(Routes.ACCOUNT) { entry ->
             val factory = remember(accountViewModelFactory) { accountViewModelFactory() }
             val vm: io.theficos.usuals.ui.account.AccountViewModel = viewModel(factory = factory)
-            io.theficos.usuals.ui.account.AccountScreen(vm, { navController.popBackStack() }, onExport = { navController.navigate(Routes.HISTORY) }, link = accountLink, onLinkConsumed = onSharedTextConsumed)
+            io.theficos.usuals.ui.account.AccountScreen(vm, { navController.close(entry) }, onExport = { navController.open(Routes.HISTORY) }, link = accountLink, onLinkConsumed = onSharedTextConsumed)
         }
         composable(Routes.HISTORY) { entry ->
             val factory = remember(historyViewModelFactory) { historyViewModelFactory() }
@@ -215,10 +224,10 @@ fun UsualsApp(
                     receiptTrip = null
                 }
             }
-            HistoryScreen(vm = vm, initialTrip = entry.savedStateHandle.get<String>("initialTrip"), onBack = { navController.popBackStack() })
+            HistoryScreen(vm = vm, initialTrip = entry.savedStateHandle.get<String>("initialTrip"), onBack = { navController.close(entry) })
         }
 
-        composable(Routes.SCAN) {
+        composable(Routes.SCAN) { entry ->
             val factory = remember(settingsViewModelFactory) { settingsViewModelFactory() }
             val settings: SettingsViewModel = viewModel(factory = factory)
             LaunchedEffect(settings) { settings.loadIfNeeded() }
@@ -233,7 +242,7 @@ fun UsualsApp(
                     onScanned = { gtin ->
                         listViewModel.onScanned(gtin)
                     },
-                    onBack = { navController.popBackStack() },
+                    onBack = { navController.close(entry) },
                     cameraRefused = cameraRefused,
                     onCameraRefused = { cameraRefused = true },
                     lookupEnabled = lookupState.settings.scanLookupEnabled,
@@ -259,7 +268,7 @@ fun UsualsApp(
     }
     sharing?.let { list ->
         val vm: io.theficos.usuals.ui.share.ShareViewModel = viewModel(key = "share-$list", factory = remember(list) { shareViewModelFactory(list) })
-        io.theficos.usuals.ui.share.ShareSheet(vm, onDismiss = { sharing = null }, onOpenAccount = { navController.navigate(Routes.ACCOUNT) { launchSingleTop = true } })
+        io.theficos.usuals.ui.share.ShareSheet(vm, onDismiss = { sharing = null }, onOpenAccount = { navController.open(Routes.ACCOUNT) })
     }
     if (touring) key(tutorialSession) {
         io.theficos.usuals.ui.tutorial.TutorialScreen(

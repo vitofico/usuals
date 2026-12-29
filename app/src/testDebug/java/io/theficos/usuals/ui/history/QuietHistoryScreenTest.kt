@@ -66,13 +66,13 @@ class QuietHistoryScreenTest {
         val store = FakeHistoryStore().also { it.data.value = snapshot }
         val vm = render(store = store)
         compose.onNode(hasText("Milk") and isToggleable()).performClick()
-        compose.onNodeWithContentDescription("Shop options").performClick()
+        compose.onNodeWithContentDescription("Shop options, Jan 1, 1970").performClick()
         compose.onNodeWithText("Delete shop").performClick()
         assertThat(store.deletions).isEqualTo(0)
         compose.onNodeWithText("Whole shop · Milk").assertExists()
         compose.onNodeWithText("Cancel").performClick()
         compose.onNodeWithText("Milk").assertExists()
-        compose.onNodeWithContentDescription("Shop options").performClick()
+        compose.onNodeWithContentDescription("Shop options, Jan 1, 1970").performClick()
         compose.onNodeWithText("Delete shop").performClick()
         compose.onNodeWithTag("history_delete_confirm").performClick()
         compose.runOnIdle { assertThat(store.deletions).isEqualTo(1) }
@@ -178,5 +178,38 @@ class QuietHistoryScreenTest {
         compose.onNodeWithText("Clear search").performClick()
         compose.waitUntil(10_000) { vm.state.value.query.isEmpty() }
         compose.onNodeWithText("Milk").assertExists()
+    }
+
+    @Test fun `repeated shop buttons say which shop they belong to`() {
+        render()
+        compose.onNodeWithContentDescription("Add receipt, Jan 1, 1970").assertExists()
+        compose.onNodeWithContentDescription("Select this shop, Jan 1, 1970").assertExists()
+    }
+
+    @Test fun `an unread history shows progress instead of an empty one`() {
+        val vm = HistoryViewModel(object : HistoryStore by NoHistoryStore { override fun observe() = kotlinx.coroutines.flow.MutableSharedFlow<HistorySnapshot>() },
+            workDispatcher = kotlinx.coroutines.Dispatchers.Main.immediate)
+        models.put("history-loading", vm)
+        compose.setContent { UsualsTheme { HistoryScreen(vm) {} } }
+        compose.onNodeWithTag("history_loading").assertExists()
+        compose.onNodeWithText("Finish a shop to start your purchase history.").assertDoesNotExist()
+    }
+
+    @Test fun `a past shop takes its date from the calendar and shows why it was not saved`() {
+        val fake = FakeHistoryStore().also { it.data.value = snapshot }
+        var date = 0L
+        render(store = object : HistoryStore by fake {
+            override fun pastItemCount(text: String) = 1
+            override suspend fun importPast(text: String, date_: Long, operationId: String, scope: String): FinishedTrip { date = date_; throw java.io.IOException() }
+        })
+        compose.onNodeWithContentDescription("History options").performClick()
+        compose.onNodeWithText("Add a past shop").performClick()
+        compose.onNodeWithContentDescription("Choose date").performClick()
+        compose.onNodeWithText("OK").assertIsEnabled().performClick()
+        compose.onNodeWithText("Paste the items you bought").performTextReplacement("milk")
+        compose.onNodeWithText("Save past shop").performScrollTo().performClick()
+        compose.waitForIdle()
+        assertThat(date).isLessThan(86_400_000L)
+        compose.onNode(hasText("Could not save or read the data", substring = true) and hasAnyAncestor(isDialog())).assertExists()
     }
 }

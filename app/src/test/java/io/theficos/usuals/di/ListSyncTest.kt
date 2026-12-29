@@ -59,6 +59,20 @@ class ListSyncTest {
     private suspend fun add(list: String, name: String) { lists.select(list); items.add(ParsedItem(name)) }
     private suspend fun pending(list: String) = replica.pendingIntents(list, 1000).size
 
+    @Test fun whatIsKeptPerListHearsWhichListsAreLeft() = runTest {
+        val left = mutableListOf<Set<String>>()
+        val observing = ListSync(lists, replica, server, connections, state, "Home", onListsDropped = { left += it })
+        val kept = server.seed("Kept"); val lost = server.seed("Lost", owner = "other", members = listOf("me")); val removed = server.seed("Removed")
+        signIn(); observing.pull()
+        left.clear()
+        server.evict(lost, "me"); observing.pull()
+        assertThat(left.last()).contains(kept)
+        assertThat(left.last()).doesNotContain(lost)
+        observing.remove(removed)
+        assertThat(left.last()).contains(kept)
+        assertThat(left.last()).doesNotContain(removed)
+    }
+
     @Test fun activityIsCommittedAndInterruptedResetKeepsEveryPageQuiet() = runTest {
         val observations = mutableListOf<Boolean>()
         val observing = ListSync(lists, replica, server, connections, state, "Home", onActivity = { _, _, baseline ->

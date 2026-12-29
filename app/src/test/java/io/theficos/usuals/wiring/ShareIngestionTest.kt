@@ -85,4 +85,11 @@ class ShareIngestionTest {
         assertWithMessage("explicit text").that(io.theficos.usuals.sharedFileOf(intent)).isNull()
         assertWithMessage("shortcut skips tour").that(io.theficos.usuals.allowsTutorial(Intent(io.theficos.usuals.ACTION_TYPE))).isFalse()
     }
+
+    @Test fun a_share_reopened_from_recents_is_not_read_again_unless_it_was_still_waiting() {
+        fun fromRecents() = share("pan").addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)
+        assertWithMessage("process gone, nothing saved").that(pendingShare(fromRecents(), null)).isNull()
+        assertWithMessage("saved before it was read").that(pendingShare(fromRecents(), recreation(consumed = false))).isEqualTo("pan")
+        assertWithMessage("saved after it was read").that(pendingShare(fromRecents(), recreation(consumed = true))).isNull()
+    }
 }

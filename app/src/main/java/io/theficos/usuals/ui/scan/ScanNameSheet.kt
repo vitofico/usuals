@@ -8,7 +8,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.theficos.usuals.R
@@ -17,6 +16,7 @@ import io.theficos.usuals.ui.QualityAttribution
 import io.theficos.usuals.ui.ScoreStrip
 import io.theficos.usuals.ui.list.categoryLabel
 import io.theficos.usuals.ui.components.DisclosureSection
+import io.theficos.usuals.ui.components.rememberLinkOpener
 
 @Composable
 fun ScanNameSheet(offer: ScanNameOffer, remaining: Int, busy: Boolean, onConfirm: (String, io.theficos.usuals.model.Quantity?) -> Unit, onSkip: () -> Unit, onSkipAll: () -> Unit,
@@ -31,7 +31,7 @@ fun ScanNameSheet(offer: ScanNameOffer, remaining: Int, busy: Boolean, onConfirm
     val validAmount = amount.isBlank() || number?.let { it.isFinite() && it >= 0 } == true
     LaunchedEffect(offer.gtin, offer.name) { if (!dirty) name = offer.name.orEmpty() }
     val scroll = key(offer.gtin, offer.name, offer.problem) { rememberScrollState() }
-    val uri = LocalUriHandler.current
+    val openLink = rememberLinkOpener()
     var lookupExpanded by rememberSaveable(offer.gtin.value) { mutableStateOf(false) }
     var detailsExpanded by rememberSaveable(offer.gtin.value) { mutableStateOf(false) }
     ModalBottomSheet(onDismissRequest = { if (!busy) onSkip() }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -83,7 +83,7 @@ fun ScanNameSheet(offer: ScanNameOffer, remaining: Int, busy: Boolean, onConfirm
                     if (quality.productType == ProductType.FOOD) ScoreStrip(quality)
                 }
             }
-            if (offer.fromOff) TextButton(onClick = { uri.openUri("https://world.openfoodfacts.org/product/${offer.gtin.value}") }) { QualityAttribution() }
+            if (offer.fromOff) TextButton(onClick = { openLink("https://world.openfoodfacts.org/product/${offer.gtin.value}") }) { QualityAttribution() }
             Spacer(Modifier.height(4.dp))
           }
           HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

@@ -10,6 +10,7 @@ import com.google.common.truth.Truth.assertThat
 import io.theficos.usuals.R
 import io.theficos.usuals.di.preferenceSharedNotifications
 import io.theficos.usuals.sync.*
+import io.theficos.usuals.widget.EXTRA_LIST_ID
 import io.theficos.usuals.widget.EXTRA_OPEN_LIST
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -28,7 +29,7 @@ class PreferenceSharedNotificationsTest {
         controller.bind("synthetic-account")
         val list = SharedList("test", 1, "owner", Person("me", "Me"),
             listOf(Member("me", "Me", "owner"), Member("other", "Other", "editor")), Projection())
-        controller.receive("synthetic-account", ListChanges("1", true, false, listOf(list), emptyList()), true)
+        controller.receive("synthetic-account", ListChanges("1", true, false, listOf(list, list.copy(id = "second")), emptyList()), true)
         controller.configure(true)
         fun receive(id: String) = controller.receive("synthetic-account", ListChanges(id, false, false,
             listOf(list.copy(activity = listOf(ListActivity(id, "items_added", 2, System.currentTimeMillis() + 1000)))), emptyList()), false)
@@ -43,6 +44,11 @@ class PreferenceSharedNotificationsTest {
         assertThat(notification.visibility).isEqualTo(Notification.VISIBILITY_SECRET)
         assertThat(notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString()).contains("2")
         assertThat(shadowOf(notification.contentIntent).savedIntent.getBooleanExtra(EXTRA_OPEN_LIST, false)).isTrue()
+        assertThat(shadowOf(notification.contentIntent).savedIntent.getStringExtra(EXTRA_LIST_ID)).isEqualTo("test")
+        val other = ListActivity("elsewhere", "items_added", 1, System.currentTimeMillis() + 1000)
+        controller.receive("synthetic-account", ListChanges("elsewhere", false, false, listOf(list.copy(id = "second", activity = listOf(other))), emptyList()), false)
+        val opened = manager.activeNotifications.map { shadowOf(it.notification.contentIntent).savedIntent.getStringExtra(EXTRA_LIST_ID) }
+        assertThat(opened).containsExactly("test", "second")
         controller.configure(itemsAdded = false)
         assertThat(manager.activeNotifications).isEmpty()
         controller.configure(itemsAdded = true); receive("another")

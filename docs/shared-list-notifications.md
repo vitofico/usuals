@@ -19,7 +19,8 @@ Android groups fresh activity into one silent notification per list at the next
 existing background sync, normally around 15 minutes and subject to Android's
 battery scheduling. No new polling, Firebase, sounds, vibration or permission
 prompt on launch. Permission is requested only when enabling alerts. Notification
-text contains no list, person or item names. Opening the app clears shared alerts.
+text contains no list, person or item names. Tapping one opens its list. Opening
+the app clears shared alerts.
 
 The browser offers dismissible in-app activity for other lists while its tab is
 open and visible. It keeps the existing connection policy. It does not promise

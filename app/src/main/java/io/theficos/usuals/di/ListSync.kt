@@ -31,6 +31,7 @@ class ListSync(private val lists: ListRepository, private val replica: LocalRepl
     private val onAccountChanged: (ServerConnection?) -> Unit = {},
     private val onListRemapped: suspend (String, String) -> Unit = { _, _ -> },
     private val onListRemapCommitted: suspend (String, String) -> Unit = { _, _ -> },
+    private val onListsDropped: suspend (Set<String>) -> Unit = {},
     private val receiptCount: suspend (Set<String>) -> Int = { 0 }) : AccountSession {
     private val pushing = Mutex()
     private val pulling = Mutex()
@@ -44,6 +45,12 @@ class ListSync(private val lists: ListRepository, private val replica: LocalRepl
     val account: StateFlow<ServerConnection?> = signedIn.asStateFlow()
     val status: StateFlow<SyncStatus> = mutable.asStateFlow()
     private val voluntary = mutableSetOf<String>()
+    /** Tells what keeps details per list which lists are left. Its failure never undoes a removal. */
+    private suspend fun reportDropped() {
+        try { onListsDropped(lists.all().mapTo(mutableSetOf()) { it.id }) }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { }
+    }
     private val undelivered = MutableStateFlow(0)
     private fun reportRemoval(count: Int) { if (count > 0) undelivered.update { it + count } }
     val unconfirmedRemovals = undelivered.asStateFlow()
@@ -129,7 +136,7 @@ class ListSync(private val lists: ListRepository, private val replica: LocalRepl
     /** Deletes a list the account owns or leaves one it was added to. A list the server never had just goes. */
     suspend fun remove(list: String) = pushing.withLock {
         val entry = lists.find(list) ?: return@withLock
-        if (!entry.synced || !entry.created) return@withLock writes.withLock { replica.drop(list) }
+        if (!entry.synced || !entry.created) return@withLock writes.withLock { replica.drop(list); reportDropped() }
         online { token, saved ->
             voluntarilyRemove(token, list) {
                 if (entry.role == "editor") service.removeMember(list, saved.userId) else service.delete(list)
@@ -186,7 +193,7 @@ class ListSync(private val lists: ListRepository, private val replica: LocalRepl
             catch (problem: RelayProblem) { if (problem.status != 404) throw problem }
             commit(token) {
                 val current = replica.feedEpoch() to lists.find(list)?.seq
-                if (before == current) replica.drop(list)
+                if (before == current) { replica.drop(list); reportDropped() }
             }
         } finally { withContext(NonCancellable) { writes.withLock { voluntary.remove(list) } } }
     }
@@ -255,7 +262,7 @@ class ListSync(private val lists: ListRepository, private val replica: LocalRepl
             if (problem.status != 404) throw problem
             commit(token) {
                 val current = replica.feedEpoch() to lists.find(list)?.seq
-                if (before == current) reportRemoval(replica.dropRemote(list, voluntary))
+                if (before == current) { reportRemoval(replica.dropRemote(list, voluntary)); reportDropped() }
             }
             return false
         }
@@ -333,6 +340,7 @@ class ListSync(private val lists: ListRepository, private val replica: LocalRepl
             baseline = baseline || page.reset
             commit(token) {
                 reportRemoval(replica.applyPage(page, voluntary))
+                if (page.removed.isNotEmpty() || baseline) reportDropped()
                 // Activity failure must not turn a successfully committed list sync into an offline error.
                 runCatching { onActivity(requireNotNull(connections.current()), page, baseline) }
             }

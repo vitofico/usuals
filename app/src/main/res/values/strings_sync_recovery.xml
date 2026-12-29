@@ -9,6 +9,7 @@
     <string name="account_failed_edit">Edit and retry</string>
     <string name="account_failed_retry">Retry</string>
     <string name="account_failed_discard">Discard change</string>
+    <string name="account_failed_discard_help">The change is removed from this phone. You cannot undo this.</string>
     <string name="account_failed_name">Item name</string>
     <plurals name="account_receipts_removed">
         <item quantity="one">%d receipt photo will be removed from this phone. Photos do not sync and will not return when you sign back in. Export your data first to keep it.</item>

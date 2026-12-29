@@ -30,6 +30,7 @@
     <string name="account_sign_out_anyway">Cerrar sesión de todos modos</string>
     <string name="account_privacy">Al iniciar sesión, tus listas, su historial y las personas con las que las compartes se guardan en tu servidor, y quien lo administra puede leerlos. Las recetas y las consultas de productos siguen saliendo directamente de tu teléfono.</string>
     <string name="account_problem_not_usuals">Eso no es un código de Usuals.</string>
+    <string name="account_problem_address">Escribe una dirección de servidor válida, como https://usuals.example.org.</string>
     <string name="account_problem_outdated">Este código es de una versión anterior. En la aplicación web, elige de nuevo Conectar un teléfono y escanea el código nuevo.</string>
     <string name="account_problem_already">Este teléfono ya tiene una sesión iniciada. Cierra la sesión primero para usar otra cuenta.</string>
     <string name="account_problem_offline">No se pudo contactar con el servidor. Revisa la conexión y vuelve a intentarlo.</string>

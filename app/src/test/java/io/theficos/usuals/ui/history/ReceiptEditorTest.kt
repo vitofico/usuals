@@ -76,7 +76,7 @@ class ReceiptEditorTest {
     @Test fun photo_stays_local_until_read_and_only_edited_lines_are_saved() = runTest {
         val store = Store()
         val saved = mutableListOf<String>()
-        val editor = ReceiptEditor(this, store, { "2026-10-25" }, ZoneId.of("UTC"), saved::add)
+        val editor = ReceiptEditor(this, store, { "2026-10-25" }, ZoneId.of("UTC"), saved = saved::add)
         editor.open("list"); editor.photo("content://qa/receipt"); runCurrent()
         assertThat(store.reads).isEqualTo(0)
         assertThat(editor.state.value!!.image).isNotNull()

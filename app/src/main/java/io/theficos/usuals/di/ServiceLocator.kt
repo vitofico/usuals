@@ -133,6 +133,7 @@ object ServiceLocator {
                     archiveRestoreJournal.clear()
                     receiptFiles.clear()
                     recipeChoices.clear()
+                    captureMatchMemory.clear()
                 }
             },
             onListRemapped = { source, dest ->
@@ -141,9 +142,13 @@ object ServiceLocator {
                     recipeChoices.remap(source, dest)
                 }
             },
-            onListRemapCommitted = { source, _ ->
-                withContext(Dispatchers.IO) { recipeChoices.finishRemap(source) }
+            onListRemapCommitted = { source, dest ->
+                withContext(Dispatchers.IO) {
+                    recipeChoices.finishRemap(source)
+                    captureMatchMemory.remap(source, dest)
+                }
             },
+            onListsDropped = { left -> withContext(Dispatchers.IO) { captureMatchMemory.retain(left) } },
             receiptCount = { scopes -> withContext(Dispatchers.IO) { receiptFiles.count(scopes) } },
             onActivity = { account, page, baseline ->
                 sharedNotifications.receive(requireNotNull(notificationAccount(account)), page, baseline)
@@ -266,6 +271,7 @@ object ServiceLocator {
     }
     val markdownIngredients by resettable { io.theficos.usuals.recipe.MarkdownIngredients() }
     internal val receiptImportFiles by resettable { AndroidRecipeImportFiles(context, maxImageEdge = 4096) }
+    val historyFiles by resettable { AndroidHistoryFiles(context) }
     val receiptFiles by resettable { ReceiptFiles(java.io.File(context.filesDir, "receipts")) }
     private fun archiveBinding() = connectionClient.current()?.let { "${it.origin}|${it.userId}" } ?: "local"
 

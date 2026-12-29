@@ -16,6 +16,7 @@
     <string name="history_dismiss">Chiudi</string>
     <string name="history_past_title">Aggiungi una spesa passata</string>
     <string name="history_date_label">Data della spesa (AAAA-MM-GG)</string>
+    <string name="history_choose_date">Scegli la data</string>
     <string name="history_paste_label">Incolla gli articoli acquistati</string>
     <string name="history_import_past">Salva la spesa passata</string>
     <string name="history_empty">Concludi una spesa per iniziare la cronologia degli acquisti.</string>

@@ -21,6 +21,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.theficos.usuals.R
+import io.theficos.usuals.ui.components.opens
 import io.theficos.usuals.ui.shopping.ReminderController
 import io.theficos.usuals.ui.shopping.ReminderSheet
 import kotlinx.coroutines.Dispatchers
@@ -35,6 +36,7 @@ fun NotificationsPanel(controller: SharedNotifications, reminders: ReminderContr
     val scope = rememberCoroutineScope()
     var denied by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
+    var settingsFailed by remember { mutableStateOf(false) }
     var reminderOpen by remember { mutableStateOf(false) }
     var permissionAccount by remember { mutableStateOf<String?>(null) }
     fun save(enabled: Boolean? = null, items: Boolean? = null, shops: Boolean? = null, account: String? = controller.account()) {
@@ -63,9 +65,12 @@ fun NotificationsPanel(controller: SharedNotifications, reminders: ReminderContr
     NotificationToggle(stringResource(R.string.notifications_items), settings.itemsAdded, available && settings.enabled) { save(items = it) }
     NotificationToggle(stringResource(R.string.notifications_shops), settings.shopsFinished, available && settings.enabled) { save(shops = it) }
     if (denied) Text(stringResource(R.string.reminder_permission))
-    TextButton(onClick = { context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)) }) {
+    TextButton(onClick = {
+        settingsFailed = !opens { context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)) }
+    }) {
         Text(stringResource(R.string.reminder_notification_settings))
     }
+    if (settingsFailed) Text(stringResource(R.string.reminder_settings_failed), color = MaterialTheme.colorScheme.error)
     if (failed) Text(stringResource(R.string.reminder_failed), color = MaterialTheme.colorScheme.error)
     reminders?.let { TextButton(onClick = { reminderOpen = true }) { Text(stringResource(R.string.reminder_title)) } }
     if (reminderOpen) reminders?.let { ReminderSheet(it) { reminderOpen = false } }

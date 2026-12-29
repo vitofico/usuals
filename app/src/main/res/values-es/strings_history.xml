@@ -16,6 +16,7 @@
     <string name="history_dismiss">Cerrar</string>
     <string name="history_past_title">Añadir una compra anterior</string>
     <string name="history_date_label">Fecha de compra (AAAA-MM-DD)</string>
+    <string name="history_choose_date">Elegir fecha</string>
     <string name="history_paste_label">Pega los artículos que compraste</string>
     <string name="history_import_past">Guardar compra anterior</string>
     <string name="history_empty">Termina una compra para empezar tu historial.</string>

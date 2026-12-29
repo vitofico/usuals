@@ -8,13 +8,13 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.theficos.usuals.R
 import io.theficos.usuals.enrich.*
 import io.theficos.usuals.ui.QualityAttribution
 import io.theficos.usuals.ui.ScorePanel
+import io.theficos.usuals.ui.components.rememberLinkOpener
 import io.theficos.usuals.ui.highlightedAllergens
 import androidx.compose.ui.text.AnnotatedString
 import java.text.DateFormat
@@ -22,7 +22,7 @@ import java.util.Date
 
 @Composable
 fun ProductInfoSheet(state: ProductInfoState, onRefresh: () -> Unit, onSettings: () -> Unit, onDismiss: () -> Unit) {
-    val uri = LocalUriHandler.current
+    val openLink = rememberLinkOpener()
     val locale = LocalConfiguration.current.locales[0]
     val quality = state.cached?.quality
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -83,7 +83,7 @@ fun ProductInfoSheet(state: ProductInfoState, onRefresh: () -> Unit, onSettings:
                 OutlinedButton(onClick = onRefresh, enabled = !state.loading && state.lookupEnabled) { Text(stringResource(R.string.product_refresh)) }
                 TextButton(onClick = onDismiss) { Text(stringResource(R.string.product_close)) }
             }
-            TextButton(onClick = { uri.openUri("https://world.openfoodfacts.org/product/${state.gtin.value}") }) {
+            TextButton(onClick = { openLink("https://world.openfoodfacts.org/product/${state.gtin.value}") }) {
                 Text(stringResource(R.string.product_source))
             }
             QualityAttribution()

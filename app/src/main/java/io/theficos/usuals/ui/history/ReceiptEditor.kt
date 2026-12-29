@@ -46,7 +46,8 @@ object NoReceiptStore : ReceiptStore {
 
 /** Each asynchronous result belongs to one draft. Switching lists discards the editor. */
 class ReceiptEditor(private val scope: CoroutineScope, private val store: ReceiptStore,
-    private val today: () -> String, private val zone: ZoneId?, private val saved: (String) -> Unit) {
+    val today: () -> String, private val zone: ZoneId?, private val files: HistoryFiles = NoHistoryFiles,
+    private val fileDispatcher: CoroutineDispatcher = Dispatchers.IO, private val saved: (String) -> Unit) {
     private val mutable = MutableStateFlow<ReceiptDraft?>(null)
     val state: StateFlow<ReceiptDraft?> = mutable
     private var job: Job? = null
@@ -86,6 +87,15 @@ class ReceiptEditor(private val scope: CoroutineScope, private val store: Receip
     fun cameraUri(): String? = try { store.cameraUri() } catch (_: Exception) { failed(ReceiptProblem.READ); null }
     fun releaseCamera(uri: String) = store.releaseCamera(uri)
     fun failed(problem: ReceiptProblem = ReceiptProblem.READ) { mutable.value = mutable.value?.copy(busy = false, saving = false, problem = problem) }
+    /** Copies the photo of draft [id] to a document the person chose. */
+    fun export(id: String?, uri: String) {
+        val image = mutable.value?.takeIf { it.id == id }?.image ?: return
+        scope.launch {
+            try { withContext(fileDispatcher) { files.write(uri).use { it.write(image.bytes()) } } }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { if (mutable.value?.id == id) failed(ReceiptProblem.SAVE) }
+        }
+    }
     fun photo(uri: String) {
         val draft = mutable.value?.takeUnless { it.busy } ?: return
         run(draft) {

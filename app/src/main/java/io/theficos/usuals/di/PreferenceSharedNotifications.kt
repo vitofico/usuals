@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -16,6 +17,7 @@ import io.theficos.usuals.R
 import io.theficos.usuals.sync.ServerConnection
 import io.theficos.usuals.sync.Wire
 import io.theficos.usuals.ui.notifications.SharedNotifications
+import io.theficos.usuals.widget.EXTRA_LIST_ID
 import io.theficos.usuals.widget.EXTRA_OPEN_LIST
 
 private const val CHANNEL = "shared-list-activity"
@@ -40,7 +42,9 @@ fun preferenceSharedNotifications(context: Context): SharedNotifications {
             })
             if ((Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
                 && NotificationManagerCompat.from(context).areNotificationsEnabled()) {
-                val open = Intent(context, MainActivity::class.java).putExtra(EXTRA_OPEN_LIST, true)
+                val open = Intent(context, MainActivity::class.java).putExtra(EXTRA_OPEN_LIST, true).putExtra(EXTRA_LIST_ID, notice.list)
+                    // Extras do not tell pending intents apart; the data does, so each notification keeps its own list.
+                    .setData(Uri.fromParts("usuals-list", notice.list, null))
                     .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 val pending = PendingIntent.getActivity(context, 712, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
                 val body = when {

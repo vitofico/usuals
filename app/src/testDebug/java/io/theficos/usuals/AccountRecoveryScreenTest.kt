@@ -22,6 +22,8 @@ class AccountRecoveryScreenTest {
     private var signouts = 0
     private var exports = 0
     private var needsApproval = false
+    private val discarded = mutableListOf<String>()
+    private var failures = emptyList<FailedChange>()
     private fun viewModel(): AccountViewModel {
         val store = object : SyncStateStore {
             var state = ClientState(connection = ServerConnection("https://usuals.example.org",
@@ -39,6 +41,8 @@ class AccountRecoveryScreenTest {
             override fun needsUploadApproval() = needsApproval
             override suspend fun uploadSummary() = UploadSummary(7, 3)
             override suspend fun receiptPhotos() = 4
+            override suspend fun failedChanges() = failures
+            override suspend fun discardChange(list: String, id: String) { discarded += id; failures = emptyList() }
             override suspend fun connected() { approved++; needsApproval = false }
             override suspend fun signOut(force: Boolean): Int { signouts++; return 0 }
         }
@@ -68,5 +72,32 @@ class AccountRecoveryScreenTest {
         compose.onNodeWithText(compose.activity.getString(R.string.account_export_history)).performScrollTo().performClick()
         assertEquals(1, exports)
         assertEquals(0, signouts)
+    }
+
+    @Test fun discardingARefusedChangeAsksFirst() {
+        failures = listOf(FailedChange("home", "change", "Home", "Bread", true))
+        val vm = viewModel()
+        compose.setContent { UsualsTheme { AccountScreen(vm, {}, onExport = {}) } }
+        val discard = compose.activity.getString(R.string.account_failed_discard)
+        compose.onNodeWithText(discard).performScrollTo().performClick()
+        compose.onNodeWithText(compose.activity.getString(R.string.account_failed_discard_help)).assertIsDisplayed()
+        compose.onNodeWithText(compose.activity.getString(R.string.edit_cancel)).performClick()
+        assertEquals(emptyList<String>(), discarded)
+        compose.onNodeWithText(discard).performScrollTo().performClick()
+        compose.onNodeWithTag("discard_confirm").performClick()
+        assertEquals(listOf("change"), discarded)
+    }
+
+    @Test fun aLinkShowsItsAddressWhenNoAppOpensIt() {
+        // How Compose's own handler reports a phone without a browser.
+        val nothing = object : androidx.compose.ui.platform.UriHandler {
+            override fun openUri(uri: String) = throw IllegalArgumentException("Can't open $uri.")
+        }
+        val vm = viewModel()
+        compose.setContent { UsualsTheme {
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalUriHandler provides nothing) { AccountScreen(vm, {}, onExport = {}) }
+        } }
+        compose.onNodeWithText(compose.activity.getString(R.string.settings_server_account)).performScrollTo().performClick()
+        compose.onNodeWithText(compose.activity.getString(R.string.link_unavailable, "https://usuals.example.org")).assertIsDisplayed()
     }
 }

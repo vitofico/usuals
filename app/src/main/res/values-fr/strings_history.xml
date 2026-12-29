@@ -16,6 +16,7 @@
     <string name="history_dismiss">Fermer</string>
     <string name="history_past_title">Ajouter des courses passées</string>
     <string name="history_date_label">Date des courses (AAAA-MM-JJ)</string>
+    <string name="history_choose_date">Choisir la date</string>
     <string name="history_paste_label">Collez les articles achetés</string>
     <string name="history_import_past">Enregistrer ces courses</string>
     <string name="history_empty">Terminez des courses pour commencer votre historique d’achats.</string>

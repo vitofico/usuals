@@ -16,6 +16,7 @@
     <string name="history_dismiss">Schließen</string>
     <string name="history_past_title">Früheren Einkauf hinzufügen</string>
     <string name="history_date_label">Einkaufsdatum (JJJJ-MM-TT)</string>
+    <string name="history_choose_date">Datum auswählen</string>
     <string name="history_paste_label">Gekaufte Artikel einfügen</string>
     <string name="history_import_past">Früheren Einkauf speichern</string>
     <string name="history_empty">Schließe einen Einkauf ab, um deinen Kaufverlauf zu beginnen.</string>

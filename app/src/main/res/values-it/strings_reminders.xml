@@ -9,6 +9,7 @@
     <string name="reminder_disable">Disattiva promemoria</string>
     <string name="reminder_permission">Consenti le notifiche per ricevere i promemoria. Puoi modificarlo nelle impostazioni di Android.</string>
     <string name="reminder_notification_settings">Impostazioni notifiche</string>
+    <string name="reminder_settings_failed">Le impostazioni delle notifiche non si sono aperte. Cerca Usuals nelle impostazioni del telefono.</string>
     <string name="reminder_failed">Impossibile salvare il promemoria. Riprova.</string>
     <string name="reminder_channel">Promemoria della spesa</string>
     <string name="reminder_notification_title">Controlla le tue liste</string>
