@@ -24,6 +24,8 @@
     <string name="settings_model_api_key_unavailable">Keystore antwortet auf diesem Telefon nicht. Daher ist unklar, ob ein Schlüssel gespeichert ist.</string>
     <string name="settings_model_api_key_save">Schlüssel speichern</string>
     <string name="settings_model_api_key_clear">Schlüssel löschen</string>
+    <string name="settings_model_api_key_refused">Dieser Schlüssel wurde nicht gespeichert: Er enthält ein Zeichen, das in Schlüsseln nie vorkommt. Kopiere ihn erneut und füge ihn hier ein.</string>
+    <string name="settings_not_saved">Die letzte Änderung wurde auf diesem Telefon nicht gespeichert. Prüfe, ob genug Speicherplatz frei ist, und versuche es erneut.</string>
     <string name="settings_test_connection">Verbindung testen</string>
     <string name="settings_probe_running">Wird getestet…</string>
     <string name="settings_probe_unreachable">Keine Antwort.</string>
@@ -69,6 +71,11 @@
     <string name="model_problem_model">Gib den Modellnamen ein.</string>
     <string name="model_problem_configuration">Vervollständige die Anbietereinstellungen und versuche es erneut.</string>
     <string name="model_problem_budget">Das heutige Aufruflimit wurde erreicht oder Modellaufrufe sind ausgeschaltet.</string>
+    <string name="model_problem_timeout">Das Modell hat zu lange für die Antwort gebraucht. Vielleicht lädt es noch: Versuche es gleich noch einmal und prüfe die Adresse, falls das öfter passiert.</string>
+    <string name="model_problem_failed">Der Anbieter konnte nicht antworten. Versuche es später erneut.</string>
+    <string name="model_problem_cut">Die Antwort war zu lang und wurde abgeschnitten. Versuche es mit einem kürzeren Text oder einem Foto von einem Teil des Kassenbons.</string>
+    <string name="model_problem_endpoint_scheme">Beginne die Adresse mit https:// oder http://.</string>
+    <string name="model_problem_monthly_budget">Das KI-Kontingent für diesen Monat ist aufgebraucht. Nächsten Monat beginnt es neu.</string>
     <string name="settings_model_http_consent">Unverschlüsselte Anfragen an diesen lokalen Endpunkt erlauben. Personen im Netzwerk könnten die gesendeten Daten lesen.</string>
     <string name="settings_model_https_required">Für entfernte Endpunkte und alle Endpunkte mit API-Schlüssel ist HTTPS erforderlich.</string>
 </resources>

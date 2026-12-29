@@ -234,6 +234,7 @@ try {
   await alice.locator("#list-menu-button").click(); await alice.getByRole("button", { name: dictionary.share, exact: true }).click();
   const bobName = shared.members.find(member => member.id !== shared.owner.id)?.name;
   await alice.getByRole("button", { name: dictionary.shareRemovePerson.replace("{name}", bobName), exact: true }).click();
+  await alice.getByRole("dialog").getByRole("button", { name: dictionary.confirm, exact: true }).click();
   await wait(async () => !(await serverList()).members.some(member => member.name === bobName));
   const revoked = await command("expectRevoked", { listId }); assert.equal(revoked.listPresent, false);
   reports.push({ stage: "membership-revoked", listPresent: revoked.listPresent, pending: revoked.pending }); await save();

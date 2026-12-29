@@ -138,8 +138,10 @@ metadata is purged 30 days after expiry; continuations expire after 30 minutes.
 
 A bounded background worker locks one queued row with `SKIP LOCKED`, rechecks
 the pending invitation and sends using Jakarta Mail. TLS/connection/read/write
-and total-attempt deadlines bound delivery work. Temporary failures retry with
-backoff; eight failed attempts expose `failed` to the sender. A restart can
+and total-attempt deadlines bound delivery work. Temporary failures, and any
+failure to connect or sign in, retry with backoff; eight failed attempts expose
+`failed` to the sender. A 5xx answer about the recipient or the message does so at
+once. The server greets the provider with the host of `USUALS_ORIGIN`. A restart can
 duplicate email if SMTP accepted before a database failure. It cannot duplicate
 membership. Resending rotates the token; old messages/continuations stop working.
 The UI distinguishes queued mail, SMTP acceptance and recipient acceptance.

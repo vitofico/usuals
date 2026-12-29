@@ -14,6 +14,7 @@
     <string name="receipt_save_purchases">Salva acquisti e foto</string>
     <string name="receipt_save_photo">Salva foto</string>
     <string name="receipt_export">Salva foto in un file</string>
+    <string name="receipt_exported">Foto salvata in un file.</string>
     <string name="receipt_remove">Rimuovi foto</string>
     <string name="receipt_empty">Nessun prodotto trovato. Inseriscili a mano o prova un’altra foto.</string>
     <string name="receipt_scope_changed">La lista o la spesa selezionata è cambiata. Riapri lo scontrino dalla Cronologia.</string>

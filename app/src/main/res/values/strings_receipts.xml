@@ -14,6 +14,7 @@
     <string name="receipt_save_purchases">Save purchases and photo</string>
     <string name="receipt_save_photo">Save photo</string>
     <string name="receipt_export">Save photo to a file</string>
+    <string name="receipt_exported">Photo saved to a file.</string>
     <string name="receipt_remove">Remove photo</string>
     <string name="receipt_empty">No purchased items were found. Enter them yourself or try another photo.</string>
     <string name="receipt_scope_changed">The selected list or shop has changed. Reopen the receipt from History.</string>

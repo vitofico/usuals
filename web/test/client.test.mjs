@@ -1,12 +1,23 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { RunScope, request } from "../src/client.mjs";
+import { RunScope, request, problemKey } from "../src/client.mjs";
 
 async function withFetch(fake, run) {
   const original = globalThis.fetch;
   globalThis.fetch = fake;
   try { await run(); } finally { globalThis.fetch = original; }
 }
+
+test("only an error without a text of its own reaches the console", t => {
+  const logged = t.mock.method(console, "error", () => {});
+  const texts = { unavailable: "busy" }, fault = new TypeError("x is undefined");
+  assert.equal(problemKey(Object.assign(new Error(), { code: "unavailable" }), texts), "unavailable");
+  problemKey(new DOMException("", "AbortError"), texts);
+  problemKey(Object.assign(new Error(), { code: "locked" }), texts);
+  assert.equal(logged.mock.callCount(), 0);
+  assert.equal(problemKey(fault, texts), "serverUnavailable");
+  assert.deepEqual(logged.mock.calls.map(call => call.arguments), [[fault]]);
+});
 
 test("fetch transport keeps same-origin cookie, CSRF, no-store, redirects disabled and bounded body", async () => {
   let observed;
@@ -38,7 +49,7 @@ test("a route may answer with any of its expected statuses, and 204 has no body"
 });
 
 test("server error codes the interface explains survive, any 401 means signed out, anything else reads as invalid", async () => {
-  for (const [status, body, code] of [[409, '{"code":"list_exists"}', "list_exists"], [409, '{"code":"limit_reached"}', "limit_reached"],
+  for (const [status, body, code] of [[409, '{"code":"list_exists"}', "list_exists"], [409, '{"code":"limit_reached"}', "limit_reached"], [409, '{"code":"username_taken"}', "username_taken"],
     [401, '{"code":"unauthenticated"}', "unauthenticated"], [404, '{"code":"not_found"}', "not_found"], [413, '{"code":"too_large"}', "too_large"],
     [401, "", "unauthenticated"], [500, '{"code":"database_exploded"}', "invalid"], [502, "<html>Bad gateway</html>", "invalid"]])
     await withFetch(async () => new Response(body, { status }), () =>

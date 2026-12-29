@@ -2,6 +2,7 @@ package io.theficos.usuals.auth
 
 import android.content.Context
 import android.util.Log
+import java.io.IOException
 
 /**
  * Persists [ProviderSettings] in an ordinary `SharedPreferences` file.
@@ -57,7 +58,7 @@ class ProviderSettingsStore(context: Context) {
      *
      * `commit()` for the same reason as [KeystoreSecretStore]: this runs from a
      * settings screen that is about to tell the user it saved, and it is not in
-     * anyone's hot path.
+     * anyone's hot path. A write that did not land throws, so the screen can say so.
      */
     fun save(settings: ProviderSettings) {
         synchronized(mutationLock) {
@@ -69,9 +70,7 @@ class ProviderSettingsStore(context: Context) {
                 .putString(KEY_HTTP_CONSENT, settings.consentedHttpUrl)
                 .putBoolean(KEY_IS_LOCAL, settings.isLocal)
                 .commit()
-            if (!committed) {
-                Log.w(TAG, "saving provider settings returned false, nothing was written")
-            }
+            if (!committed) throw IOException("the provider settings were not stored")
         }
     }
 

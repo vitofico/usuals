@@ -1,9 +1,11 @@
 package io.theficos.usuals.di
 
 import android.content.Context
+import io.theficos.usuals.auth.ProviderSettings
 import io.theficos.usuals.auth.ProviderSettingsStore
 import io.theficos.usuals.ui.settings.AppSettings
 import io.theficos.usuals.ui.settings.SettingsStore
+import java.io.IOException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -34,19 +36,15 @@ class PreferenceSettingsStore(
     private val prefs = context.applicationContext
         .getSharedPreferences(FILE_NAME, Context.MODE_PRIVATE)
 
-    private val mutationLock = Any()
-    @Volatile private var scanLookupOverride: Boolean? = null
+    // The setters use apply(): a read in this process sees the new value at once, before it reaches the disk.
 
-    @Volatile private var automaticMatchingOverride: Boolean? = null
-
-    fun automaticMatchingEnabled(): Boolean = automaticMatchingOverride ?: prefs.getBoolean("automatic_matching", false)
+    fun automaticMatchingEnabled(): Boolean = prefs.getBoolean("automatic_matching", false)
 
     override fun setAutomaticMatchingEnabled(enabled: Boolean) {
-        automaticMatchingOverride = enabled
-        synchronized(mutationLock) { prefs.edit().putBoolean("automatic_matching", enabled).apply() }
+        prefs.edit().putBoolean("automatic_matching", enabled).apply()
     }
 
-    fun scanLookupEnabled(): Boolean = scanLookupOverride ?: prefs.getBoolean("scan_lookup", false)
+    fun scanLookupEnabled(): Boolean = prefs.getBoolean("scan_lookup", false)
 
     private val scanLookupState = MutableStateFlow(scanLookupEnabled())
 
@@ -54,22 +52,14 @@ class PreferenceSettingsStore(
     val scanLookup: StateFlow<Boolean> = scanLookupState.asStateFlow()
 
     override fun setScanLookupEnabled(enabled: Boolean) {
-        scanLookupOverride = enabled
+        prefs.edit().putBoolean("scan_lookup", enabled).apply()
         scanLookupState.value = enabled
-        synchronized(mutationLock) {
-            prefs.edit().putBoolean("scan_lookup", enabled).apply()
-        }
     }
 
-    @Volatile private var basketOverviewOverride: Boolean? = null
-
-    fun basketOverviewEnabled(): Boolean = basketOverviewOverride ?: prefs.getBoolean(KEY_BASKET_OVERVIEW, false)
+    fun basketOverviewEnabled(): Boolean = prefs.getBoolean(KEY_BASKET_OVERVIEW, false)
 
     override fun setBasketOverviewEnabled(enabled: Boolean) {
-        basketOverviewOverride = enabled
-        synchronized(mutationLock) {
-            prefs.edit().putBoolean(KEY_BASKET_OVERVIEW, enabled).apply()
-        }
+        prefs.edit().putBoolean(KEY_BASKET_OVERVIEW, enabled).apply()
     }
 
     private val whatsNewSeenState = MutableStateFlow(prefs.getString("whats_new_seen", null))
@@ -109,18 +99,11 @@ class PreferenceSettingsStore(
      * is saved, and it runs on a worker dispatcher rather than in anyone's hot
      * path, so there is nothing to gain by reporting success early.
      */
-    override suspend fun save(settings: AppSettings) {
-        providers.save(settings.provider)
-        synchronized(mutationLock) {
-            prefs.edit()
-                .putInt(KEY_DAILY_CALL_CEILING, settings.dailyCallCeiling)
-                .putBoolean("scan_lookup", scanLookupOverride ?: settings.scanLookupEnabled)
-                .putBoolean(KEY_BASKET_OVERVIEW, basketOverviewOverride ?: settings.basketOverviewEnabled)
-                .putBoolean("automatic_matching", automaticMatchingOverride ?: settings.automaticMatchingEnabled)
-                .commit()
-        }
-        scanLookupState.value = scanLookupEnabled()
+    override suspend fun saveDailyCallCeiling(ceiling: Int) {
+        if (!prefs.edit().putInt(KEY_DAILY_CALL_CEILING, ceiling).commit()) throw IOException("the daily limit was not stored")
     }
+
+    override suspend fun saveProvider(provider: ProviderSettings) = providers.save(provider)
 
     private companion object {
         const val FILE_NAME = "app_settings"

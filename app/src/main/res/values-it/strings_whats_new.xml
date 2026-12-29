@@ -5,6 +5,10 @@
     <string name="whats_new_latest">Ultime novità</string>
     <string name="whats_new_earlier">In precedenza</string>
     <string name="whats_new_badge">Nuovo</string>
+    <string name="whats_new_measures_title">Le quantità, a modo tuo</string>
+    <string name="whats_new_measures_body">Di’ o scrivi «un chilo e mezzo di pane», «1/2 kg di farina» o «2x latte» e Usuals inserisce la quantità.</string>
+    <string name="whats_new_unsaved_title">Conserva le modifiche in corso</string>
+    <string name="whats_new_unsaved_body">Se chiudi una modifica per sbaglio, Usuals chiede prima di scartarla. I campi che non hai toccato mantengono le modifiche degli altri.</string>
     <string name="whats_new_shortcut_title">Aggiungi un articolo dalla schermata iniziale</string>
     <string name="whats_new_shortcut_body">Tieni premuta l’icona di Usuals e scegli «Aggiungi voce» per iniziare a scrivere.</string>
     <string name="whats_new_resume_title">Riprendi da dove hai lasciato</string>

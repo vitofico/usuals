@@ -5,6 +5,8 @@ import io.ktor.client.HttpClient
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
+import io.ktor.server.engine.embeddedServer
+import io.ktor.server.netty.Netty
 import io.ktor.server.testing.*
 import io.theficos.usuals.model.NORMALIZER_VERSION
 import io.theficos.usuals.parse.Normalizer
@@ -583,7 +585,7 @@ class ListsTest {
                 val refused = client.send(HttpMethod.Get, "/api/lists/changes?cursor=$empty&wait=25", carol)
                 assertThat(refused.status.value).isEqualTo(429); assertThat(code(refused.bodyAsText())).isEqualTo("rate_limited")
                 // Eight waiting requests would occupy every request slot if waiting held one.
-                assertThat(withTimeout(5000) { client.get("/readyz") }.status).isEqualTo(HttpStatusCode.OK)
+                assertThat(withTimeout(5000) { client.get("/auth/config") }.status).isEqualTo(HttpStatusCode.OK)
                 assertThat(client.apply(alice, list, capture(list)).status).isEqualTo(HttpStatusCode.OK)
                 withTimeout(10000) { bobs.awaitAll() }.forEach { assertThat(it.lists.single().id).isEqualTo(list) }
                 val own = client.create(carol).id
@@ -591,6 +593,41 @@ class ListsTest {
             }
             withTimeout(5000) { while (operations.waiting.get() > 0) delay(10) }
         }
+    }
+
+    @Test fun oneChangeAnswersEveryDeviceOfEveryMemberEvenBeyondTheRequestSlots() {
+        val operations = RelayMetrics(db)
+        http(operations = operations) {
+            val list = client.create(alice).id
+            client.share(alice, list, bob); client.share(alice, list, carol)
+            val cursor = client.changes(alice).cursor
+            coroutineScope {
+                val devices = listOf(alice, bob, carol).flatMap { who -> List(4) { who } }.mapIndexed { index, who ->
+                    async { client.changes(who, cursor, wait = 25) }.also { withTimeout(10000) { while (operations.waiting.get() <= index) delay(10) } }
+                }
+                assertThat(client.apply(alice, list, capture(list)).status).isEqualTo(HttpStatusCode.OK)
+                withTimeout(20000) { devices.awaitAll() }.forEach { assertThat(it.lists.single().id).isEqualTo(list) }
+            }
+        }
+    }
+
+    @Test fun aClosedConnectionGivesItsWaitingPlaceBack(): Unit = runBlocking {
+        val operations = RelayMetrics(db)
+        val server = embeddedServer(Netty, port = 0, host = "127.0.0.1") { relayModule(f.relay, operations, webIdentity = f.web) }.start(wait = false)
+        try {
+            val port = server.engine.resolvedConnectors().single().port
+            val cursor = Lists(f.relay, f.web.config).changes(AccountAccess(alice.id) {}, null, 10).cursor
+            fun open() = java.net.Socket("127.0.0.1", port).also {
+                it.getOutputStream().write("GET /api/lists/changes?cursor=$cursor&wait=25 HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer ${alice.bearer}\r\n\r\n".toByteArray())
+            }
+            suspend fun awaitWaiting(count: Long) = withTimeout(10000) { while (operations.waiting.get() != count) delay(10) }
+            // An account may hold four waits: a fifth is possible only once the dropped ones are gone.
+            val dropped = List(4) { open() }; awaitWaiting(4)
+            dropped.forEach { it.close() }; awaitWaiting(0)
+            open().use { awaitWaiting(1) }; awaitWaiting(0)
+            assertThat(operations.render()).contains("usuals_request_server_errors_total 0")
+            assertThat(operations.render()).contains("usuals_request_client_errors_total 0")
+        } finally { server.stop(0, 1000) }
     }
 
     @Test fun nonMembersGetNotFoundFromEveryListRoute() = http {

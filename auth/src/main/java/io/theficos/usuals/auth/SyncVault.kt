@@ -2,6 +2,7 @@ package io.theficos.usuals.auth
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
 import android.system.Os
@@ -9,6 +10,7 @@ import java.io.File
 import java.io.RandomAccessFile
 import java.security.KeyStore
 import java.util.concurrent.ConcurrentHashMap
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -18,7 +20,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 /** Wrapped private state never enters Room, backups or shopping archives. */
-class SyncVault(context: Context, namespace: String = "sync") {
+class SyncVault(context: Context, namespace: String = "sync", private val keys: VaultKeys = KeystoreVaultKeys) {
     init { require(namespace.matches(Regex("[a-z0-9-]{1,64}"))) }
     private val alias = if (namespace == "sync") ALIAS else "${ALIAS}_$namespace"
     private val directory = File(context.applicationContext.noBackupFilesDir, namespace)
@@ -34,12 +36,12 @@ class SyncVault(context: Context, namespace: String = "sync") {
     }
     /** One wrapped-file transaction, so a read-modify-write of several entries is crash-safe. */
     fun <T> transaction(block: (MutableMap<String, String>) -> T): T = synchronized(lock) {
-        try {
+        reporting {
             if (!directory.isDirectory && !directory.mkdirs()) throw VaultException(VaultProblem.WRITE_FAILED)
             Os.chmod(directory.absolutePath, 448) // 0700
             RandomAccessFile(File(directory, "lock"), "rw").use { lockFile -> lockFile.channel.lock().use {
                 val existing = file.baseFile.exists() || File(file.baseFile.path + ".bak").exists()
-                val key = wrappingKey(create = !existing)
+                val key = keys.find(alias) ?: if (existing) throw VaultException(VaultProblem.KEY_LOST) else keys.create(alias)
                 val state = if (existing) {
                     val encoded = file.openRead().use { input ->
                         require(input.available() <= MAX_BYTES + 64)
@@ -68,34 +70,39 @@ class SyncVault(context: Context, namespace: String = "sync") {
                 }
                 result
             } }
-        } catch (error: VaultException) { throw error }
+        }
+    }
+    /**
+     * Starts over from a vault that can never be read again; true when it had to. A Keystore that is only busy or
+     * restarting throws instead and keeps the file, because the next attempt may open it.
+     */
+    fun resetUnreadable(): Boolean = synchronized(lock) {
+        try { get("client"); return@synchronized false }
+        catch (problem: VaultException) {
+            if (problem.problem !in setOf(VaultProblem.KEY_LOST, VaultProblem.CORRUPT)) throw problem
+        }
+        startOver()
+        true
+    }
+    /** Deletes the file and its key, whatever they hold. */
+    fun startOver() = synchronized(lock) {
+        reporting {
+            RandomAccessFile(File(directory, "lock"), "rw").use { lockFile -> lockFile.channel.lock().use {
+                file.delete()
+                keys.delete(alias)
+            } }
+        }
+    }
+    private inline fun <T> reporting(block: () -> T): T = try { block() }
+        catch (error: VaultException) { throw error }
+        catch (_: AEADBadTagException) { throw VaultException(VaultProblem.CORRUPT) }
+        catch (_: KeyPermanentlyInvalidatedException) { throw VaultException(VaultProblem.KEY_LOST) }
         catch (_: java.security.GeneralSecurityException) { throw VaultException(VaultProblem.KEY_UNAVAILABLE) }
+        // How the Keystore reports that it could not create a key.
+        catch (_: java.security.ProviderException) { throw VaultException(VaultProblem.KEY_UNAVAILABLE) }
         catch (_: java.io.IOException) { throw VaultException(VaultProblem.WRITE_FAILED) }
         catch (_: android.system.ErrnoException) { throw VaultException(VaultProblem.WRITE_FAILED) }
         catch (_: IllegalArgumentException) { throw VaultException(VaultProblem.CORRUPT) }
-    }
-    /** Starts over from a vault that can no longer be read; true when it had to. */
-    fun resetUnavailable(): Boolean = synchronized(lock) {
-        try { get("client"); return@synchronized false }
-        catch (problem: VaultException) {
-            if (problem.problem !in setOf(VaultProblem.KEY_UNAVAILABLE, VaultProblem.CORRUPT)) throw problem
-        }
-        RandomAccessFile(File(directory, "lock"), "rw").use { lockFile -> lockFile.channel.lock().use {
-            file.delete()
-            KeyStore.getInstance("AndroidKeyStore").apply { load(null); deleteEntry(alias) }
-        } }
-        true
-    }
-    private fun wrappingKey(create: Boolean): SecretKey {
-        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        if (store.containsAlias(alias)) return store.getKey(alias, null) as? SecretKey ?: throw VaultException(VaultProblem.KEY_UNAVAILABLE)
-        if (!create) throw VaultException(VaultProblem.KEY_UNAVAILABLE)
-        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
-            init(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setRandomizedEncryptionRequired(true).build())
-        }.generateKey()
-    }
     override fun toString() = "SyncVault([redacted])"
     private companion object {
         val locks = ConcurrentHashMap<String, Any>()
@@ -106,5 +113,24 @@ class SyncVault(context: Context, namespace: String = "sync") {
 }
 /** Vaults written while households existed also hold their usage counters; they are dropped on the next write. */
 @Serializable private data class VaultState(val entries: Map<String, String> = emptyMap(), val counts: Map<String, Int> = emptyMap())
-enum class VaultProblem { KEY_UNAVAILABLE, CORRUPT, WRITE_FAILED }
+/** The wrapping keys behind a [SyncVault]. */
+interface VaultKeys {
+    /** The key, or null when the Keystore says there is none. Any other failure throws. */
+    fun find(alias: String): SecretKey?
+    fun create(alias: String): SecretKey
+    fun delete(alias: String)
+}
+private object KeystoreVaultKeys : VaultKeys {
+    private fun store() = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+    // Not containsAlias: it answers false when the Keystore fails, which would make a busy service look like a lost key.
+    override fun find(alias: String) = store().getKey(alias, null) as? SecretKey
+    override fun create(alias: String): SecretKey = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
+        init(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setRandomizedEncryptionRequired(true).build())
+    }.generateKey()
+    override fun delete(alias: String) = store().deleteEntry(alias)
+}
+/** KEY_LOST and CORRUPT never recover. KEY_UNAVAILABLE and WRITE_FAILED may, so nothing is deleted for them. */
+enum class VaultProblem { KEY_LOST, KEY_UNAVAILABLE, CORRUPT, WRITE_FAILED }
 class VaultException(val problem: VaultProblem) : RuntimeException(problem.name)

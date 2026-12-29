@@ -4,6 +4,7 @@ import { readFile, readdir, mkdir, writeFile } from "node:fs/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
 import assert from "node:assert/strict";
+import { pageJourney } from "./pages.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const engine = process.env.BROWSER_ENGINE ?? "chromium";
@@ -35,6 +36,8 @@ try {
   const playwright = await import(process.env.PLAYWRIGHT_MODULE ? pathToFileURL(process.env.PLAYWRIGHT_MODULE).href : "playwright");
   evidence.stage = "launch";
   browser = await playwright[engine].launch({ headless: true, ...(process.env.BROWSER_EXECUTABLE ? { executablePath: process.env.BROWSER_EXECUTABLE } : {}) });
+  evidence.stage = "pages";
+  const pageChecks = await pageJourney(browser, origin);
   for (const width of [390, 1280]) {
     const checks = [], accessibilityScans = [];
     Object.assign(evidence, { stage: "journey", width, checks });
@@ -52,7 +55,7 @@ try {
     }
     const list = { id: "synthetic-list", seq: 1, role: "owner", owner: { id: "me", name: "Synthetic shopper" }, members: [{ id: "me", name: "Synthetic shopper", role: "owner" }], projection, archived: false };
     let failPreference = true, rejectImport = true, droppedReply = false, editWrites = 0, preferenceWrites = 0;
-    let inventoryCalls = 0, catalogCalls = 0;
+    let inventoryCalls = 0, catalogCalls = 0, offerPolls = 0;
     const operationIds = new Set(), checked = [], bananas = [], finishes = [];
     let releaseCheck = null;
     const slowCheck = new Promise(resolve => { releaseCheck = resolve; });
@@ -73,8 +76,8 @@ try {
       if (pathname === "/model-origins.json") return json(route, { origins: [] });
       if (pathname === "/v1/instance") return json(route, { ai: false, occasionPacks: true });
       if (pathname === "/v1/capabilities") return json(route, { historyDeletion: true });
-      if (pathname === "/api/connect/offers") return json(route, { id: "00000000-0000-4000-8000-000000000001", expiresAt: Date.now() + 2500 });
-      if (pathname.startsWith("/api/connect/offers/")) return route.abort("failed");
+      if (pathname === "/api/connect/offers") return json(route, { id: "00000000-0000-4000-8000-000000000001", expiresAt: Date.now() - 1200000 });
+      if (pathname.startsWith("/api/connect/offers/")) return ++offerPolls === 1 ? route.abort("failed") : json(route, { code: "not_found" }, 404);
       if (pathname === "/api/connections") return json(route, { connections: [] });
       if (pathname === "/api/sessions") return json(route, { sessions: [] });
       if (pathname === "/api/lists/changes") {
@@ -239,6 +242,9 @@ try {
     await page.locator("#list-menu-button").click();
     await page.getByRole("button", { name: "Start shopping", exact: true }).click();
     await page.locator(".shopping-banner").waitFor();
+    await page.locator(".picked-section summary").evaluate(node => node.scrollIntoView({ block: "start" }));
+    const finishBox = await page.locator(".picked-section .finish-actions .secondary").boundingBox();
+    assert.ok(finishBox.y >= 0 && finishBox.y + finishBox.height <= 900, "Finish stays on screen");
     projection.rows.late = { id: "late", lifecycle: "life", revisions: {}, facts: {
       key: "pear", name: "Pear", quantity: "3.0", unit: "PIECE", note: "Ripe", store: "Market", checked: false, position: 0 } };
     list.seq++;
@@ -287,7 +293,7 @@ try {
     assert.equal(await page.getByRole("button", { name: "Create a new code", exact: true }).isVisible(), true);
     await scan("expired-phone-offer");
     await page.keyboard.press("Escape");
-    checks.push("phone offer expires locally while status polling is unavailable");
+    checks.push("phone offer survives an outage and a wrong device clock, and ends when the server says so");
     await page.reload();
     await page.getByText("SIGNED IN AS", { exact: true }).waitFor();
     await page.goBack();
@@ -299,7 +305,8 @@ try {
     const entries = page.locator(".whats-new-entry h3");
     await entries.first().waitFor();
     assert.deepEqual((await entries.allTextContents()).slice(0, 4), [
-      "Find your way around the store", "Buy the right amount", "Keep different products separate", "The Aegean palette",
+      "Write amounts your way", "Keep the screen on while you shop",
+      "Find your way around the store", "Buy the right amount",
     ]);
     await scan("whats-new");
     await page.locator(".whats-new-page > button").first().click();
@@ -339,7 +346,7 @@ try {
     await peerContext?.close();
     await context.close();
   }
-  console.log(JSON.stringify({ engine, scenarios: reports.length, checks: reports.reduce((sum, report) => sum + report.checks.length, 0), accessibilityViolations: reports.map(report => report.accessibility?.length ?? null), output }));
+  console.log(JSON.stringify({ engine, scenarios: reports.length, checks: reports.reduce((sum, report) => sum + report.checks.length, pageChecks.length), accessibilityViolations: reports.map(report => report.accessibility?.length ?? null), output }));
 } catch (error) {
   await writeFile(path.join(output, "failure.json"), JSON.stringify(evidence, null, 2));
   throw error;

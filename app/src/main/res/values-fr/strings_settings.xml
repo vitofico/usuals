@@ -24,6 +24,8 @@
     <string name="settings_model_api_key_unavailable">Keystore ne répond pas sur ce téléphone. Impossible de savoir si une clé est enregistrée.</string>
     <string name="settings_model_api_key_save">Enregistrer la clé</string>
     <string name="settings_model_api_key_clear">Supprimer la clé</string>
+    <string name="settings_model_api_key_refused">Cette clé n’a pas été enregistrée : elle contient un caractère qu’une clé n’a jamais. Copiez-la à nouveau et collez-la ici.</string>
+    <string name="settings_not_saved">La dernière modification n’a pas été enregistrée sur ce téléphone. Vérifiez qu’il reste de l’espace libre et réessayez.</string>
     <string name="settings_test_connection">Tester la connexion</string>
     <string name="settings_probe_running">Test en cours…</string>
     <string name="settings_probe_unreachable">Aucune réponse.</string>
@@ -70,6 +72,11 @@
     <string name="model_problem_model">Saisissez le nom du modèle.</string>
     <string name="model_problem_configuration">Complétez les paramètres du fournisseur et réessayez.</string>
     <string name="model_problem_budget">La limite d’appels du jour est atteinte ou les appels sont désactivés.</string>
+    <string name="model_problem_timeout">Le modèle a mis trop de temps à répondre. Il est peut-être encore en cours de chargement : réessayez dans un instant et vérifiez l’adresse si cela se reproduit.</string>
+    <string name="model_problem_failed">Le fournisseur n’a pas pu répondre. Réessayez plus tard.</string>
+    <string name="model_problem_cut">La réponse était trop longue et a été coupée. Réessayez avec un texte plus court ou une photo d’une partie du ticket.</string>
+    <string name="model_problem_endpoint_scheme">Commencez l’adresse par https:// ou http://.</string>
+    <string name="model_problem_monthly_budget">Le quota d’IA de ce mois est épuisé. Il repart le mois prochain.</string>
     <string name="settings_model_http_consent">Autoriser les requêtes non chiffrées vers ce serveur local. Des personnes sur le réseau pourraient lire les données envoyées.</string>
     <string name="settings_model_https_required">Utilisez HTTPS pour les serveurs distants et pour tout serveur avec une clé API.</string>
 </resources>

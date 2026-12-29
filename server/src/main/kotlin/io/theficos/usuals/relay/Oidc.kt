@@ -37,8 +37,7 @@ class OidcConfig(
     val secureCookies = URI(origin).scheme == "https"
     init {
         require(issuer.length <= 2048) { "invalid_oidc_issuer" }
-        endpoint(issuer)
-        require(URI(issuer).rawQuery == null)
+        setting("USUALS_OIDC_ISSUER") { endpoint(issuer) }
         require(clientId.isNotBlank() && clientId.length <= 256 && clientId.none(Char::isISOControl)) { "invalid_oidc_client" }
         require(clientSecret.isNotBlank() && clientSecret.length <= 8192 && clientSecret.none(Char::isISOControl)) { "invalid_oidc_secret" }
         require(origin == canonicalOrigin(origin, !secureCookies)) { "invalid_oidc_origin" }
@@ -57,23 +56,20 @@ class OidcConfig(
     }
     companion object {
         fun fromEnvironment(origin: String, environment: Map<String, String> = System.getenv()): OidcConfig? {
-            val enabled = environment["USUALS_OIDC_ENABLED"] ?: "false"
-            require(enabled in setOf("true", "false")) { "invalid_oidc_enabled" }
-            if (enabled == "false") return null
+            if (!flag(environment, "USUALS_OIDC_ENABLED")) return null
             fun required(name: String) = requireNotNull(environment[name]) { "missing_config:$name" }
-            fun flag(name: String): Boolean = (environment[name] ?: "false").also { require(it in setOf("true", "false")) }.toBoolean()
-            fun values(name: String): Set<String> {
-                val raw = environment[name] ?: return emptySet()
-                require(raw.length <= 32768) { "invalid_oidc_set" }
-                val array = Wire.strictJson(raw.toByteArray(), 32768) as? JsonArray ?: error("invalid_oidc_set")
-                val result = array.map { (it as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.content ?: error("invalid_oidc_set") }
-                require(result.distinct().size == result.size) { "invalid_oidc_set" }
-                return result.toSet()
+            fun values(name: String): Set<String> = setting(name) {
+                val array = Wire.strictJson((environment[name] ?: "[]").toByteArray(), 32768) as JsonArray
+                array.map { requireNotNull((it as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)).content }.also { require(it.distinct().size == it.size) }.toSet()
             }
-            val path = Path.of(required("USUALS_OIDC_CLIENT_SECRET_FILE"))
-            require(Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS) && !Files.isSymbolicLink(path) && Files.size(path) in 1..8193) { "invalid_oidc_secret_file" }
-            return OidcConfig(required("USUALS_OIDC_ISSUER"), required("USUALS_OIDC_CLIENT_ID"), Files.readString(path).trim(), origin,
-                values("USUALS_OIDC_ADMIN_SUBJECTS"), values("USUALS_OIDC_ALLOWED_GROUPS"), flag("USUALS_OIDC_REGISTRATION_ENABLED"), flag("USUALS_OIDC_LOCAL_HTTP"))
+            val file = required("USUALS_OIDC_CLIENT_SECRET_FILE")
+            val secret = setting("USUALS_OIDC_CLIENT_SECRET_FILE") {
+                val path = Path.of(file)
+                require(Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS) && !Files.isSymbolicLink(path) && Files.size(path) in 1..8193)
+                Files.readString(path).trim()
+            }
+            return OidcConfig(required("USUALS_OIDC_ISSUER"), required("USUALS_OIDC_CLIENT_ID"), secret, origin,
+                values("USUALS_OIDC_ADMIN_SUBJECTS"), values("USUALS_OIDC_ALLOWED_GROUPS"), flag(environment, "USUALS_OIDC_REGISTRATION_ENABLED"), flag(environment, "USUALS_OIDC_LOCAL_HTTP"))
         }
     }
 }

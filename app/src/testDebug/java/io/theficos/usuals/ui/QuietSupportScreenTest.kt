@@ -5,6 +5,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.Density
@@ -91,5 +94,42 @@ class QuietSupportScreenTest {
         }
         compose.onNodeWithText("Add to list").assertIsDisplayed().assertIsEnabled()
         compose.onNodeWithText("Don't add the rest").assertIsDisplayed()
+    }
+
+    @Test fun the_keyboard_signs_in_once_an_address_is_there() {
+        var state by mutableStateOf(AccountState())
+        var submitted = 0
+        compose.setContent {
+            UsualsTheme { Column { AccountSignIn(state, { state = state.copy(origin = it) }, { submitted++ }, {}, {}) } }
+        }
+        compose.onNodeWithText("Sign in without a QR code").performClick()
+        compose.onNodeWithText("Server address").performImeAction()
+        assertThat(submitted).isEqualTo(0)
+        compose.onNodeWithText("Server address").performTextInput("https://usuals.example.org")
+        compose.onNodeWithText("https://usuals.example.org").performImeAction()
+        assertThat(submitted).isEqualTo(1)
+    }
+
+    @Test fun a_product_that_was_not_added_says_so_on_its_sheet() {
+        val offer = ScanNameOffer(requireNotNull(Gtin.parse("3017620422003")), "Milk", null, false)
+        var shown by mutableStateOf(offer)
+        compose.setContent { UsualsTheme { ScanNameSheet(shown, 1, false, { _, _ -> }, {}, {}, onRetry = {}) } }
+        val failed = "Could not save or read the data. Your list is still here. Try again."
+        compose.onNodeWithText(failed).assertDoesNotExist()
+        compose.runOnIdle { shown = offer.copy(addFailed = true) }
+        compose.onNodeWithText(failed).assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        compose.onNodeWithText("Add to list").assertIsEnabled()
+    }
+
+    @Test fun swiping_one_scan_away_still_shows_the_next_one() {
+        val offers = listOf("3017620422003" to "Cocoa", "4006381333931" to "Pen").map { (code, name) -> ScanNameOffer(requireNotNull(Gtin.parse(code)), name, null, false) }
+        var queue by mutableStateOf(offers)
+        compose.setContent { UsualsTheme { queue.firstOrNull()?.let { ScanNameSheet(it, queue.size, false, { _, _ -> }, { queue = queue.drop(1) }, {}, onRetry = {}) } } }
+        compose.onNodeWithText("Cocoa").assertIsDisplayed()
+        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss)).performSemanticsAction(SemanticsActions.Dismiss)
+        compose.waitForIdle()
+        assertThat(queue).hasSize(1)
+        compose.onNodeWithText("Pen").assertIsDisplayed()
     }
 }

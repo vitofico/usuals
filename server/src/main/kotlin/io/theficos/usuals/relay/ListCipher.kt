@@ -44,9 +44,10 @@ class ListCipher(private val key: ByteArray) {
         c.query("SELECT id,mail_cipher FROM email_invitation WHERE mail_cipher IS NOT NULL LIMIT 1") { it.getObject(1).toString() to it.getBytes(2) }
             .forEach { (invitation, sealed) -> check(runCatching { openMail(invitation, sealed) }.isSuccess) { "list_key_mismatch" } }
     }
-    /** Re-encrypts every stored list under [next] in one transaction; run it with traffic stopped. */
-    fun rewrap(db: Database, next: ListCipher) = db.transaction { c ->
-        c.query("SELECT id FROM list WHERE projection IS NOT NULL ORDER BY id FOR UPDATE") { it.getObject(1).toString() }.forEach { list ->
+    /** Re-encrypts every stored list under [next] in one transaction; run it with traffic stopped. Returns how many. */
+    fun rewrap(db: Database, next: ListCipher): Int = db.maintenance { c ->
+        val lists = c.query("SELECT id FROM list WHERE projection IS NOT NULL ORDER BY id FOR UPDATE") { it.getObject(1).toString() }
+        lists.forEach { list ->
             val sealed = c.query("SELECT projection FROM list WHERE id=?", id(list)) { it.getBytes(1) }.single()
             c.execute("UPDATE list SET projection=? WHERE id=?", next.seal(list, open(list, sealed)), id(list))
         }
@@ -56,10 +57,13 @@ class ListCipher(private val key: ByteArray) {
         c.query("SELECT id,mail_cipher FROM email_invitation WHERE mail_cipher IS NOT NULL ORDER BY id FOR UPDATE") { it.getObject(1).toString() to it.getBytes(2) }.forEach { (invitation, sealed) ->
             c.execute("UPDATE email_invitation SET mail_cipher=? WHERE id=?", next.sealMail(invitation, openMail(invitation, sealed)), id(invitation))
         }
+        lists.size
     }
     override fun toString() = "ListCipher([redacted])"
     companion object {
-        fun fromEnvironment(env: Map<String, String> = System.getenv()) =
-            ListCipher(AiConfiguration.readKey(Path.of(requireNotNull(env["USUALS_LIST_KEY_FILE"]) { "missing_config:USUALS_LIST_KEY_FILE" })))
+        fun fromEnvironment(env: Map<String, String> = System.getenv()): ListCipher {
+            val file = requireNotNull(env["USUALS_LIST_KEY_FILE"]) { "missing_config:USUALS_LIST_KEY_FILE" }
+            return ListCipher(setting("USUALS_LIST_KEY_FILE") { AiConfiguration.readKey(Path.of(file)) })
+        }
     }
 }

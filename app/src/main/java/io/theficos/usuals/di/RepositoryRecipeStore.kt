@@ -115,6 +115,7 @@ internal class RepositoryRecipeStore(
         if (!selected.serverManaged && budget.remaining() < imageCapabilities.requiredCalls(model)) return RecipeLoad.Failed(modelProblem = RecipeModelProblem.BUDGET)
         val capability = imageCapabilities.check(model) { selected.serverManaged || budget.tryConsume() }
             ?: return RecipeLoad.Failed(modelProblem = RecipeModelProblem.BUDGET)
+        capability.problem?.let { return RecipeLoad.Failed(callProblem = it) }
         if (!capability.reachable) return RecipeLoad.Failed(modelProblem = RecipeModelProblem.NOT_CONNECTED)
         if (!capability.supportsImages || !capability.supportsStructuredOutput) return RecipeLoad.Failed(modelProblem = RecipeModelProblem.NO_IMAGES)
         if (!selected.isCurrent()) return RecipeLoad.Failed(modelProblem = RecipeModelProblem.NOT_CONNECTED)

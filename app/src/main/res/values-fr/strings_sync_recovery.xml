@@ -9,6 +9,7 @@
     <string name="account_failed_edit">Modifier et réessayer</string>
     <string name="account_failed_retry">Réessayer</string>
     <string name="account_failed_discard">Abandonner la modification</string>
+    <string name="account_failed_discard_help">La modification est supprimée de ce téléphone. Cette action est irréversible.</string>
     <string name="account_failed_name">Nom du produit</string>
     <plurals name="account_receipts_removed">
         <item quantity="one">%d photo de ticket sera supprimée de ce téléphone. Les photos ne sont pas synchronisées et ne reviendront pas à la prochaine connexion. Exportez vos données pour la conserver.</item>

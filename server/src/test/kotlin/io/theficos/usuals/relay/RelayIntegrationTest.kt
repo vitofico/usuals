@@ -92,6 +92,65 @@ class RelayIntegrationTest {
             }
         }
     }
+    @Test fun moreSlowSendersThanSlotsCannotBlockCatchUp() = testApplication {
+        val account = f.account("Synthetic")
+        application { relayModule(f.relay, webIdentity = f.web) }
+        coroutineScope {
+            val held = List(9) { io.ktor.utils.io.ByteChannel() }
+            // Pairing needs no account and has no rate limit before its body; the others upload to a list.
+            val senders = held.flatMapIndexed { index, channel -> listOf("/v1/connect", "/api/lists/${uuid()}/intents").map { path ->
+                async { runCatching { client.post(path) {
+                    bearerAuth(account.bearer)
+                    setBody(object : io.ktor.http.content.OutgoingContent.ReadChannelContent() {
+                        override val contentType = ContentType.Application.Json
+                        override fun readFrom(): io.ktor.utils.io.ByteReadChannel = channel
+                    })
+                } } }
+            } }
+            try {
+                delay(300)
+                repeat(5) { assertThat(withTimeout(2000) { client.get("/api/lists/changes") { bearerAuth(account.bearer) } }.status.value).isEqualTo(200) }
+            } finally { held.forEach { it.cancel(null) }; senders.forEach { it.cancelAndJoin() } }
+        }
+    }
+    @Test fun aFullServerStaysReadyAndItsOwnTimeLimitAnswersTheUsualJsonError() = testApplication {
+        val account = f.account("Synthetic")
+        application { relayModule(f.relay, webIdentity = f.web, requestMillis = 1500) }
+        suspend fun read() = client.get("/api/lists/changes") { bearerAuth(account.bearer) }
+        assertThat(read().status.value).isEqualTo(200)
+        coroutineScope {
+            val requests = db.source.connection.use { holder ->
+                holder.execute("LOCK TABLE list_counter IN ACCESS EXCLUSIVE MODE")
+                try {
+                    // Two reads wait for the table and the rest behind them, so eight of these keep the slots.
+                    List(12) { async { read() } }.also { pending ->
+                        withTimeout(10000) { while (pending.count { it.isCompleted } < 4) delay(5) }
+                        assertThat(client.get("/auth/config").status.value).isEqualTo(503)
+                        assertThat(client.get("/readyz").status.value).isEqualTo(200)
+                        assertThat(pending.count { it.isActive }).isEqualTo(8)
+                        delay(1600)
+                    }
+                } finally { holder.rollback() }
+            }
+            for (response in requests.awaitAll()) {
+                assertThat(response.status.value).isEqualTo(503)
+                assertThat(response.bodyAsText()).isEqualTo("{\"code\":\"unavailable\"}")
+            }
+        }
+    }
+    @Test fun phonesCanReadTheCodeOfARateLimitedAnswer() = testApplication {
+        application { relayModule(f.relay, webIdentity = f.web) }
+        suspend fun connect() = client.post("/v1/connect") {
+            contentType(ContentType.Application.Json)
+            setBody(Wire.json.encodeToString(ConnectStart.serializer(), ConnectStart(SyncCrypto.device().publicKeys, Wire.hash(ByteArray(32)))))
+        }
+        repeat(10) { assertThat(connect().status.value).isEqualTo(200) }
+        val refused = connect()
+        assertThat(refused.status.value).isEqualTo(429)
+        assertThat(refused.headers[HttpHeaders.RetryAfter]).isEqualTo("60")
+        assertThat(ConnectionClient.decode<ServiceError>(refused.bodyAsText().toByteArray()).code).isEqualTo("rate_limited")
+    }
+
     @Test fun heldUploadBodiesCannotBlockCatchUp() = testApplication {
         val account = f.account("Synthetic")
         application { relayModule(f.relay, webIdentity = f.web) }
@@ -116,6 +175,12 @@ class RelayIntegrationTest {
             } finally { held.forEach { it.cancel(null) }; senders.forEach { it.cancelAndJoin() } }
         }
     }
+    @Test fun aServerOnHttpsTellsBrowsersToKeepUsingItAndALocalOneDoesNot() {
+        for ((web, expected) in listOf(f.web to "max-age=31536000", WebIdentity(WebIdentityConfig("http://localhost:8080", null, true), db, f.auth) to null)) testApplication {
+            application { relayModule(f.relay, webIdentity = web) }
+            for (path in listOf("/", "/auth/config", "/api/me")) assertThat(client.get(path).headers["Strict-Transport-Security"]).isEqualTo(expected)
+        }
+    }
     @Test fun operatorMetricsArePrivateAggregateAndReportErrorsWithoutRoutingLabels() = testApplication {
         val operations = RelayMetrics(db)
         val account = f.account("Synthetic")
@@ -127,11 +192,16 @@ class RelayIntegrationTest {
         try {
             val connection = java.net.URI("http://127.0.0.1:${monitor.address.port}/metrics").toURL().openConnection() as java.net.HttpURLConnection
             val metrics = connection.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
-            assertThat(metrics).contains("usuals_requests_total 2")
+            assertThat(metrics).contains("usuals_requests_total 1")
             assertThat(metrics).contains("usuals_request_client_errors_total 1")
             assertThat(metrics).contains("usuals_requests_active 0")
             assertThat(metrics).contains("usuals_requests_waiting 0")
             assertThat(metrics).contains("usuals_storage_probe_ok 1")
+            assertThat(metrics).contains("usuals_invitation_mail_queued 0")
+            assertThat(metrics).containsMatch("usuals_heap_used_bytes [1-9]")
+            assertThat(metrics).contains("usuals_jdbc_connections{state=\"active\"} 0")
+            assertThat(metrics).contains("usuals_jdbc_waiting 0")
+            db.source.connection.use { assertThat(operations.render()).contains("usuals_jdbc_connections{state=\"active\"} 1") }
             assertThat(metrics).doesNotContain(account.id); assertThat(metrics).doesNotContain(account.bearer)
         } finally { monitor.stop(0) }
     }
@@ -144,6 +214,46 @@ class RelayIntegrationTest {
         db.transaction { it.execute("UPDATE schema_migration SET checksum='modified'") }
         assertThrows(IllegalStateException::class.java) { db.migrate() }
     }
+    @Test fun maintenanceOutlastsTheRequestStatementLimit() {
+        assertThrows(java.sql.SQLException::class.java) { db.transaction { c -> c.query("SELECT pg_sleep(6)") { Unit } } }
+        db.maintenance { c -> c.query("SELECT pg_sleep(6)") { Unit } }
+    }
+
+    /** Forwards to the test database until [silent], then keeps the connections open and passes nothing on. */
+    private class Proxy(private val host: String, private val port: Int) : AutoCloseable {
+        @Volatile var silent = false
+        private val server = java.net.ServerSocket(0, 50, java.net.InetAddress.getLoopbackAddress())
+        private val sockets = java.util.concurrent.ConcurrentLinkedQueue<java.io.Closeable>()
+        val address = "127.0.0.1:${server.localPort}"
+        init { kotlin.concurrent.thread(isDaemon = true) { runCatching { while (true) {
+            val near = server.accept(); val far = java.net.Socket(host, port)
+            sockets += near; sockets += far; pipe(near, far); pipe(far, near)
+        } } } }
+        private fun pipe(from: java.net.Socket, to: java.net.Socket) = kotlin.concurrent.thread(isDaemon = true) { runCatching {
+            val buffer = ByteArray(8192)
+            while (true) { val read = from.getInputStream().read(buffer); if (read < 0) break; if (!silent) to.getOutputStream().write(buffer, 0, read) }
+        } }
+        override fun close() { (sockets + server).forEach { runCatching { it.close() } } }
+    }
+
+    @Test fun aDatabaseThatFallsSilentReleasesTheThreadAndIsFoundAgain() {
+        val url = checkNotNull(System.getenv("USUALS_TEST_JDBC_URL"))
+        val target = java.net.URI(url.removePrefix("jdbc:"))
+        Proxy(target.host, target.port).use { proxy ->
+            Database.pool(url.replace(target.authority, proxy.address), System.getenv("USUALS_TEST_DB_USER"), System.getenv("USUALS_TEST_DB_PASSWORD")).use { pool ->
+                val behind = Database(pool)
+                assertThat(behind.ready()).isTrue()
+                val started = System.nanoTime()
+                assertThrows(java.sql.SQLException::class.java) {
+                    behind.transaction { c -> proxy.silent = true; c.query("SELECT 1") { Unit } }
+                }
+                assertThat((System.nanoTime() - started) / 1_000_000_000).isLessThan(30)
+                proxy.silent = false
+                assertThat((1..10).any { behind.ready() || run { Thread.sleep(500); false } }).isTrue()
+            }
+        }
+    }
+
     @Test fun httpBoundsAndStrictParsing() = testApplication {
         val account = f.account("Synthetic")
         application { relayModule(f.relay, webIdentity = f.web) }

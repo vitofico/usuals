@@ -16,6 +16,7 @@
     <string name="history_dismiss">Dismiss</string>
     <string name="history_past_title">Add a past shop</string>
     <string name="history_date_label">Shop date (YYYY-MM-DD)</string>
+    <string name="history_choose_date">Choose date</string>
     <string name="history_paste_label">Paste the items you bought</string>
     <string name="history_import_past">Save past shop</string>
     <string name="history_empty">Finish a shop to start your purchase history.</string>
@@ -40,6 +41,9 @@
     <string name="share_list">Send as text</string>
     <string name="share_open_item">☐ %1$s %2$s</string>
     <string name="share_checked_item">☑ %1$s %2$s</string>
+    <string name="share_scope_remaining">Remaining here (%1$d)</string>
+    <string name="share_scope_entire">Entire list (%1$d)</string>
+    <string name="share_include_details">Include stores and notes</string>
     <string name="history_delete">Delete shop</string>
     <string name="history_delete_title">Delete shop from %1$s?</string>
     <string name="history_delete_help">This removes the shop, its purchases and any saved receipt photo. On shared lists, the shop is removed for everyone. Your current list stays unchanged. This cannot be undone.</string>
@@ -54,6 +58,7 @@
     <string name="history_trip_contents">Whole shop · %1$d purchases including %2$s</string>
     <string name="history_one_purchase">Whole shop · %1$s</string>
     <string name="undo_not_available">Couldn’t undo this shop. Check History and your list before adding items again.</string>
+    <string name="finish_shop_nothing">These items changed. No shop was recorded.</string>
     <string name="first_shop_hint">Buy these items again from History. After a day, past purchases can appear in your usuals.</string>
     <string name="first_shop_view">View saved shop</string>
     <string name="finish_retention">Some items fall outside the latest 5,000 purchases and are missing from history (%1$d). You can still undo this shop.</string>

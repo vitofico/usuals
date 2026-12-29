@@ -76,8 +76,8 @@ val stageWebAssets by tasks.registering(Sync::class) {
             "{\"code\":" + quote(code) + ",\"nativeName\":" + name + "}"
         }
         destinationDir.resolve("locale-inventory.json").writeText(names.joinToString(",", "[", "]") + "\n")
-        val keys = listOf("ingredient-headings", "ignored-recipe-headings", "numbers", "multipliers", "units", "recipe-measures",
-            "connectors", "noise", "articles", "conjunctions", "non-names", "note-markers")
+        val keys = listOf("ingredient-headings", "ignored-recipe-headings", "numbers", "multipliers", "units", "recipe-measures", "phrases",
+            "connectors", "product-joiners", "noise", "closing-noise", "partitives", "articles", "conjunctions", "non-names", "note-markers")
         // Packs in file order, as InputLanguages loads them, so merged words keep the app's precedence.
         val packs = fileTree("../core/parse/src/main/resources/input-language") { include("*.properties") }.files.sorted().map { file ->
             val values = Properties().apply { file.reader(Charsets.UTF_8).use { load(it) } }

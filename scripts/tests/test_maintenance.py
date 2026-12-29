@@ -1,18 +1,56 @@
 """Only synthetic local samples and isolated stubbed PostgreSQL commands."""
+import json
 import os
 from pathlib import Path
 import runpy
 import subprocess
 import tempfile
+import time
 import unittest
 
 
 ROOT = Path(__file__).resolve().parents[2]
 TOOLS = ROOT / "deploy/k8s/tools"
 summary = runpy.run_path(str(ROOT / "server/scripts/profile_summary.py"))["catchup_summary"]
+deployment = runpy.run_path(str(ROOT / "server/scripts/prepare-deployment"))
 
 
 class MaintenanceTest(unittest.TestCase):
+    def test_a_stopped_base_backup_releases_its_lock_and_publishes_nothing(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            base = root / "base"
+            for name, body in {"pg_basebackup": 'touch "$STARTED"\nsleep 1', "pg_verifybackup": "exit 0", "sync": "exit 0"}.items():
+                command = root / name
+                command.write_text("#!/bin/sh\n" + body + "\n")
+                command.chmod(0o700)
+            started = root / "started"
+            env = dict(os.environ, PATH=str(root) + os.pathsep + os.environ["PATH"],
+                       USUALS_BASE_DIRECTORY=str(base), STARTED=str(started))
+            backup = subprocess.Popen(["sh", str(TOOLS / "base-backup")], env=env)
+            deadline = time.monotonic() + 10
+            while not started.exists() and time.monotonic() < deadline:
+                time.sleep(0.01)
+            backup.terminate()
+            self.assertEqual(backup.wait(timeout=10), 143)
+            self.assertFalse((base / ".running").exists())
+            self.assertEqual([path for path in base.iterdir() if not path.name.startswith(".base-partial-")], [])
+
+    def test_identity_inventory_accepts_what_the_server_accepts(self):
+        inventory = {"issuer": "https://auth.example.org/realms/usuals", "clientId": "usuals",
+                     "adminSubjects": [], "allowedGroups": [], "egressCidrs": ["192.0.2.10/32"]}
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "identity.json"
+            def read(**changes):
+                path.write_text(json.dumps({**inventory, **changes}))
+                return deployment["oidc_inventory"](path)
+            self.assertEqual(read(), inventory)
+            read(issuer="https://auth.example.org/application/o/usuals/", adminSubjects=["one"], allowedGroups=["family"])
+            with self.assertRaises(AssertionError):
+                read(issuer="http://auth.example.org/realms/usuals")
+            with self.assertRaises(AssertionError):
+                read(adminSubjects=["one", "one"])
+
     def test_only_accepted_samples_contribute_to_latency(self):
         shed = summary([(503, 1)] * 24)
         self.assertIsNone(shed["catchupAcceptedP95Ms"])

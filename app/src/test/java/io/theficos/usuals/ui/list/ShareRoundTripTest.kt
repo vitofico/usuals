@@ -37,4 +37,15 @@ class ShareRoundTripTest {
             assertThat(item.quantity).isEqualTo(quantity)
         }
     }
+
+    @Test fun storeAndNoteFollowInBracketsOnlyWhenAsked() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val row = ListRow(ItemId("cheese"), "Cheese", store = "Market", note = "lactose\nfree")
+        assertThat(shareLine(context, row)).isEqualTo("☐ Cheese")
+        assertThat(shareLine(context, row, details = true)).isEqualTo("☐ Cheese (Market · lactose free)")
+        val noted = shareLine(context, row.copy(store = null, quantity = Quantity(200.0, MeasureUnit.GRAM)), details = true)
+        val item = requireNotNull(IngredientLineParser().parse(MarkdownIngredients().read("# Market\n$noted").ingredients.single()))
+        assertThat(item.name).isEqualTo("Cheese")
+        assertThat(item.note).isEqualTo("lactose free")
+    }
 }

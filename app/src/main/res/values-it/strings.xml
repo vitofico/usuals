@@ -23,6 +23,7 @@
     <string name="capture_write_hint">Scrivi cosa ti serve</string>
     <string name="capture_add">Aggiungi</string>
     <string name="capture_speech_unavailable">La dettatura non è disponibile su questo telefono. Scrivi cosa ti serve.</string>
+    <string name="capture_microphone_refused">L’accesso al microfono è disattivato. Scrivi cosa ti serve o consentilo nelle impostazioni dell’app.</string>
     <string name="capture_scan">Scansiona un codice a barre</string>
     <string name="capture_type">Aggiungi</string>
     <string name="scan_title">Scansiona</string>
@@ -33,6 +34,10 @@
     <string name="scan_permission_grant">Usa la fotocamera</string>
     <string name="scan_permission_denied">Nessun accesso alla fotocamera. Digita il codice, funziona allo stesso modo.</string>
     <string name="scan_camera_unavailable">La fotocamera non è disponibile qui. Digita il codice.</string>
+    <string name="scan_torch">Torcia</string>
+    <string name="camera_refused">Usuals non può usare la fotocamera. Puoi cambiarlo nelle impostazioni dell’app sul telefono.</string>
+    <string name="app_settings_open">Apri impostazioni app</string>
+    <string name="app_settings_failed">Le impostazioni dell’app non si sono aperte. Cerca Usuals nelle impostazioni del telefono.</string>
     <string name="scan_manual_title">Digita il codice</string>
     <string name="scan_manual_label">Codice a barre</string>
     <string name="scan_manual_hint">EAN-13, EAN-8 o UPC-A.</string>

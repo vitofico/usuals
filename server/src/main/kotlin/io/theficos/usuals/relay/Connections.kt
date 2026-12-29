@@ -82,8 +82,9 @@ class Connections(private val db: Database, private val relay: Relay, private va
                 Wire.decode(Wire.hash(Wire.decode(request.verifier, 32)), 32), digest(request.pollToken)) { true }.isNotEmpty(), "unauthenticated", 401)
             val token = connectionToken(ticket, request.verifier, request.pollToken)
             val expires = clock() + SESSION
-            expect(c.query("SELECT count(*) FROM native_session WHERE user_id=? AND revoked=false AND expires>?", id(row), clock()) { it.getLong(1) }.single() < 20 ||
-                c.query("SELECT 1 FROM native_session WHERE ticket=?", id(ticket)) { true }.isNotEmpty(), "rate_limited", 429)
+            // Keep at most 20 phones per account. An uninstalled app never signs out, so the one unused for longest makes room.
+            if (c.query("SELECT 1 FROM native_session WHERE ticket=?", id(ticket)) { true }.isEmpty())
+                c.execute("UPDATE native_session SET revoked=true WHERE hash IN (SELECT hash FROM native_session WHERE user_id=? AND revoked=false AND expires>? ORDER BY expires DESC,hash OFFSET 19)", id(row), clock())
             c.execute("INSERT INTO native_session(hash,ticket,user_id,expires) VALUES (?,?,?,?) ON CONFLICT(ticket) DO NOTHING", digest(token), id(ticket), id(row), expires)
             val expiry = c.query("SELECT expires FROM native_session WHERE ticket=? AND revoked=false", id(ticket)) { it.getLong(1) }.singleOrNull() ?: reject("unauthenticated", 401)
             ConnectResult(true, row, expiry)

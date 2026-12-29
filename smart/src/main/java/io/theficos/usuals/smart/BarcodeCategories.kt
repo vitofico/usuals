@@ -10,8 +10,9 @@ class BarcodeCategories(private val fallback: CategoryClassifier) {
 
     private val mappings = listOf(
         Category.FROZEN to listOf("frozen-foods", "ice-creams-and-sorbets", "ice-creams"),
-        Category.PANTRY to listOf("sauces", "canned-foods", "pasta", "rices", "cooking-helpers", "condiments", "oils", "spreads"),
+        // Before Pantry: butter is tagged both as a dairy and as a spread.
         Category.DAIRY to listOf("dairies", "milks", "yogurts", "cheeses", "eggs"),
+        Category.PANTRY to listOf("sauces", "canned-foods", "pasta", "rices", "cooking-helpers", "condiments", "oils", "spreads"),
         Category.BAKERY to listOf("breads", "pastries", "bakery-products"),
         Category.MEAT to listOf("meats", "poultry", "beef", "pork"),
         Category.FISH to listOf("seafood", "fishes", "fish"),

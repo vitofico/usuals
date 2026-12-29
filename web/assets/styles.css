@@ -6,12 +6,6 @@
   min-width: 0;
 }
 .import-dialog p { margin: 0; }
-.import-dialog .label {
-  display: block;
-  font-size: 14px;
-  font-weight: 600;
-  margin: 20px 0 8px;
-}
 .import-dialog .helper {
   font-size: 13px !important;
   line-height: 1.7;
@@ -126,7 +120,7 @@ a {
   color: var(--primary);
 }
 .eyebrow {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 1.7px;
   text-transform: uppercase;
@@ -134,7 +128,6 @@ a {
 }
 .rail > .eyebrow {
   color: var(--muted);
-  font-size: 11px;
   letter-spacing: 0.5px;
   margin: 16px 0 42px;
 }
@@ -175,7 +168,7 @@ a {
 .nav-button[data-view] { min-width: 0; }
 .nav-account-copy { min-width: 0; display: grid; gap: 2px; }
 .nav-account-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.named-account .nav-account-label { color: var(--muted); font-size: 11px; font-weight: 400; }
+.named-account .nav-account-label { color: var(--muted); font-size: 12px; font-weight: 400; }
 .account-identity .account-name, .account-identity .account-detail { overflow-wrap: anywhere; }
 .rail-bottom {
   margin-top: auto;
@@ -217,6 +210,8 @@ main {
   font-weight: 600;
   color: var(--primary);
 }
+.field + .text-button { margin-top: 8px; }
+.text-button[aria-pressed="true"] { background: var(--mauve); border-radius: 12px; }
 .sync-status {
   display: inline-flex;
   align-items: center;
@@ -275,6 +270,7 @@ main[data-view="list"] .topbar { display: none; }
   border: 1px solid var(--line);
   border-radius: var(--radius);
   overflow: hidden;
+  overflow: clip; /* Rounds the corners like hidden, without holding the sticky Finish button inside. */
 }
 .archived {
   margin-top: 20px;
@@ -454,6 +450,9 @@ main[data-view="list"] .topbar { display: none; }
   margin-top: 24px;
   overflow-wrap: anywhere;
 }
+/* Stays in view while the page or the dialog around it scrolls. The id outranks the artwork layer's position rule. */
+#notice { position: sticky; top: 12px; z-index: 5; }
+dialog > #notice { margin: 0 0 16px; }
 .notice.error {
   color: var(--danger);
 }
@@ -541,14 +540,11 @@ main[data-view="list"] .topbar { display: none; }
   line-height: 1.7;
   color: var(--muted);
 }
-.panel-body .eyebrow {
-  font-size: 9px;
-}
 .setup-steps {
   display: grid;
   gap: 14px;
   padding-left: 20px;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.8;
 }
 .server-address {
@@ -582,8 +578,8 @@ main[data-view="list"] .topbar { display: none; }
 .tutorial-actions { justify-content: space-between; }
 .label {
   display: block;
-  font-size: 10px;
-  font-weight: 700;
+  font-size: 14px;
+  font-weight: 600;
   margin: 20px 0 8px;
 }
 .field {
@@ -655,7 +651,7 @@ textarea.field {
   overflow-wrap: anywhere;
 }
 .badge {
-  font-size: 8px;
+  font-size: 12px;
   letter-spacing: 0.7px;
   text-transform: uppercase;
   padding: 5px 8px;
@@ -797,7 +793,6 @@ main[data-shopping="true"] .item { min-height: 84px; }
 .row-check .item-info { justify-self: stretch; }
 .row-check .item-name { font-size: 1.2rem; font-weight: 600; }
 .row-check .item-meta, .row-check .quantity-badge { font-size: 1rem; color: var(--ink); max-width: 100%; }
-.variant-name { font-size: 14px; }
 .variant-name .field { display: block; margin-top: 10px; }
 .capture-retry, #finish-undo { margin: 12px; overflow-wrap: anywhere; }
 .finish-actions { align-items: center; flex-wrap: wrap; gap: 8px; }
@@ -876,7 +871,6 @@ dialog .lede, dialog .helper { overflow-wrap: anywhere; }
   .list-heading-collage { width: 240px; right: -34px; }
   .list-heading h1 { font-size: 36px; letter-spacing: -1px; }
 
-  .topbar > .eyebrow { font-size: 10px; letter-spacing: 1px; }
   .top-actions { gap: 12px; }
 
   #content { padding: 20px 0 32px; }
@@ -924,7 +918,7 @@ summary { cursor: pointer; font-weight: 600; }
 .theme-choice input { accent-color: var(--primary); width: 18px; height: 18px; flex-shrink: 0; }
 .theme-copy { flex: 1; min-width: 0; display: grid; gap: 4px; }
 .theme-copy strong { font-size: 14px; }
-.theme-copy > span { font-size: 11px; line-height: 1.6; color: var(--muted); }
+.theme-copy > span { font-size: 13px; line-height: 1.6; color: var(--muted); }
 .theme-swatches {
   display: flex; gap: 3px; flex-shrink: 0;
   --preview-primary: #764567; --preview-secondary: #ecddbb; --preview-ground: #f6f1e7;
@@ -980,7 +974,7 @@ dialog.pairing { max-width: 760px; }
 .notification-choice input { margin-top: 0; }
 
 .occasion-packs .pack-body { display: grid; gap: 16px; min-width: 0; }
-.pack-card { border: 1px solid var(--outline-variant, #ddd); border-radius: 16px; padding: 16px; display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.pack-card { border: 1px solid var(--line); border-radius: 16px; padding: 16px; display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
 .pack-card h3, .pack-card p, .pack-card .pack-selection { flex-basis: 100%; margin: 0; overflow-wrap: anywhere; }
 .pack-selection { display: flex; align-items: center; gap: 12px; min-height: 48px; }
 .pack-selection input { width: 24px; height: 24px; flex-shrink: 0; }
@@ -989,7 +983,7 @@ dialog.pairing { max-width: 760px; }
 .occasion-packs .label { display: grid; gap: 8px; }
 .finish-actions { flex-wrap: wrap; align-items: center; gap: 8px; }
 .finish-actions .helper { flex: 1 1 240px; }
-main[data-shopping="true"] .finish-actions { position: sticky; bottom: 12px; background: var(--paper, var(--surface)); border-radius: 16px; padding: 12px; }
+main[data-shopping="true"] .finish-actions { position: sticky; bottom: 12px; background: var(--paper); border-radius: 16px; padding: 12px; }
 .review-original { display: grid; gap: 8px; margin-block: 16px; }
 .review-original .import-preview { max-height: 240px; width: 100%; object-fit: contain; }
 
@@ -997,6 +991,30 @@ main[data-shopping="true"] .finish-actions { position: sticky; bottom: 12px; bac
 .whats-new-page > button, .whats-new-entry > button { justify-self: start; }
 .whats-new-page h1, .whats-new-entry h3, .whats-new-entry p { margin: 0; }
 .whats-new-entry { display: grid; gap: 8px; }
-.whats-new-entry + .whats-new-entry { border-top: 1px solid var(--outline-variant); padding-top: 20px; }
+.whats-new-entry + .whats-new-entry { border-top: 1px solid var(--line); padding-top: 20px; }
 .whats-new-dot { display: inline-block; inline-size: 7px; block-size: 7px; margin-inline-start: 8px; border-radius: 50%; background: currentColor; vertical-align: middle; }
-.whats-new-badge { margin-inline-start: 8px; color: var(--primary); font-size: 0.75em; font-weight: 700; }
+.whats-new-badge { margin-inline-start: 8px; color: var(--primary); font-size: 12px; font-weight: 700; }
+
+/* A list on paper: its name, the categories and a ring to tick per item. Picked-up items print only while they are shown. */
+@media print {
+  :root { color-scheme: light !important; }
+  *, *::before, *::after { background: none !important; color: #000 !important; box-shadow: none !important; }
+  .skip-link, .rail, .topbar, .ambient-artwork, .brand-collage, #notice, #activity-notice, #finish-undo, .page-footer,
+  .list-shortcuts, .list-summary, .list-chevron, .list-accent-count, .category-icon, .shopping-banner, .store-filter, .capture, .capture-retry,
+  .finish-actions, .archived, .picked-section:not(:has(details[open])), button:not(.check, .list-title-trigger) { display: none !important; }
+  .app-shell, main { display: block; max-width: none; min-height: 0; padding: 0; }
+  #content, .list-heading, .picked-section { padding: 0 !important; }
+  .list-layout { max-width: none; }
+  .list-heading { display: block; margin: 0 0 12px; }
+  .list-title-trigger { min-height: 0; }
+  .list-title-name { display: block; }
+  .paper, .list-paper > .items { border: 0 !important; }
+  .list-paper:has(.items > :nth-child(16)), .list-paper:has(.items ~ .items ~ .items ~ .items ~ .items) { columns: 2; column-gap: 32px; }
+  .list-section-label { padding: 8px 0 2px; break-after: avoid; }
+  .list-paper .items { padding: 0; margin: 0 !important; }
+  .list-paper .item { min-height: 0 !important; padding: 3px 0; break-inside: avoid; }
+  .check { width: 28px; height: 28px; min-height: 0; flex-basis: 28px; }
+  .row-check { width: auto; height: auto; flex: 1; grid-template-columns: 28px minmax(0, 1fr) fit-content(35%); }
+  .check-ring { width: 18px; height: 18px; border: 1.5px solid #000 !important; }
+  .item-name, .row-check .item-name { font-size: 11pt; }
+}

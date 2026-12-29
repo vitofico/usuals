@@ -56,6 +56,8 @@ appear. The selected list is the page heading. Select its name and chevron to sw
 - **List options** also holds **Favourites**, **Start shopping**, **Share list
   as text** and **Remove all items**. Shopping mode increases row height and
   hides capture until **Leave shopping mode**. A store selector filters rows.
+  Both come back when the phone reloads the page. While shopping, **Keep screen
+  awake while shopping** appears here in browsers that support it; it starts off.
 - **More item actions** saves a favourite or moves/copies an item to another
   active list. A move removes the original only after a new destination item is
   confirmed and the source is still unchanged. **Set repeat rule** edits the
@@ -71,8 +73,9 @@ edit its items and details, or delete it without changing shopping rows.
 the saved template keeps its original quantities. Existing checked and unchecked
 items are unavailable, including aliases and items outside the current store
 filter. If someone adds an item while review is open, their row and quantity
-remain unchanged. Cancel leaves the list alone; failed additions keep the review
-open for retry.
+remain unchanged. Cancel and Escape go one step back, ask before discarding a
+changed pack and leave the list alone; failed additions keep the review open for
+retry. Deleting a pack asks first.
 
 Templates stay in this browser for the current account and list. They do not
 sync with the phone or other browsers. Export/import pack files to transfer them
@@ -140,7 +143,7 @@ and [provider guide](../docs/providers.md).
 ## Guided tour
 
 A six-step tour (welcome, your list, Replay, import, shopping and sharing) opens on the first visit to this
-browser. **Skip tour** closes it, and **Preferences > Guided tour** reopens
+browser, but not over a phone sign-in request. **Skip tour** closes it, and **Preferences > Guided tour** reopens
 it. Completion is remembered in this browser's local storage, so the tour may
 appear again if that storage is cleared.
 

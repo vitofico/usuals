@@ -118,6 +118,9 @@ test("loopback HTTP requires consent and rejects credentials even with consent",
 
 test('fractional measures joined to units preserve quantities and unknown suffixes', () => {
   assert.equal(ingredient('1/2kg flour', packs).quantity, .5);
+  assert.equal(ingredient('1/2cup flour', packs).name, 'flour');
+  assert.deepEqual([ingredient('50 cl crème', packs), ingredient('2 etti di prosciutto', packs)].map(x => [x.name, x.quantity, x.unit]),
+    [['crème', 500, 'MILLILITRE'], ['prosciutto', 200, 'GRAM']]);
   assert.equal(ingredient('1 1/2kg flour', packs).quantity, 1.5);
   assert.equal(ingredient('1/2kg flour', packs).unit, 'KILOGRAM');
   assert.ok(ingredient('1/0kg flour', packs).name.includes('1/0kg'));
@@ -177,6 +180,13 @@ test("Android and browser shares agree on pieces, packs and decimal litres", () 
     assert.equal(note.entries.length, 1);
     const item = ingredient(note.entries[0], packs);
     assert.deepEqual([item.name, item.unit, item.quantity], [name, unit, quantity]);
+  }
+});
+
+test("a shared amount with three decimals is not read back as thousands", () => {
+  for (const locale of ["en", "de"]) {
+    const line = sharedLine({ name: "flour", unit: "GRAM", quantity: 1.125 }, false, locale, () => "g");
+    assert.equal(ingredient(markdownDocument(line, packs).entries[0], packs).quantity, 1.125);
   }
 });
 

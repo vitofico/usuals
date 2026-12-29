@@ -79,4 +79,9 @@ class ReviewSheetTest {
         compose.onNodeWithTag("review_undo").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("review_add").assertDoesNotExist()
     }
+
+    @Test fun a_card_that_was_already_on_the_list_is_named_after_the_sheet_moves_on() {
+        show(ReviewSession("list", listOf(candidate, candidate.copy(key = "eggs", name = "eggs")), cursor = 1, skipped = ReviewSkipped("milk", alreadyOnList = true)))
+        compose.onNodeWithText("milk is already on your list.").performScrollTo().assertIsDisplayed()
+    }
 }

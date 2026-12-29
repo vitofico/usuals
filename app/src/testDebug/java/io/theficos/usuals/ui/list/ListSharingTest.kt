@@ -6,6 +6,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -37,6 +39,18 @@ import org.robolectric.annotation.Config
 class ListSharingTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun `what is left is shared first and notes go only when asked`() {
+        val milk = ListRow(ItemId("milk"), "Milk", note = "lactose free")
+        val bread = ListRow(ItemId("bread"), "Bread", checked = true)
+        var shared = ""
+        compose.setContent { UsualsTheme { ShareTextDialog(ListUiState(pending = listOf(milk), packRows = listOf(milk, bread)), { shared = it }, {}) } }
+        compose.onNodeWithText("Share").performClick()
+        assertThat(shared).isEqualTo("☐ Milk")
+        compose.onNodeWithText("Include stores and notes").performClick()
+        compose.onNodeWithText("Share").performClick()
+        assertThat(shared).isEqualTo("☐ Milk (lactose free)")
+    }
+
     @Suppress("DEPRECATION")
     @Test fun `sending as text opens the system chooser with a readable list snapshot`() {
         val vm = ListViewModel(FakeItemStore(listOf(
@@ -45,6 +59,10 @@ class ListSharingTest {
         compose.setContent { UsualsTheme { ListScreen(vm, {}, {}) } }
         compose.onNodeWithContentDescription("More options").performClick()
         compose.onNodeWithText("Send as text").performClick()
+        compose.onNodeWithText("Remaining here (1)").assertIsSelected()
+        compose.onNodeWithText("Include stores and notes").assertIsOff()
+        compose.onNodeWithText("Entire list (2)").performClick()
+        compose.onNodeWithText("Share").performClick()
         val chooser = shadowOf(ApplicationProvider.getApplicationContext<Application>()).nextStartedActivity
         assertThat(chooser.action).isEqualTo(Intent.ACTION_CHOOSER)
         val send = chooser.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)!!

@@ -37,6 +37,7 @@
     <string name="capture_write_hint">Type what you need</string>
     <string name="capture_add">Add</string>
     <string name="capture_speech_unavailable">Dictation is not available on this phone, type what you need.</string>
+    <string name="capture_microphone_refused">Microphone access is off. Type what you need, or allow it in the app settings.</string>
     <string name="capture_scan">Scan a barcode</string>
 
     <string name="capture_type">Add items</string>
@@ -50,6 +51,10 @@
     <string name="scan_permission_grant">Use the camera</string>
     <string name="scan_permission_denied">No camera. Type the code instead, it works just as well.</string>
     <string name="scan_camera_unavailable">The camera is not available here. Type the code instead.</string>
+    <string name="scan_torch">Flashlight</string>
+    <string name="camera_refused">Usuals is not allowed to use the camera. You can change this in the app settings of your phone.</string>
+    <string name="app_settings_open">Open app settings</string>
+    <string name="app_settings_failed">The app settings did not open. Find Usuals in the phone settings.</string>
     <string name="scan_manual_title">Type the code</string>
     <string name="scan_manual_label">Barcode</string>
     <string name="scan_manual_hint">EAN-13, EAN-8 or UPC-A.</string>

@@ -306,4 +306,44 @@ class QuietListScreenTest {
         assertThat(opened).isTrue()
         assertThat(checked).isFalse()
     }
+
+    @Config(sdk = [33], qualifiers = "en")
+    @Test fun a_new_list_name_is_ready_to_type_and_done_creates_it() {
+        val created = mutableListOf<String>()
+        compose.setContent { UsualsTheme { ListContent(ListUiState(directory = ListDirectory("home", listOf(NamedList("home", "Home", false)))),
+            ListActions(onCreateList = { created += it })) } }
+        compose.onNodeWithText("Home").performClick()
+        compose.onNodeWithText("New list").performClick()
+        compose.onNodeWithText("List name").assertIsFocused().performImeAction()
+        assertThat(created).isEmpty()
+        compose.onNodeWithText("List name").performTextInput("Weekend")
+        compose.onNodeWithText("List name").performImeAction()
+        compose.waitForIdle()
+        assertThat(created).containsExactly("Weekend")
+        compose.onNodeWithText("List name").assertDoesNotExist()
+    }
+
+    @Test fun a_list_that_is_still_loading_does_not_claim_to_be_empty() {
+        val state = mutableStateOf(ListUiState(loading = true))
+        compose.setContent { UsualsTheme { ListContent(state.value, ListActions()) } }
+        compose.onNodeWithText("Add your first item").assertDoesNotExist()
+        compose.runOnIdle { state.value = ListUiState() }
+        compose.onNodeWithText("Add your first item").assertExists()
+    }
+
+    @Test fun an_item_the_filter_hides_can_be_shown_from_its_notice() {
+        val notice = ListNotice.Hidden(listOf("Bread"))
+        val state = mutableStateOf(ListUiState(pending = listOf(row), notice = notice))
+        var filter: String? = "Lidl"
+        compose.setContent { UsualsTheme { ListContent(state.value, ListActions(onStoreFilter = { filter = it },
+            onDismissNotice = { assertThat(it).isSameInstanceAs(notice); state.value = state.value.copy(notice = null) })) } }
+        compose.onNodeWithText("Added Bread. The store filter hides it.").assertIsDisplayed()
+        compose.onNodeWithText("All stores").performClick()
+        compose.waitForIdle()
+        assertThat(filter).isNull()
+        assertThat(state.value.notice).isNull()
+        compose.onNodeWithText("Added Bread. The store filter hides it.").assertDoesNotExist()
+        compose.runOnIdle { state.value = state.value.copy(notice = ListNotice.Transferred("Weekend", moved = true)) }
+        compose.onNodeWithText("Moved to Weekend").assertIsDisplayed()
+    }
 }

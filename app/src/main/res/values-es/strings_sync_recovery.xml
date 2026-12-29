@@ -9,6 +9,7 @@
     <string name="account_failed_edit">Editar y reintentar</string>
     <string name="account_failed_retry">Reintentar</string>
     <string name="account_failed_discard">Descartar cambio</string>
+    <string name="account_failed_discard_help">El cambio se elimina de este teléfono. No se puede deshacer.</string>
     <string name="account_failed_name">Nombre del producto</string>
     <plurals name="account_receipts_removed">
         <item quantity="one">Se eliminará %d foto de recibo de este teléfono. Las fotos no se sincronizan y no volverán al iniciar sesión de nuevo. Exporta tus datos antes para conservarla.</item>

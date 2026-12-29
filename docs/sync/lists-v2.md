@@ -85,6 +85,7 @@ leaving gives that member a `RemovedList` entry with a new `seq`.
   as usual, possibly with no entries and the same cursor. An account may hold at
   most 4 waiting requests (429 `rate_limited` beyond that). Waiting requests do
   not take one of the server's request slots and are not cut by its 15 s timeout.
+  One ends as soon as its connection closes.
 
 The counter is advanced while holding a lock on one row, so a reader never sees a
 higher `seq` committed before a lower one.

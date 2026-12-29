@@ -2,6 +2,8 @@
 <resources>
     <string name="archive_unlock">Abrir copia protegida</string>
     <string name="archive_passphrase">Frase de contraseña</string>
+    <string name="archive_passphrase_repeat">Repite la frase de contraseña</string>
+    <string name="archive_passphrase_mismatch">Las frases de contraseña no coinciden.</string>
     <string name="archive_export_summary">%1$s\n%2$s</string>
     <string name="archive_sensitive">Esta copia contiene datos de compra del hogar y preferencias personales legibles. No incluye credenciales, miembros ni cachés de productos. Elige un destino privado o protégela con una frase de contraseña.</string>
     <string name="archive_include_photos">Incluir fotos de recibos</string>

@@ -9,6 +9,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.theficos.usuals.R
 import io.theficos.usuals.ui.components.SectionCard
+import io.theficos.usuals.ui.components.announced
 
 const val CaptureMatchesTag = "capture_matches"
 
@@ -53,7 +54,7 @@ internal fun CaptureMatchRow(review: CaptureMatchReview, busy: Boolean, actions:
 internal fun CaptureMatchActions(state: ListUiState, actions: ListActions) {
     val pending = state.captureMatches.filter { it.matched == null }
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
-        if (state.matchingError) Text(stringResource(R.string.capture_matches_changed),
+        if (state.matchingError) Text(stringResource(R.string.capture_matches_changed), Modifier.announced(),
             color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (pending.isNotEmpty()) Button(onClick = actions.onApplyCaptureMatches,

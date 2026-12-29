@@ -2,6 +2,7 @@ package io.theficos.usuals.ui.history
 
 import com.google.common.truth.Truth.assertThat
 import io.theficos.usuals.ui.list.MainDispatcherRule
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.Test
@@ -264,5 +265,127 @@ class HistoryViewModelTest {
         assertThat(vm.state.value.selected).containsExactly("1")
         vm.clearSelection()
         assertThat(vm.state.value.selected).isEmpty()
+    }
+
+    @Test fun `the same notice twice is told twice and a recreated screen repeats none`() = runTest(main.dispatcher) {
+        val vm = vm(FakeHistoryStore())
+        vm.importPast("milk", "not-a-date")
+        val first = vm.state.value.noticeId
+        assertThat(vm.claimNotice(first)).isTrue()
+        assertThat(vm.claimNotice(first)).isFalse()
+        vm.importPast("milk", "not-a-date")
+        assertThat(vm.state.value.notice).isEqualTo(HistoryNotice.INVALID_DATE)
+        assertThat(vm.claimNotice(vm.state.value.noticeId)).isTrue()
+    }
+
+    @Test fun `a history that keeps failing to load is reported once`() = runTest(main.dispatcher) {
+        var reads = 0
+        val store = object : HistoryStore by FakeHistoryStore() {
+            override fun observe() = kotlinx.coroutines.flow.flow<io.theficos.usuals.model.HistorySnapshot> {
+                // The fifth attempt, 15 seconds in, ends the retries and with them the virtual clock.
+                if (++reads < 5) throw java.io.IOException()
+                emit(io.theficos.usuals.model.HistorySnapshot())
+            }
+        }
+        val vm = HistoryViewModel(store, workDispatcher = main.dispatcher)
+        testScheduler.advanceTimeBy(10_001)
+        assertThat(reads).isGreaterThan(2)
+        assertThat(vm.state.value.loaded).isFalse()
+        assertThat(vm.state.value.notice).isNotNull()
+        assertThat(vm.state.value.noticeId).isEqualTo(1)
+    }
+
+    private open class MemoryFiles(val archive: ByteArray = ByteArray(0)) : HistoryFiles {
+        val written = java.io.ByteArrayOutputStream()
+        override val temporary = java.io.File(System.getProperty("java.io.tmpdir")!!)
+        override fun read(uri: String) = archive.inputStream()
+        override fun write(uri: String): java.io.OutputStream = written
+        /** Each discarded document, and whether the export had opened it. */
+        val discarded = mutableListOf<Pair<String, Boolean>>()
+        override fun discard(uri: String, opened: Boolean) { discarded += uri to opened }
+    }
+
+    @Test fun `an export outlives the screen that started it`() = runTest(main.dispatcher) {
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val store = object : HistoryStore by FakeHistoryStore() {
+            override suspend fun writeArchive(output: java.io.OutputStream, includeReceipts: Boolean) { gate.await(); output.write("archive".toByteArray()) }
+        }
+        val files = MemoryFiles()
+        val vm = HistoryViewModel(store, workDispatcher = main.dispatcher, files = files, fileDispatcher = main.dispatcher)
+        vm.exportArchive("content://example/archive", true, null)
+        assertThat(vm.transferring.value).isTrue()
+        gate.complete(Unit)
+        assertThat(files.written.toString()).isEqualTo("archive")
+        assertThat(vm.transferring.value).isFalse()
+        assertThat(vm.state.value.notice).isEqualTo(HistoryNotice.EXPORTED)
+    }
+
+    @Test fun `a protected archive waits for the right passphrase and never keeps it`() = runTest(main.dispatcher) {
+        val folder = java.nio.file.Files.createTempDirectory("history").toFile()
+        val plain = java.io.File(folder, "plain").apply { writeText("{}") }
+        val protectedFile = java.io.ByteArrayOutputStream().also { ArchiveFileCodec.writeFile(plain, it, "right one".toCharArray(), folder) }.toByteArray()
+        val vm = HistoryViewModel(FakeHistoryStore(), workDispatcher = main.dispatcher, files = MemoryFiles(protectedFile), fileDispatcher = main.dispatcher)
+        vm.readArchive("content://example/archive")
+        assertThat(vm.lockedArchive.value).isEqualTo(LockedArchive("content://example/archive"))
+        val wrong = "wrong one".toCharArray()
+        vm.readArchive("content://example/archive", wrong)
+        assertThat(vm.lockedArchive.value!!.rejected).isTrue()
+        assertThat(wrong.all { it == '\u0000' }).isTrue()
+        vm.readArchive("content://example/archive", "right one".toCharArray())
+        assertThat(vm.lockedArchive.value).isNull()
+        assertThat(vm.pendingImport.value!!.text).isEqualTo("{}")
+        assertThat(vm.state.value.notice).isNull()
+        folder.deleteRecursively()
+    }
+
+    @Test fun `a failed read stays told while other notices come and go and a new failure is told again`() = runTest(main.dispatcher) {
+        val source = kotlinx.coroutines.flow.MutableStateFlow(0)
+        val store = object : HistoryStore by FakeHistoryStore() {
+            override fun observe() = source.map { if (it % 2 == 0) throw java.io.IOException() else io.theficos.usuals.model.HistorySnapshot() }
+        }
+        val vm = HistoryViewModel(store, workDispatcher = main.dispatcher)
+        assertThat(vm.state.value.notice).isEqualTo(HistoryNotice.FAILED)
+        vm.fileFailed(java.io.IOException(), reading = true)
+        val told = vm.state.value.noticeId
+        testScheduler.advanceTimeBy(5_001)
+        assertThat(vm.state.value.noticeId).isEqualTo(told)
+        source.value = 1
+        testScheduler.advanceTimeBy(20_001)
+        assertThat(vm.state.value.loaded).isTrue()
+        source.value = 2
+        assertThat(vm.state.value.notice).isEqualTo(HistoryNotice.FAILED)
+        assertThat(vm.state.value.noticeId).isGreaterThan(told)
+        source.value = 3
+        testScheduler.advanceTimeBy(20_001)
+    }
+
+    @Test fun `a failed export removes the document it leaves behind`() = runTest(main.dispatcher) {
+        val unread = object : HistoryStore by FakeHistoryStore() {
+            override suspend fun writeArchive(output: java.io.OutputStream, includeReceipts: Boolean) = throw java.io.IOException()
+        }
+        val untouched = MemoryFiles()
+        val vm = HistoryViewModel(unread, workDispatcher = main.dispatcher, files = untouched, fileDispatcher = main.dispatcher)
+        vm.exportArchive("content://example/archive", true, null)
+        assertThat(untouched.discarded).containsExactly("content://example/archive" to false)
+        assertThat(vm.state.value.notice).isEqualTo(HistoryNotice.FILE_WRITE)
+
+        val full = object : MemoryFiles() {
+            override fun write(uri: String) = object : java.io.OutputStream() { override fun write(b: Int) = throw java.io.IOException("full") }
+        }
+        val readable = object : HistoryStore by FakeHistoryStore() {
+            override suspend fun writeArchive(output: java.io.OutputStream, includeReceipts: Boolean) = output.write("archive".toByteArray())
+        }
+        HistoryViewModel(readable, workDispatcher = main.dispatcher, files = full, fileDispatcher = main.dispatcher)
+            .exportArchive("content://example/archive", true, null)
+        assertThat(full.discarded).containsExactly("content://example/archive" to true)
+    }
+
+    @Test fun `a protected export without its passphrase writes nothing and removes the empty document`() = runTest(main.dispatcher) {
+        val files = MemoryFiles()
+        val vm = HistoryViewModel(FakeHistoryStore(), workDispatcher = main.dispatcher, files = files, fileDispatcher = main.dispatcher)
+        vm.exportArchive("content://example/archive", true, null, protect = true)
+        assertThat(files.written.size()).isEqualTo(0)
+        assertThat(files.discarded).containsExactly("content://example/archive" to false)
+        assertThat(vm.transferring.value).isFalse()
     }
 }

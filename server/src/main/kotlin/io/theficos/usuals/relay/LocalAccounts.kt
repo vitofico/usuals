@@ -93,6 +93,7 @@ internal class LocalAccounts(private val config: WebIdentityConfig, private val 
         expect(request.displayName.length <= 200 && request.displayName.none(Char::isISOControl))
         c.query("SELECT pg_advisory_xact_lock(740520261018)") { Unit }
         expect(c.query("SELECT count(*) FROM web_user") { it.getLong(1) }.single() < 10000, "unavailable", 503)
+        expect(c.query("SELECT 1 FROM web_user WHERE local_username=?", username) { Unit }.isEmpty(), "username_taken", 409)
         val userId = UUID.randomUUID(); val subject = UUID.randomUUID()
         c.execute("INSERT INTO web_user(id,issuer,subject,display_name,email,disabled,created_at,last_login_at,local_admin,local_username) VALUES (?,?,?,?,NULL,false,?,?,?,?)",
             userId, WebIdentityConfig.LOCAL_ISSUER, subject.toString(), request.displayName, clock(), 0L, administrator, username)

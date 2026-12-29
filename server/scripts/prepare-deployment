@@ -66,7 +66,7 @@ def oidc_inventory(path):
     issuer = urlsplit(issuer_text)
     assert issuer.scheme == 'https' and issuer.hostname and issuer.port in (None, 443)
     assert issuer.username is None and issuer.password is None and not issuer.query and not issuer.fragment
-    assert value['issuer'].endswith('/') and not any(x in ('.', '..') for x in issuer.path.split('/'))
+    assert not any(x in ('.', '..') for x in issuer.path.split('/'))
     assert not any(c.isspace() or c == '\\' or ord(c) < 32 for c in value['issuer'])
     assert len(issuer.hostname) <= 253 and all(re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?', part) for part in issuer.hostname.split('.'))
     assert re.fullmatch(r"/[A-Za-z0-9._~!$&'()*+,;=:@%/-]*", issuer.path) and '//' not in issuer.path
@@ -75,7 +75,7 @@ def oidc_inventory(path):
     assert runtime_text(value['clientId'], 256)
     for field in ('adminSubjects', 'allowedGroups'):
         entries = value[field]
-        assert isinstance(entries, list) and 0 < len(entries) <= 100 and len(set(entries)) == len(entries)
+        assert isinstance(entries, list) and len(entries) <= 100 and len(set(entries)) == len(entries)
         assert all(runtime_text(x, 255) for x in entries)
         assert len(json.dumps(entries).encode('utf-8')) <= 32768, 'Identity set exceeds runtime JSON limit'
     assert isinstance(value['egressCidrs'], list) and 0 < len(value['egressCidrs']) <= 16
@@ -128,8 +128,9 @@ def render(image, postgres, config, oidc=None, local_accounts=False):
         settings = {'USUALS_LOCAL_AUTH_ENABLED':str(local_accounts).lower()}
         if oidc:
             settings.update({'USUALS_OIDC_ENABLED':'true', 'USUALS_OIDC_ISSUER':oidc['issuer'], 'USUALS_OIDC_CLIENT_ID':oidc['clientId'],
-                'USUALS_OIDC_CLIENT_SECRET_FILE':'/run/oidc/client-secret', 'USUALS_OIDC_ADMIN_SUBJECTS':json.dumps(oidc['adminSubjects']),
-                'USUALS_OIDC_ALLOWED_GROUPS':json.dumps(oidc['allowedGroups'])})
+                'USUALS_OIDC_CLIENT_SECRET_FILE':'/run/oidc/client-secret'})
+            for name, field in (('USUALS_OIDC_ADMIN_SUBJECTS','adminSubjects'), ('USUALS_OIDC_ALLOWED_GROUPS','allowedGroups')):
+                if oidc[field]: settings[name] = json.dumps(oidc[field])
             relay.setdefault('volumeMounts', []).append({'name':'oidc-secret','mountPath':'/run/oidc/client-secret','subPath':'client-secret','readOnly':True})
             pod.setdefault('volumes', []).append({'name':'oidc-secret','secret':{'secretName':'usuals-oidc','defaultMode':0o440}})
             normal.append({'apiVersion':'networking.k8s.io/v1','kind':'NetworkPolicy','metadata':{'name':'oidc-egress','namespace':deployment['metadata']['namespace']},
@@ -171,7 +172,7 @@ def prepare(args):
             subprocess.run([str(ROOT/'scripts/dgradle'),'-p','server','installDist','--no-watch-fs'],cwd=ROOT,stdout=log,stderr=subprocess.STDOUT,check=True)
             subprocess.run([str(ROOT/'server/scripts/check-manifests')],stdout=log,stderr=subprocess.STDOUT,check=True)
             temporary_tag = 'usuals-relay:bundle-' + commit[:12]
-            subprocess.run(['docker','build','--pull=false','--network=none','--platform','linux/amd64','-f',str(ROOT/'server/Dockerfile'),'-t',temporary_tag,str(ROOT/'server/build/install/usuals-relay')],stdout=log,stderr=subprocess.STDOUT,check=True)
+            subprocess.run(['docker','build','--pull=false','--network=none','--platform','linux/amd64','--build-arg','USUALS_BUILD='+commit,'-f',str(ROOT/'server/Dockerfile'),'-t',temporary_tag,str(ROOT/'server/build/install/usuals-relay')],stdout=log,stderr=subprocess.STDOUT,check=True)
         relay = json.loads(run(['docker','image','inspect','--platform','linux/amd64',temporary_tag]))[0]
         relay_manifest = platform_manifest(relay)
         image_id = relay['Id']
@@ -224,7 +225,7 @@ def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--inventory',type=pathlib.Path,help='Verified nonsecret JSON inventory; omit for a fail-closed candidate')
-    parser.add_argument('--oidc-inventory',type=pathlib.Path,help='Verified nonsecret Authentik settings and exact TLS egress hosts; requires --inventory')
+    parser.add_argument('--oidc-inventory',type=pathlib.Path,help='Verified nonsecret identity provider settings and exact TLS egress hosts; requires --inventory')
     parser.add_argument('--local-accounts',action='store_true',help='Enable standalone accounts; first admin is an explicit offline operator step, requires --inventory')
     parser.add_argument('--output',type=pathlib.Path)
     parser.add_argument('--verify',type=pathlib.Path)

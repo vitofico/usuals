@@ -49,9 +49,12 @@ Build with `scripts/dgradle -p server installDist`. The distribution is under
 - `list-rewrap OLD_KEY_FILE NEW_KEY_FILE`: with traffic stopped, re-encrypt every
   stored list under a new key in one transaction, then point
   `USUALS_LIST_KEY_FILE` at the new file. `ai-rewrap` does the same for AI keys.
+- Each command prints one line when it succeeds. An unknown command, or a missing
+  argument, prints the list of commands and exits with 2 without opening the database.
 - No arguments: start the HTTP server after verifying its persistent identity,
   applying the independent restore fence and checking that the list key opens
-  the stored lists. No implicit migration or key creation.
+  the stored lists. No implicit migration or key creation. A wrong setting stops
+  it with `missing_config:NAME` or `invalid_config:NAME`, never the value.
 
 Configuration is environment-based. Local accounts and Authentik SSO are
 described in [web identity](../docs/sync/web-identity.md); they are disabled by
@@ -65,16 +68,18 @@ default, and the list routes exist only when one of them is enabled.
 | `USUALS_JDBC_URL` | Dedicated PostgreSQL JDBC URL |
 | `USUALS_DB_USER` | Dedicated database role |
 | `USUALS_DB_PASSWORD_FILE` | Read-only mounted password file |
-| `USUALS_ORIGIN` | Exact canonical public HTTPS origin |
+| `USUALS_ORIGIN` | Exact canonical public HTTPS origin. With HTTPS, browsers are told to refuse plain HTTP to this host for a year after each visit |
 | `USUALS_OPS_BIND` / `USUALS_OPS_PORT` | Private aggregate metrics listener, default 127.0.0.1:9090; never public ingress |
 | `USUALS_TRUSTED_PROXY_CIDRS` | Explicit immediate trusted ingress peer CIDRs; unset ignores forwarded headers |
+| `USUALS_BUILD` | Name of this build in `usuals_build_info`; the image sets it from the `USUALS_BUILD` build argument |
 | `PORT` | Listener port, default 8080 |
 | `USUALS_LOCAL_ONLY` | Explicit `true` permits HTTP loopback/emulator origins and binds loopback for local development |
 
 `USUALS_ORIGIN` is the only origin accepted on browser mutations. Reverse-proxy headers do
 not control it. Forwarded IP headers from untrusted peers are ignored. An explicitly configured
-trusted single ingress hop contributes only its final appended client address. Production TLS is
-terminated by the approved ingress; no public deployment is configured here.
+trusted single ingress hop contributes only its final appended client address. Per-client limits
+count an IPv6 /64 network as one client. Production TLS is terminated by the approved ingress; no
+public deployment is configured here.
 
 ## Guarantees and limits
 
@@ -83,7 +88,8 @@ stored list is sealed with AES-256-GCM under the list key, a fresh nonce and the
 list id as associated data, so a database copy or backup alone does not reveal
 it and a ciphertext moved onto another list fails to open. Lists are decrypted
 only in memory. Account names and emails stay plaintext. Bodies, credentials and
-database parameters are not logged. There is no access-log plugin.
+database parameters are not logged. An unexpected failure logs only its type,
+SQLState and place in the code. There is no access-log plugin.
 
 One locked counter row orders every list change, so the change feed never skips a
 commit. A batch of intents runs through the reducer under the list row lock and

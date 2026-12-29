@@ -26,10 +26,11 @@ class SyncIndicatorScreenTest {
     @Test fun statusChangesKeepListInPlaceAndDetailsRemainAccessible() {
         val directory = mutableStateOf(ListDirectory(selected = "list", lists = listOf(NamedList("list", "Groceries", shared = false)), status = SyncStatus.SYNCED))
         var signIn = false
+        var retries = 0
         compose.setContent {
             UsualsTheme {
                 Column {
-                    NamedListPicker(null, directory.value, false, ListActions(onOpenAccount = { signIn = true }))
+                    NamedListPicker(null, directory.value, false, ListActions(onOpenAccount = { signIn = true }, onRetrySync = { retries++ }))
                     Text("Milk", Modifier.testTag("first_item"))
                 }
             }
@@ -50,6 +51,11 @@ class SyncIndicatorScreenTest {
         compose.onNodeWithContentDescription(details, substring = true).performClick()
         compose.onNodeWithText(compose.activity.getString(R.string.account_expired_title)).performClick()
         compose.runOnIdle { assertTrue(signIn) }
+        compose.runOnIdle { directory.value = directory.value.copy(status = SyncStatus.OFFLINE, pending = 1) }
+        compose.onNodeWithContentDescription(details, substring = true).performClick()
+        compose.onNodeWithText(compose.activity.getString(R.string.account_failed_retry)).performClick()
+        compose.runOnIdle { assertEquals(1, retries) }
+        compose.onNodeWithText(details).assertDoesNotExist()
         compose.runOnIdle { directory.value = directory.value.copy(status = null) }
         unchanged()
     }

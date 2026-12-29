@@ -16,6 +16,7 @@
     <string name="history_dismiss">Chiudi</string>
     <string name="history_past_title">Aggiungi una spesa passata</string>
     <string name="history_date_label">Data della spesa (AAAA-MM-GG)</string>
+    <string name="history_choose_date">Scegli la data</string>
     <string name="history_paste_label">Incolla gli articoli acquistati</string>
     <string name="history_import_past">Salva la spesa passata</string>
     <string name="history_empty">Concludi una spesa per iniziare la cronologia degli acquisti.</string>
@@ -43,6 +44,9 @@
     <string name="share_list">Invia come testo</string>
     <string name="share_open_item">☐ %1$s %2$s</string>
     <string name="share_checked_item">☑ %1$s %2$s</string>
+    <string name="share_scope_remaining">Da prendere qui (%1$d)</string>
+    <string name="share_scope_entire">Lista intera (%1$d)</string>
+    <string name="share_include_details">Includi negozi e note</string>
     <string name="history_delete">Elimina spesa</string>
     <string name="history_delete_title">Eliminare la spesa del %1$s?</string>
     <string name="history_delete_help">La spesa, i suoi acquisti e la foto dello scontrino verranno eliminati. Nelle liste condivise, la spesa viene eliminata per tutti. La lista attuale resta invariata. Questa azione non può essere annullata.</string>
@@ -57,6 +61,7 @@
     <string name="history_trip_contents">Spesa intera · %1$d acquisti, tra cui %2$s</string>
     <string name="history_one_purchase">Spesa intera · %1$s</string>
     <string name="undo_not_available">Impossibile annullare la spesa. Controlla la cronologia e la lista prima di aggiungere di nuovo gli articoli.</string>
+    <string name="finish_shop_nothing">Questi articoli sono cambiati. Nessuna spesa è stata registrata.</string>
     <string name="first_shop_hint">Aggiungi di nuovo gli articoli dalla cronologia. Dopo un giorno, gli acquisti possono apparire tra i tuoi soliti.</string>
     <string name="first_shop_view">Vedi spesa salvata</string>
     <string name="finish_retention">Alcuni articoli non rientrano negli ultimi 5000 acquisti e non sono nella cronologia (%1$d). Puoi ancora annullare la spesa.</string>

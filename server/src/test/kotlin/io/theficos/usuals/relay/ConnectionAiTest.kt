@@ -87,6 +87,19 @@ class ConnectionAiTest {
         connections.logout(token)
         assertThrows(RelayError::class.java) { db.transaction { connections.caller(it, token) } }
     }
+    @Test fun theTwentyFirstPhoneReplacesTheOneUnusedForLongest() {
+        fun connect(): Pair<ConnectTicket, String> { val (ticket, verifier) = ticket(); connections.approve(caller, ticket.id); return ticket to verifier }
+        fun finish(phone: Pair<ConnectTicket, String>) = connections.complete(phone.first.id, ConnectFinish(phone.first.pollToken, phone.second), "test")
+        fun use(phone: Pair<ConnectTicket, String>) = db.transaction { connections.caller(it, connectionToken(phone.first.id, phone.second, phone.first.pollToken)) }
+        db.transaction { it.execute("UPDATE web_session SET expires=?", now + 30 * 86_400_000L) }
+        val phones = (1..20).map { now += 60_000; connect().also(::finish) }
+        // The first phone is still in use, so the second is now the one unused for longest.
+        now += 2 * 86_400_000L; use(phones[0])
+        val latest = connect()
+        repeat(2) { assertThat(finish(latest).approved).isTrue() }
+        assertThat(assertThrows(RelayError::class.java) { use(phones[1]) }.status).isEqualTo(401)
+        for (phone in phones - phones[1] + latest) assertThat(use(phone)).isEqualTo(user)
+    }
     @Test fun expiredHandoffAndDisabledAccountsCannotConnect() {
         val (ticket, verifier) = ticket(); connections.approve(caller, ticket.id)
         db.transaction { it.execute("UPDATE web_user SET disabled=true WHERE id=?", id(user)) }
@@ -343,6 +356,34 @@ class ConnectionAiTest {
         assertThat(anonymous.bodyAsText()).doesNotContain("invalid image body")
         val csrf = client.post("/api/connect/${uuid()}/approve") { header(HttpHeaders.Origin, "https://evil.invalid") }
         assertThat(csrf.status.value).isEqualTo(401)
+    }
+    @Test fun aiRequestsProviderFailuresAndFaultsReachTheOperator() = testApplication {
+        var failure: RuntimeException? = null
+        val gateway = AiGateway(db, AiConfiguration(listOf(AiProvider("private", "Private", "https://models.invalid/v1", "model"))), { now }) {
+            object : LlmClient {
+                override suspend fun probe() = ModelCapabilities(true, true, "model")
+                override suspend fun parseUtterance(utterance: String): List<ParsedItem> { failure?.let { throw it }; return emptyList() }
+            }
+        }
+        val metrics = RelayMetrics(db); val lines = mutableListOf<String>()
+        application { relayModule(f.relay, metrics, webIdentity = web, ai = gateway, failures = FailureLog { lines += it }) }
+        val revision = gateway.settings(user).revision
+        suspend fun send(action: String, request: AiRequest) = client.post("/v1/ai/$action") {
+            header(HttpHeaders.Cookie, "__Host-usuals-session=$cookieToken"); header(HttpHeaders.Origin, f.origin); header("X-CSRF-Token", caller.csrf)
+            contentType(ContentType.Application.Json); setBody(Wire.json.encodeToString(AiRequest.serializer(), request))
+        }
+        assertThat(send("probe", AiRequest(revision = revision)).status.value).isEqualTo(200)
+        assertThat(metrics.render()).contains("usuals_operation_duration_seconds_count{family=\"ai\"} 1")
+        assertThat(metrics.render()).contains("usuals_ai_provider_errors_total 0")
+        failure = ModelCallException(ModelProblem(ModelProblem.Kind.TIMEOUT))
+        assertThat(send("text", AiRequest(text = "milk", revision = revision)).status.value).isEqualTo(200)
+        assertThat(metrics.render()).contains("usuals_ai_provider_errors_total 1")
+        assertThat(lines).isEmpty()
+        failure = IllegalStateException("private marker")
+        assertThat(send("text", AiRequest(text = "milk", revision = revision)).status.value).isEqualTo(503)
+        assertThat(metrics.render()).contains("usuals_request_server_errors_total 1")
+        assertThat(lines.single()).startsWith("usuals_failure java.lang.IllegalStateException at ")
+        assertThat(lines.single()).doesNotContain("private marker")
     }
     @Test fun saturatedInferenceLeavesRelayReadinessResponsive() = testApplication {
         val started = Channel<Unit>(2); val release = CompletableDeferred<Unit>()

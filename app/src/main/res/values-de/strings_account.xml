@@ -29,6 +29,7 @@
     <string name="account_sign_out_anyway">Trotzdem abmelden</string>
     <string name="account_privacy">Wenn du dich anmeldest, werden deine Listen, ihr Verlauf und die Personen, mit denen du sie teilst, auf deinem Server gespeichert, und wer ihn betreibt, kann sie lesen. Rezepte und Produktabfragen kommen weiterhin direkt von deinem Telefon.</string>
     <string name="account_problem_not_usuals">Das ist kein Usuals-Code.</string>
+    <string name="account_problem_address">Gib eine gültige Serveradresse ein, zum Beispiel https://usuals.example.org.</string>
     <string name="account_problem_outdated">Dieser Code stammt aus einer älteren Version. Wähle in der Web-App erneut „Telefon verbinden“ und scanne den neuen Code.</string>
     <string name="account_problem_already">Dieses Telefon ist bereits angemeldet. Melde dich zuerst ab, um ein anderes Konto zu nutzen.</string>
     <string name="account_problem_offline">Der Server ist nicht erreichbar. Prüfe die Verbindung und versuche es erneut.</string>

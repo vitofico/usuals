@@ -16,16 +16,22 @@ import io.theficos.usuals.auth.ProviderSettings
  * method rather than as a comment somebody can ignore.
  */
 interface SettingsStore {
+    // One writer per setting and none for all of them: two screens hold a copy of [AppSettings], and writing a whole
+    // copy back would undo what the other one changed.
+
     /** Privacy gates must observe opt-out before asynchronous persistence finishes. */
-    fun setScanLookupEnabled(enabled: Boolean) = Unit
+    fun setScanLookupEnabled(enabled: Boolean)
 
     /** Immediate for the same reason: the list menu reads it when the person comes back. */
-    fun setBasketOverviewEnabled(enabled: Boolean) = Unit
-    fun setAutomaticMatchingEnabled(enabled: Boolean) = Unit
+    fun setBasketOverviewEnabled(enabled: Boolean)
+    fun setAutomaticMatchingEnabled(enabled: Boolean)
 
     suspend fun load(): AppSettings
 
-    suspend fun save(settings: AppSettings)
+    /** Throws when the write did not land, like [saveDailyCallCeiling]. */
+    suspend fun saveProvider(provider: ProviderSettings)
+
+    suspend fun saveDailyCallCeiling(ceiling: Int)
 }
 
 /**

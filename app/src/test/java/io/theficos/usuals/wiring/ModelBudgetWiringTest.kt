@@ -8,7 +8,6 @@ import io.theficos.usuals.di.OpenAiModelProbe
 import io.theficos.usuals.di.ServiceLocator
 import io.theficos.usuals.llm.*
 import io.theficos.usuals.parse.ParsedItem
-import io.theficos.usuals.ui.settings.AppSettings
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -23,7 +22,7 @@ class ModelBudgetWiringTest {
         ServiceLocator.reset()
         try {
             ServiceLocator.init(context)
-            ServiceLocator.settingsStore.save(AppSettings(dailyCallCeiling = 1))
+            ServiceLocator.settingsStore.saveDailyCallCeiling(1)
             assertThat(ServiceLocator.modelBudget.dailyCallCeiling).isEqualTo(1)
             assertThat(ServiceLocator.modelBudget.tryConsume()).isTrue()
             ServiceLocator.reset()
@@ -39,12 +38,22 @@ class ModelBudgetWiringTest {
             override suspend fun parseUtterance(utterance: String) = emptyList<ParsedItem>()
         }
         val probe = OpenAiModelProbe(apiKey = { null }, budget = ModelBudget(1), clients = { client })
-        val settings = ProviderSettings.ollama("http://localhost:11434/v1", "fake")
+        val settings = ProviderSettings.ollama("http://localhost:11434/v1", "fake", isLocal = true)
         assertThat(probe.probe(settings).reachable).isFalse()
         val allowed = settings.copy(consentedHttpUrl = settings.baseUrl)
         assertThat(probe.probe(allowed.copy(baseUrl = "http://127.0.0.1")).reachable).isFalse()
         assertThat(probe.probe(allowed).reachable).isTrue()
         assertThat(probe.probe(allowed).problem!!.kind).isEqualTo(ModelProblem.Kind.BUDGET_EXHAUSTED)
         assertThat(probes).isEqualTo(1)
+    }
+    @Test fun `an address without a scheme is told apart from a missing one`() = runTest {
+        val probe = OpenAiModelProbe(apiKey = { null }, clients = { error("nothing to dial") })
+        for ((address, kind) in listOf(
+            "" to ModelProblem.Kind.MISSING_ENDPOINT,
+            "localhost:11434" to ModelProblem.Kind.INVALID_ENDPOINT,
+            "192.168.1.5:11434" to ModelProblem.Kind.INVALID_ENDPOINT,
+            "https://" to ModelProblem.Kind.INVALID_ENDPOINT,
+            "http://192.168.1.5:11434" to ModelProblem.Kind.INCOMPLETE_CONFIGURATION,
+        )) assertThat(probe.probe(ProviderSettings.ollama(address, "fake", isLocal = true)).problem!!.kind).isEqualTo(kind)
     }
 }

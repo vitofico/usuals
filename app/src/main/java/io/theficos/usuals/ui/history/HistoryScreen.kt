@@ -4,6 +4,8 @@ package io.theficos.usuals.ui.history
 
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.LinearProgressIndicator
@@ -64,6 +66,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.theficos.usuals.R
+import io.theficos.usuals.ui.components.actionFor
 import io.theficos.usuals.ui.list.quantityText
 import java.time.Instant
 import java.time.ZoneId
@@ -116,7 +119,7 @@ fun HistoryScreen(vm: HistoryViewModel, initialTrip: String? = null, onBack: () 
     val transfers = rememberHistoryTransfers(vm)
     val snackbar = remember { SnackbarHostState() }
     val noticeText = state.notice?.let { historyNotice(it, state.added) }
-    LaunchedEffect(noticeText) { noticeText?.let { snackbar.showSnackbar(it) } }
+    LaunchedEffect(state.noticeId) { if (noticeText != null && vm.claimNotice(state.noticeId)) snackbar.showSnackbar(noticeText) }
     state.history.trips.firstOrNull { it.id == deletingTrip }?.let { trip ->
         val all = state.history.purchases.filter { it.tripId == trip.id }
         val example = all.take(2).joinToString(", ") { it.name.take(36) }
@@ -136,14 +139,13 @@ fun HistoryScreen(vm: HistoryViewModel, initialTrip: String? = null, onBack: () 
             } },
             dismissButton = { TextButton(onClick = { deletingTrip = null }) { Text(stringResource(R.string.edit_cancel)) } })
     }
-    LaunchedEffect(state.notice) { if (state.notice == HistoryNotice.IMPORTED) { pasted = ""; pastOpen = false } }
+    LaunchedEffect(state.noticeId) { if (state.notice == HistoryNotice.IMPORTED) { pasted = ""; pastOpen = false } }
     if (pastOpen) ModalBottomSheet(onDismissRequest = { pastOpen = false },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp).imePadding(),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text(stringResource(R.string.history_past_title), style = MaterialTheme.typography.headlineSmall)
-            OutlinedTextField(value = date, onValueChange = { date = it }, singleLine = true,
-                label = { Text(stringResource(R.string.history_date_label)) }, modifier = Modifier.fillMaxWidth())
+            Text(stringResource(R.string.history_past_title), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
+            ShopDateField(date, { date = it }, vm.today())
             OutlinedTextField(value = pasted, onValueChange = { pasted = it }, minLines = 3, maxLines = 6,
                 label = { Text(stringResource(R.string.history_paste_label)) }, modifier = Modifier.fillMaxWidth())
             Button(onClick = { vm.importPast(pasted, date) }, enabled = pasted.isNotBlank() && !state.importing, modifier = Modifier.fillMaxWidth()) {
@@ -152,10 +154,7 @@ fun HistoryScreen(vm: HistoryViewModel, initialTrip: String? = null, onBack: () 
             if (state.importing) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (state.history.purchases.size >= io.theficos.usuals.sync.Reducer.PURCHASE_HISTORY) Text(stringResource(R.string.history_retention_import))
             TextButton(onClick = { pastOpen = false }, enabled = !state.importing) { Text(stringResource(R.string.history_dismiss)) }
-            if (state.notice == HistoryNotice.INVALID_DATE || state.notice == HistoryNotice.EMPTY_LIST) {
-                Text(stringResource(if (state.notice == HistoryNotice.INVALID_DATE) R.string.history_invalid_date else R.string.history_empty_import),
-                    color = MaterialTheme.colorScheme.error)
-            }
+            state.notice?.takeIf { it.isProblem }?.let { Text(historyNotice(it, state.added), color = MaterialTheme.colorScheme.error) }
         }
     }
     if (infoOpen) AlertDialog(onDismissRequest = { infoOpen = false },
@@ -166,7 +165,8 @@ fun HistoryScreen(vm: HistoryViewModel, initialTrip: String? = null, onBack: () 
         } },
         confirmButton = { TextButton(onClick = { infoOpen = false }) { Text(stringResource(R.string.shopping_close)) } })
     Scaffold(contentWindowInsets = WindowInsets.safeDrawing, snackbarHost = { SnackbarHost(snackbar) }, topBar = {
-        TopAppBar(title = { Text(if (state.listName.isBlank()) stringResource(R.string.history_title) else stringResource(R.string.history_scoped_title, state.listName), style = MaterialTheme.typography.headlineSmall) }, navigationIcon = {
+      Column {
+        TopAppBar(title = { Text(if (state.listName.isBlank()) stringResource(R.string.history_title) else stringResource(R.string.history_scoped_title, state.listName), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall) }, navigationIcon = {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.history_back)) }
         }, actions = {
             Box {
@@ -174,12 +174,14 @@ fun HistoryScreen(vm: HistoryViewModel, initialTrip: String? = null, onBack: () 
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                     DropdownMenuItem(text = { Text(stringResource(R.string.receipt_import)) }, onClick = { menuOpen = false; vm.openReceipt() })
                     DropdownMenuItem(text = { Text(stringResource(R.string.history_past_title)) }, onClick = { menuOpen = false; vm.dismissNotice(); pastOpen = true })
-                    DropdownMenuItem(text = { Text(stringResource(R.string.history_export)) }, onClick = { menuOpen = false; transfers.export() })
-                    DropdownMenuItem(text = { Text(stringResource(R.string.history_import)) }, onClick = { menuOpen = false; transfers.importArchive() })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.history_export)) }, enabled = !transfers.busy, onClick = { menuOpen = false; transfers.export() })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.history_import)) }, enabled = !transfers.busy, onClick = { menuOpen = false; transfers.importArchive() })
                     DropdownMenuItem(text = { Text(stringResource(R.string.quiet_history_about)) }, onClick = { menuOpen = false; infoOpen = true })
                 }
             }
         })
+        if (transfers.busy) LinearProgressIndicator(Modifier.fillMaxWidth().testTag("history_transfer"))
+      }
     }, bottomBar = {
         if (state.selected.isNotEmpty()) Surface(modifier = Modifier.imePadding(), color = MaterialTheme.colorScheme.surface) {
             Row(Modifier.navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth(),
@@ -218,7 +220,7 @@ fun HistoryScreen(vm: HistoryViewModel, initialTrip: String? = null, onBack: () 
                         Text(stringResource(R.string.stats_different, state.stats.differentItems), modifier = Modifier.testTag("stats_different"))
                         if (state.stats.shopCount == 0) Text(stringResource(R.string.stats_empty))
                         if (state.stats.usuals.isNotEmpty()) {
-                            Text(stringResource(R.string.stats_usuals), style = MaterialTheme.typography.titleMedium)
+                            Text(stringResource(R.string.stats_usuals), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
                             Text(stringResource(R.string.stats_window, state.stats.recentShopCount), style = MaterialTheme.typography.bodySmall)
                         }
                     }
@@ -242,7 +244,8 @@ fun HistoryScreen(vm: HistoryViewModel, initialTrip: String? = null, onBack: () 
             retainedSince?.let { since ->
                 item { Text(stringResource(R.string.history_retained_since, formatter.format(Instant.ofEpochMilli(since))), Modifier.padding(vertical = 12.dp)) }
             }
-            if (state.history.trips.isEmpty()) {
+            if (!state.loaded) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 12.dp).testTag("history_loading")) }
+            else if (state.history.trips.isEmpty()) {
                 item { Spacer(Modifier.height(12.dp)); Text(stringResource(R.string.history_empty)) }
             } else if (state.query.isNotBlank() && purchases.isEmpty()) item {
                 Spacer(Modifier.height(12.dp))
@@ -252,16 +255,17 @@ fun HistoryScreen(vm: HistoryViewModel, initialTrip: String? = null, onBack: () 
             val zone = ZoneId.systemDefault()
             for (trip in state.history.trips) {
                 val rows = purchases[trip.id] ?: if (state.query.isBlank()) emptyList() else continue
+                val shopDate = formatter.format(Instant.ofEpochMilli(trip.closedAt))
                 val day = Instant.ofEpochMilli(trip.closedAt).atZone(zone).toLocalDate()
                 item(key = "trip:${trip.id}") {
                     Spacer(Modifier.height(12.dp))
                     Column(Modifier.fillMaxWidth().tripSlice(first = true, last = rows.isEmpty()).padding(start = 20.dp, end = 20.dp, top = 20.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                            Text(formatter.format(Instant.ofEpochMilli(trip.closedAt)), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                            Text(shopDate, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).semantics { heading() })
                             var options by remember { mutableStateOf(false) }
                             Box {
-                                IconButton(onClick = { options = true }) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.history_shop_options)) }
+                                IconButton(onClick = { options = true }) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.action_for, stringResource(R.string.history_shop_options), shopDate)) }
                                 DropdownMenu(expanded = options, onDismissRequest = { options = false }) {
                                     DropdownMenuItem(text = { Text(stringResource(R.string.history_delete), color = MaterialTheme.colorScheme.error) },
                                         onClick = { options = false; deletingTrip = trip.id })
@@ -272,16 +276,17 @@ fun HistoryScreen(vm: HistoryViewModel, initialTrip: String? = null, onBack: () 
                             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                         if (trip.id in state.partialTrips) Text(stringResource(R.string.history_partial_trip))
                         state.baskets[trip.id]?.let { io.theficos.usuals.ui.basket.BasketTripSummary(it) }
-                        TextButton(onClick = { vm.openReceipt(trip.id) }) { Text(stringResource(if (trip.id in state.receiptIds) R.string.receipt_view else R.string.receipt_add)) }
+                        val receipt = stringResource(if (trip.id in state.receiptIds) R.string.receipt_view else R.string.receipt_add)
+                        TextButton(onClick = { vm.openReceipt(trip.id) }, modifier = Modifier.actionFor(receipt, shopDate)) { Text(receipt) }
                         if (rows.isNotEmpty()) {
                             val selected = rows.all { it.id.value in state.selected }
-                            val label = when {
+                            val label = stringResource(when {
                                 state.query.isNotBlank() && selected -> R.string.history_unselect_matches
                                 state.query.isNotBlank() -> R.string.history_select_matches
                                 selected -> R.string.history_unselect_trip
                                 else -> R.string.history_select_trip
-                            }
-                            TextButton(onClick = { vm.selectTrip(trip.id) }) { Text(stringResource(label)) }
+                            })
+                            TextButton(onClick = { vm.selectTrip(trip.id) }, modifier = Modifier.actionFor(label, shopDate)) { Text(label) }
                         }
                     }
                 }
@@ -331,7 +336,7 @@ private fun Modifier.tripSlice(first: Boolean, last: Boolean): Modifier {
 }
 
 @Composable
-private fun historyNotice(notice: HistoryNotice, added: Int): String = when (notice) {
+internal fun historyNotice(notice: HistoryNotice, added: Int): String = when (notice) {
     HistoryNotice.REBOUGHT -> stringResource(R.string.history_rebuy_done, added)
     HistoryNotice.INVALID_FILE -> stringResource(R.string.history_invalid_file, stringResource(R.string.app_name))
     else -> stringResource(when (notice) {

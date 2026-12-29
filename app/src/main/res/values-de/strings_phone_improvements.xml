@@ -9,6 +9,8 @@
     <string name="draft_discard_title">Änderungen verwerfen?</string>
     <string name="draft_discard_help">Deine ungespeicherten Änderungen gehen verloren.</string>
     <string name="draft_discard">Änderungen verwerfen</string>
+    <string name="link_unavailable">Keine App auf diesem Telefon kann diesen Link öffnen. Öffne ihn anderswo mit dieser Adresse:\n%1$s</string>
+    <string name="action_for">%1$s, %2$s</string>
     <string name="draft_keep_editing">Weiter bearbeiten</string>
     <string name="speech_settings_title">Diktat</string>
     <string name="speech_local_only">Nur Erkennung auf dem Gerät verwenden</string>

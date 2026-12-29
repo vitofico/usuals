@@ -6,14 +6,17 @@ import { normalize } from "./identity.mjs";
 import { markdownDocument, ingredient, combineIngredient, shortfall } from "./import.mjs";
 import { ServerModel } from "./server-model.mjs";
 import { ImageModel } from "./image-model.mjs";
+import { keepFocus } from "./dialog-focus.mjs";
 import { preparePhoto, photoBlob, visionChallenge, PhotoCamera } from "./photo.mjs";
 
 /** `projection` reads the destination list as the server last sent it; `capture` sends the confirmed items to it. */
-export function importDialog({ el, button, t, paused = () => [], quantityText = row => t("quantityLabel", { amount: row.quantity, unit: t(row.unit) }), openDialog, closeDialog, dialog, packs, origins, server = null, projection, capture: send, setTotal, valid, finished }) {
+export function importDialog({ el, button, t, paused = () => [], quantityText = row => t("quantityLabel", { amount: row.quantity, unit: t(row.unit) }), openDialog, closeDialog, dialog, packs, origins, server = null, projection, capture: send, setTotal, valid, finished, signedOut = () => {} }) {
   let closed = false, busy = false, committing = false, mode = "markdown", rows = [], selected = new Set(), image = null, blobUrl = null, camera = null, cameraReady = false;
   let localReview = false;
   const model = server ? new ServerModel({ csrf: server.csrf, valid }) : new ImageModel({ origins, challenge: visionChallenge });
   const error = el("p", { class: "dialog-error", role: "alert" }), status = el("p", { class: "helper", role: "status" });
+  // What a running request does. It stays outside the panes, whose aria-busy would keep it from being announced.
+  const working = el("p", { class: "helper", role: "status" });
   const root = el("div", { class: "import-dialog" });
   const markdown = el("textarea", { id: "import-markdown", class: "field", rows: 5, maxlength: 30001, spellcheck: false });
   const markdownFile = el("input", { id: "import-markdown-file", type: "file", accept: ".md,.markdown,.txt,text/markdown,text/plain" });
@@ -45,7 +48,13 @@ export function importDialog({ el, button, t, paused = () => [], quantityText = 
   }));
   controls.append(...sourceButtons);
   const current = () => !closed && valid();
-  function fail(problem) { error.textContent = t(problem?.code?.startsWith("import") || problem?.code?.startsWith("ai_") ? problem.code : "importFailed"); }
+  function fail(problem) {
+    const code = problem?.code;
+    if (code === "unauthenticated") { signedOut(); return; }
+    // The shared too_large text is about the list, so it only fits once the reviewed items are being added.
+    const shown = code === "too_large" && review.hidden ? "importTooLarge" : code;
+    error.textContent = t(/^(import|ai_)/.test(shown) || ["too_large", "rate_limited", "unavailable"].includes(shown) ? shown : "importFailed");
+  }
   function stopCamera() { camera?.stop(); camera = null; cameraReady = false; video.hidden = true; capture.hidden = true; }
   function showPhoto(value) {
     if (blobUrl) URL.revokeObjectURL(blobUrl);
@@ -53,9 +62,10 @@ export function importDialog({ el, button, t, paused = () => [], quantityText = 
   }
   async function run(action) {
     if (busy || !current()) return;
+    const restoreFocus = keepFocus(root);
     busy = true; error.textContent = ""; update();
     try { await action(); } catch (problem) { if (current()) fail(problem); }
-    finally { busy = false; if (current()) update(); }
+    finally { busy = false; working.textContent = ""; if (current()) { update(); restoreFocus(); } }
   }
   function update() {
     const reviewing = rows.length > 0 || !review.hidden;
@@ -72,6 +82,7 @@ export function importDialog({ el, button, t, paused = () => [], quantityText = 
     sourceButtons.forEach((node, i) => { node.className = `source-choice${sources[i] === mode ? " active" : ""}`; node.setAttribute("aria-pressed", String(sources[i] === mode)); });
     root.querySelectorAll("input, textarea, select, button").forEach(node => { node.disabled = busy; });
     cancel.disabled = committing;
+    for (const pane of [photoPane, textPane]) pane.setAttribute("aria-busy", String(busy));
     photoFile.disabled = busy || (!server && !model.status.verified);
     startCamera.disabled = busy || (!server && !model.status.verified) || !!camera;
     capture.disabled = busy || !cameraReady;
@@ -197,14 +208,16 @@ export function importDialog({ el, button, t, paused = () => [], quantityText = 
     const document = markdownDocument(text, packs);
     return showReview(document.entries.map(line => ingredient(line, packs)).filter(Boolean), true);
   }
+  // An input that keeps its file reports no change when the same, corrected file is chosen again.
+  function takeFile(input) { const [file] = input.files; input.value = ""; return file; }
   markdownFile.addEventListener("change", () => run(async () => {
-    const file = markdownFile.files[0]; if (!file) return;
+    const file = takeFile(markdownFile); if (!file) return;
     requireThat(file.size <= 120000, "importTooLarge");
     let text; try { text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer()); } catch { throw new Problem("importMarkdownInvalid"); }
     if (!current()) return; markdown.value = text; await readMarkdown();
   }));
   photoFile.addEventListener("change", () => run(async () => {
-    const file = photoFile.files[0]; if (!file) return;
+    const file = takeFile(photoFile); if (!file) return;
     if (blobUrl) URL.revokeObjectURL(blobUrl);
     image = null; blobUrl = null;
     preview.removeAttribute("src"); preview.hidden = true;
@@ -215,6 +228,7 @@ export function importDialog({ el, button, t, paused = () => [], quantityText = 
     event.preventDefault(); run(async () => {
       const credential = key.value; key.value = "";
       model.connect({ endpoint: endpoint.value, model: modelName.value, apiKey: credential, allowLocalHttp: httpConsent.checked, limit: Number(limit.value) });
+      working.textContent = t("importChecking");
       await model.check();
     });
   } },
@@ -233,7 +247,7 @@ export function importDialog({ el, button, t, paused = () => [], quantityText = 
     const selected = settings.profiles.find(p => p.id === settings.selected);
     serverDescription.textContent = t("serverAiPrivacy") + (selected ? " " + selected.label + ". " + t(selected.isLocal ? "serverAiLocal" : "serverAiExternal") : ""); textServerDescription.textContent = serverDescription.textContent;
     serverDetails.textContent = textServerDetails.textContent = selected ? selected.model + " · " + selected.imageModel + " · " + selected.baseUrl : ""; update();
-  }).catch(fail);
+  }).catch(problem => { if (current()) fail(problem); });
   const modelSection = server ? el("section", {}, serverDescription, el("details", {}, el("summary", {}, t("serverAiDetails")), serverDetails)) : origins.length ? el("details", { open: true }, el("summary", {}, t("importModelConnectionTitle")),
     el("p", { class: "helper" }, t("importAllowedOrigins", { origins: origins.join(", ") })), connection) : el("p", { class: "helper" }, t("importNoModelOrigins"));
   const startCamera = button(t("importTakePhoto"), () => run(async () => {
@@ -242,7 +256,11 @@ export function importDialog({ el, button, t, paused = () => [], quantityText = 
     catch { stopCamera(); throw new Problem("importCameraFailed"); }
   }));
   const capture = button(t("importCapturePhoto"), () => run(() => { try { showPhoto(camera.capture()); } finally { stopCamera(); } })); capture.hidden = true;
-  const readPhoto = button(t("importReadPhoto"), () => run(async () => { if (server && !model.status.verified) await model.check(); const proposed = await model.read(image); if (current()) await showReview(proposed); }), "primary");
+  const readPhoto = button(t("importReadPhoto"), () => run(async () => {
+    if (server && !model.status.verified) { working.textContent = t("importChecking"); await model.check(); }
+    working.textContent = t("importReading");
+    const proposed = await model.read(image); if (current()) await showReview(proposed);
+  }), "primary");
   markdownPane.append(el("p", {}, t("importMarkdownHelp")), el("label", { class: "label", for: markdown.id }, t("importMarkdownText")), markdown,
     el("details", { class: "file-disclosure" }, el("summary", {}, t("importMarkdownFile")),
       el("label", { class: "visually-hidden", for: markdownFile.id }, t("importMarkdownFile")), markdownFile),
@@ -279,13 +297,16 @@ export function importDialog({ el, button, t, paused = () => [], quantityText = 
     } finally { committing = false; }
   }), "primary");
   review.append(reviewHeading, reviewHelp, importProgress, reviewPhoto, reviewList, empty);
-  const readText = server ? button(t("importRecipeText"), () => run(async () => { await showReview(await model.text(recipeText.value)); }), "primary") : null;
+  const readText = server ? button(t("importRecipeText"), () => run(async () => {
+    working.textContent = t("importReading");
+    await showReview(await model.text(recipeText.value));
+  }), "primary") : null;
   const excerptLimit = el("p", { role: "alert", hidden: true }, t("importTooLarge"));
   const localText = button(t("captureLocal"), () => run(() => readMarkdown(recipeText.value)));
   recipeText.addEventListener("input", update);
   if (server) textPane.append(el("p", {}, t("importRecipeTextHelp")), textServerDescription,
     el("details", {}, el("summary", {}, t("serverAiDetails")), textServerDetails), recipeText, excerptLimit, readText, localText);
-  root.append(el("h2", {}, t("importTitle")), controls, markdownPane, photoPane, textPane, review, error, el("div", { class: "button-row" }, cancel, back, add));
+  root.append(el("h2", {}, t("importTitle")), controls, markdownPane, photoPane, textPane, review, working, error, el("div", { class: "button-row" }, cancel, back, add));
   const guard = event => { if (committing) { event.preventDefault(); event.stopImmediatePropagation(); } };
   dialog.addEventListener("cancel", guard, true);
   openDialog(root, () => {

@@ -59,6 +59,7 @@ class WidgetUpdater(private val context: Context, private val items: ItemReposit
     @Synchronized fun stop() { watcher?.cancel(); watcher = null }
     fun close() { scope.cancel() }
     suspend fun refresh() {
+        if (ids().isEmpty()) return
         try {
             val lists = directory.observe().first()
             val rows = visibleRows(lists.selected)

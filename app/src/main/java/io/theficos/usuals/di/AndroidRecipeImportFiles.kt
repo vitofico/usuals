@@ -66,11 +66,26 @@ class AndroidRecipeImportFiles(private val context: Context, private val maxImag
                 android.graphics.Canvas(it).apply { drawColor(android.graphics.Color.WHITE); drawBitmap(rotated, 0f, 0f, null) }
             } else rotated
             flattened = outputBitmap
-            val output = ByteArrayOutputStream()
-            if (!outputBitmap.compress(Bitmap.CompressFormat.JPEG, 85, output)) throw ImportFailure(ImportProblem.INVALID_IMAGE)
-            if (output.size() > ModelImage.MAX_BYTES) throw ImportFailure(ImportProblem.TOO_LARGE)
-            return ModelImage("image/jpeg", output.toByteArray())
+            return encode(outputBitmap)
         } finally { if (flattened !== oriented) flattened?.recycle(); if (oriented !== bitmap) oriented?.recycle(); bitmap.recycle() }
+    }
+    /** Lowers the quality first and then the size, as far as printed text stays readable. */
+    private fun encode(source: Bitmap): ModelImage {
+        var bitmap = source
+        try {
+            while (true) {
+                for (quality in listOf(85, 75, 65)) {
+                    val output = ByteArrayOutputStream()
+                    if (!bitmap.compress(Bitmap.CompressFormat.JPEG, quality, output)) throw ImportFailure(ImportProblem.INVALID_IMAGE)
+                    if (output.size() <= ModelImage.MAX_BYTES) return ModelImage("image/jpeg", output.toByteArray())
+                }
+                val width = (bitmap.width * 0.8).toInt(); val height = (bitmap.height * 0.8).toInt()
+                if (maxOf(width, height) < MIN_IMAGE_EDGE || minOf(width, height) == 0) throw ImportFailure(ImportProblem.TOO_LARGE)
+                val smaller = Bitmap.createScaledBitmap(bitmap, width, height, true)
+                if (bitmap !== source) bitmap.recycle()
+                bitmap = smaller
+            }
+        } finally { if (bitmap !== source) bitmap.recycle() }
     }
     private fun read(value: String, limit: Int): ByteArray {
         val uri = Uri.parse(value)
@@ -104,4 +119,5 @@ class AndroidRecipeImportFiles(private val context: Context, private val maxImag
         }?.lastPathSegment?.let { File(context.cacheDir, "import-photos/$it") }
         file?.delete()
     }
+    private companion object { const val MIN_IMAGE_EDGE = 1600 }
 }

@@ -8,15 +8,19 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import io.theficos.usuals.R
 import io.theficos.usuals.enrich.ProductType
 import io.theficos.usuals.ui.QualityAttribution
 import io.theficos.usuals.ui.ScoreStrip
 import io.theficos.usuals.ui.list.categoryLabel
 import io.theficos.usuals.ui.components.DisclosureSection
+import io.theficos.usuals.ui.components.rememberLinkOpener
+import kotlinx.coroutines.launch
+import io.theficos.usuals.ui.components.announced
 
 @Composable
 fun ScanNameSheet(offer: ScanNameOffer, remaining: Int, busy: Boolean, onConfirm: (String, io.theficos.usuals.model.Quantity?) -> Unit, onSkip: () -> Unit, onSkipAll: () -> Unit,
@@ -31,13 +35,18 @@ fun ScanNameSheet(offer: ScanNameOffer, remaining: Int, busy: Boolean, onConfirm
     val validAmount = amount.isBlank() || number?.let { it.isFinite() && it >= 0 } == true
     LaunchedEffect(offer.gtin, offer.name) { if (!dirty) name = offer.name.orEmpty() }
     val scroll = key(offer.gtin, offer.name, offer.problem) { rememberScrollState() }
-    val uri = LocalUriHandler.current
+    val openLink = rememberLinkOpener()
     var lookupExpanded by rememberSaveable(offer.gtin.value) { mutableStateOf(false) }
     var detailsExpanded by rememberSaveable(offer.gtin.value) { mutableStateOf(false) }
-    ModalBottomSheet(onDismissRequest = { if (!busy) onSkip() }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    val coroutines = rememberCoroutineScope()
+    val saving by rememberUpdatedState(busy)
+    // A new sheet for every offer: after a swipe the old one stays hidden, and the next offer with it.
+    val sheet = key(offer.gtin) { rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { !saving || it != SheetValue.Hidden }) }
+    // The back key moves the sheet away without asking the state, so a sheet that stays is brought back.
+    key(offer.gtin) { ModalBottomSheet(onDismissRequest = { if (busy) coroutines.launch { sheet.show() } else onSkip() }, sheetState = sheet) {
         Column(Modifier.fillMaxWidth().imePadding()) {
           Column(Modifier.weight(1f, fill = false).verticalScroll(scroll).padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text(stringResource(if (offer.name == null) R.string.scan_name_manual else R.string.scan_name_offer), style = MaterialTheme.typography.headlineSmall)
+            Text(stringResource(if (offer.name == null) R.string.scan_name_manual else R.string.scan_name_offer), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
             OutlinedTextField(name, { name = it.take(160); dirty = true }, label = { Text(stringResource(R.string.edit_name)) },
                 singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -69,9 +78,10 @@ fun ScanNameSheet(offer: ScanNameOffer, remaining: Int, busy: Boolean, onConfirm
                     ScanNameProblem.NOT_FOUND -> R.string.scan_name_not_found
                     ScanNameProblem.NOT_FOOD -> R.string.product_not_food
                     ScanNameProblem.UNAVAILABLE -> R.string.scan_name_unavailable
+                    ScanNameProblem.RATE_LIMITED -> R.string.scan_name_rate_limited
                     ScanNameProblem.RESTRICTED -> R.string.scan_name_restricted
                 }, stringResource(R.string.app_name)), style = MaterialTheme.typography.bodyMedium)
-                if (problem == ScanNameProblem.UNAVAILABLE && onRetry != null) {
+                if (problem in setOf(ScanNameProblem.UNAVAILABLE, ScanNameProblem.RATE_LIMITED) && onRetry != null) {
                     TextButton(onClick = { onRetry(draft()) }, enabled = !busy) { Text(stringResource(R.string.scan_name_retry)) }
                 }
               }
@@ -83,10 +93,12 @@ fun ScanNameSheet(offer: ScanNameOffer, remaining: Int, busy: Boolean, onConfirm
                     if (quality.productType == ProductType.FOOD) ScoreStrip(quality)
                 }
             }
-            if (offer.fromOff) TextButton(onClick = { uri.openUri("https://world.openfoodfacts.org/product/${offer.gtin.value}") }) { QualityAttribution() }
+            if (offer.fromOff) TextButton(onClick = { openLink("https://world.openfoodfacts.org/product/${offer.gtin.value}") }) { QualityAttribution() }
             Spacer(Modifier.height(4.dp))
           }
           HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+          if (offer.addFailed) Text(stringResource(R.string.history_failed), color = MaterialTheme.colorScheme.error,
+              modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp).announced())
           FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
               horizontalArrangement = Arrangement.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (remaining > 1) TextButton(onClick = onSkipAll, enabled = !busy) { Text(stringResource(R.string.scan_name_skip_all)) }
@@ -94,7 +106,7 @@ fun ScanNameSheet(offer: ScanNameOffer, remaining: Int, busy: Boolean, onConfirm
                 Button(onClick = { onConfirm(name.trim(), number?.let { io.theficos.usuals.model.Quantity(it, unit) }) }, enabled = name.any(Char::isLetter) && validAmount && !busy) { Text(stringResource(R.string.scan_name_confirm)) }
           }
         }
-    }
+    } }
 }
 
 private fun quantityUnitLabel(unit: io.theficos.usuals.model.MeasureUnit): Int = when (unit) {

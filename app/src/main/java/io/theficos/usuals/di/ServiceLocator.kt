@@ -110,7 +110,7 @@ object ServiceLocator {
     val database: UsualsDatabase by databaseField
 
     val listRepository by resettable { io.theficos.usuals.data.local.ListRepository(database) }
-    val listDirectory by resettable { RepositoryListDirectory(listRepository, replica, promptMemory::migrateScope, listSync) }
+    val listDirectory by resettable { RepositoryListDirectory(listRepository, replica, promptMemory::migrateScope, listSync, requestSync = { listSyncScheduler.request() }) }
 
     val reducer by resettable { io.theficos.usuals.sync.Reducer(io.theficos.usuals.model.NORMALIZER_VERSION) }
     val replica by resettable { io.theficos.usuals.data.local.LocalReplica(database, reducer) }
@@ -133,6 +133,9 @@ object ServiceLocator {
                     archiveRestoreJournal.clear()
                     receiptFiles.clear()
                     recipeChoices.clear()
+                    captureMatchMemory.clear()
+                    // Every product looked up for the account's lists, by barcode and name.
+                    qualityCache.clear()
                 }
             },
             onListRemapped = { source, dest ->
@@ -141,9 +144,13 @@ object ServiceLocator {
                     recipeChoices.remap(source, dest)
                 }
             },
-            onListRemapCommitted = { source, _ ->
-                withContext(Dispatchers.IO) { recipeChoices.finishRemap(source) }
+            onListRemapCommitted = { source, dest ->
+                withContext(Dispatchers.IO) {
+                    recipeChoices.finishRemap(source)
+                    captureMatchMemory.remap(source, dest)
+                }
             },
+            onListsDropped = { left -> withContext(Dispatchers.IO) { captureMatchMemory.retain(left) } },
             receiptCount = { scopes -> withContext(Dispatchers.IO) { receiptFiles.count(scopes) } },
             onActivity = { account, page, baseline ->
                 sharedNotifications.receive(requireNotNull(notificationAccount(account)), page, baseline)
@@ -255,7 +262,9 @@ object ServiceLocator {
 
     val ingredientParser: IngredientLineParser by resettable { IngredientLineParser() }
     val recipeExtractor: RecipeJsonLd by resettable { RecipeJsonLd() }
-    val recipeFetcher: RecipeFetcher by resettable { RecipeFetcher(recipeExtractor) }
+    val recipeFetcher: RecipeFetcher by resettable {
+        RecipeFetcher(recipeExtractor, userAgent = "Usuals/${appInfo.versionName} (on-device recipe import; +https://github.com/vitofico/usuals)")
+    }
     val recipePlanner: IngredientReviewPlanner by resettable {
         IngredientReviewPlanner(ingredientParser, InputLanguages.available.flatMap { it.pantryStaples })
     }
@@ -266,6 +275,7 @@ object ServiceLocator {
     }
     val markdownIngredients by resettable { io.theficos.usuals.recipe.MarkdownIngredients() }
     internal val receiptImportFiles by resettable { AndroidRecipeImportFiles(context, maxImageEdge = 4096) }
+    val historyFiles by resettable { AndroidHistoryFiles(context) }
     val receiptFiles by resettable { ReceiptFiles(java.io.File(context.filesDir, "receipts")) }
     private fun archiveBinding() = connectionClient.current()?.let { "${it.origin}|${it.userId}" } ?: "local"
 

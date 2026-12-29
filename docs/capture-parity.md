@@ -9,6 +9,9 @@ existing Android and browser release gates. Extend this corpus whenever common
 capture grammar changes. Ingredient-line mode deliberately treats preparation
 commas as notes; ordinary capture treats top-level commas as item separators.
 Normalization rules remain version 1; this change corrects segmentation only.
+Amounts may be several number words, a thousands group ("1.000 g") or carry a
+half behind the unit. A group stays a decimal in front of kilograms and litres,
+where scales print three decimals.
 
 # Autocomplete evaluation
 

@@ -70,12 +70,16 @@ spec:
             limits: {cpu: "1", memory: 1Gi}
           ports:
             - {name: postgres, containerPort: 5432}
+          # Replaying the write-ahead log after a crash or a restore can take long; liveness starts only after it.
+          startupProbe:
+            exec: {command: [pg_isready, -h, 127.0.0.1, -U, postgres, -d, postgres]}
+            periodSeconds: 5
+            failureThreshold: 360
           readinessProbe:
             exec: {command: [pg_isready, -h, 127.0.0.1, -U, postgres, -d, postgres]}
             periodSeconds: 5
           livenessProbe:
             exec: {command: [pg_isready, -h, 127.0.0.1, -U, postgres, -d, postgres]}
-            initialDelaySeconds: 30
             periodSeconds: 10
           volumeMounts:
             - {name: data, mountPath: /var/lib/postgresql/data}

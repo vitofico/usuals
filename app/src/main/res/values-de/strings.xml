@@ -21,6 +21,7 @@
     <string name="capture_write_hint">Gib ein, was du brauchst</string>
     <string name="capture_add">Hinzufügen</string>
     <string name="capture_speech_unavailable">Diktieren ist auf diesem Telefon nicht verfügbar. Gib ein, was du brauchst.</string>
+    <string name="capture_microphone_refused">Der Zugriff auf das Mikrofon ist aus. Gib ein, was du brauchst, oder erlaube ihn in den App-Einstellungen.</string>
     <string name="capture_scan">Barcode scannen</string>
     <string name="capture_type">Hinzufügen</string>
     <string name="scan_title">Scannen</string>
@@ -31,6 +32,10 @@
     <string name="scan_permission_grant">Kamera verwenden</string>
     <string name="scan_permission_denied">Kein Kamerazugriff. Gib stattdessen den Code ein, das funktioniert genauso.</string>
     <string name="scan_camera_unavailable">Die Kamera ist hier nicht verfügbar. Gib stattdessen den Code ein.</string>
+    <string name="scan_torch">Taschenlampe</string>
+    <string name="camera_refused">Usuals darf die Kamera nicht verwenden. Du kannst das in den App-Einstellungen deines Telefons ändern.</string>
+    <string name="app_settings_open">App-Einstellungen öffnen</string>
+    <string name="app_settings_failed">Die App-Einstellungen wurden nicht geöffnet. Suche Usuals in den Telefoneinstellungen.</string>
     <string name="scan_manual_title">Code eingeben</string>
     <string name="scan_manual_label">Barcode</string>
     <string name="scan_manual_hint">EAN-13, EAN-8 oder UPC-A.</string>

@@ -2,6 +2,7 @@ package io.theficos.usuals.ui.settings
 
 import io.theficos.usuals.auth.ProviderKind
 import io.theficos.usuals.auth.ProviderSettings
+import io.theficos.usuals.llm.ModelEndpoint
 
 /**
  * Everything this screen can change, in one value.
@@ -53,10 +54,11 @@ object ProviderDefaults {
      */
     fun forKind(kind: ProviderKind): ProviderSettings = when (kind) {
         ProviderKind.ANTHROPIC -> ProviderSettings.anthropic()
-        ProviderKind.OPENAI_COMPATIBLE -> ProviderSettings.openAiCompatible(baseUrl = "", model = "")
+        ProviderKind.OPENAI_COMPATIBLE -> ProviderSettings.openAiCompatible(baseUrl = "", model = "", isLocal = false)
         ProviderKind.OLLAMA -> ProviderSettings.ollama(
             baseUrl = OLLAMA_BASE_URL,
             model = OLLAMA_EXAMPLE_MODEL,
+            isLocal = ModelEndpoint.isLocal(OLLAMA_BASE_URL),
         )
     }
 }

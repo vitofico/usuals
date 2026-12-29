@@ -24,6 +24,6 @@ class AccountPolicy(private val db: Database, private val limits: AccountLimits,
     override fun toString() = "AccountPolicy([redacted])"
     companion object {
         fun fromEnvironment(db: Database, limits: AccountLimits, environment: Map<String, String> = System.getenv()): AccountPolicy? =
-            environment["USUALS_ACCOUNT_POLICY_KEY_FILE"]?.let { AccountPolicy(db, limits, AiConfiguration.readKey(Path.of(it))) }
+            environment["USUALS_ACCOUNT_POLICY_KEY_FILE"]?.let { AccountPolicy(db, limits, setting("USUALS_ACCOUNT_POLICY_KEY_FILE") { AiConfiguration.readKey(Path.of(it)) }) }
     }
 }

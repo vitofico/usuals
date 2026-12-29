@@ -26,6 +26,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.theficos.usuals.R
 import io.theficos.usuals.ui.components.SectionCard
@@ -43,7 +45,6 @@ internal fun AppearanceSection(
 ) {
     val dark = isSystemInDarkTheme()
     SectionCard {
-        Text(stringResource(R.string.appearance_title), style = MaterialTheme.typography.titleMedium)
         Text(stringResource(R.string.appearance_hint), style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (selected == AppPalette.PLUM) {
@@ -86,7 +87,7 @@ internal fun AppearanceSection(
                 }
             }
         }
-        Text(stringResource(R.string.appearance_background), style = MaterialTheme.typography.titleSmall)
+        Text(stringResource(R.string.appearance_background), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
         Text(stringResource(R.string.appearance_background_hint), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {

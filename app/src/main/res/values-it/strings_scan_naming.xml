@@ -14,6 +14,7 @@
     <string name="scan_name_enable">Attiva i nomi dei prodotti</string>
     <string name="scan_name_not_found">Open Food Facts non ha un nome per questo codice. Puoi assegnarlo una volta e %1$s lo ricorderà.</string>
     <string name="scan_name_unavailable">Impossibile completare la ricerca del nome. Controlla la connessione e riprova, oppure assegna il nome tu.</string>
+    <string name="scan_name_rate_limited">Open Food Facts è occupato. Assegna il nome tu, oppure riprova tra un minuto.</string>
     <string name="scan_name_restricted">Questo codice è specifico di un negozio. Il nome non può essere cercato su Open Food Facts.</string>
     <string name="scan_name_retry">Riprova la ricerca del nome</string>
     <string name="scan_saved_name">%1$s aggiunto. La fotocamera è in pausa.</string>
@@ -23,6 +24,8 @@
     <string name="scan_done">Termina scansione</string>
     <string name="edit_store">Etichetta negozio (facoltativa)</string>
     <string name="edit_note">Nota (facoltativa)</string>
+    <string name="edit_note_limit">Una nota può avere fino a %1$d caratteri.</string>
     <string name="store_all">Tutti i negozi</string>
+    <string name="store_filter_hides">Aggiunto: %1$s. Il filtro del negozio lo nasconde.</string>
     <string name="store_empty">Nessun articolo per questo negozio. Scegli Tutti i negozi per vedere gli altri.</string>
 </resources>

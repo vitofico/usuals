@@ -24,6 +24,7 @@ class ReviewViewModelTest {
     private val lists = MutableStateFlow(ListDirectory(selected = "source"))
     private var gate: CompletableDeferred<Unit>? = null
     private var fail = false
+    private var refuseMute = false
     private var calls = 0
     private var ids = 0
     private val smart = object : SmartStore by NoSmartStore {
@@ -52,6 +53,7 @@ class ReviewViewModelTest {
             snapshots.value = snapshots.value.copy(history = snapshots.value.history.copy(preferences = listOf(ItemPreference(key, muted = true))))
         }
         override suspend fun muteReviewed(key: String, scope: String, now: Long): Boolean {
+            if (refuseMute) return false
             if (snapshots.value.listId != scope || review(now, snapshots.value.history, snapshots.value.items).none { it.key == key }) return false
             muteSuggestion(key, scope)
             return true
@@ -234,5 +236,45 @@ class ReviewViewModelTest {
         vm.onOpened()
         runCurrent()
         assertThat(vm.state.value.reviewCandidates.single().key).isEqualTo("milk")
+    }
+
+    @Test fun `a card that could not be added is named and a refused hide stays on its card`() = runTest(main.dispatcher) {
+        val vm = vm()
+        vm.onOpenReview()
+        val first = vm.state.value.review!!.current!!
+        gate = CompletableDeferred()
+        vm.onAddReview()
+        snapshots.value = snapshots.value.copy(items = listOf(Item(ItemId("remote"), first.key, first.key, first.key, createdAt = now, updatedAt = now)))
+        gate!!.complete(Unit)
+        runCurrent()
+        val moved = vm.state.value.review!!
+        assertThat(moved.added).isEqualTo(0)
+        assertThat(moved.cursor).isEqualTo(1)
+        assertThat(moved.skipped).isEqualTo(ReviewSkipped(first.name, alreadyOnList = true))
+        refuseMute = true
+        vm.onMuteReview(); runCurrent()
+        assertThat(vm.state.value.review!!.current).isEqualTo(moved.current)
+        assertThat(vm.state.value.review!!.problem).isEqualTo(ReviewProblem.SAVE)
+        refuseMute = false
+        vm.onMuteReview(); runCurrent()
+        assertThat(vm.state.value.review!!.current).isNotEqualTo(moved.current)
+        assertThat(vm.state.value.review!!.skipped).isNull()
+    }
+
+    @Test fun `spelling suggestions left open do not block the review`() = runTest(main.dispatcher) {
+        val matching = object : SmartStore by smart {
+            override fun prepareNames(history: HistorySnapshot, active: List<Item>) = object : io.theficos.usuals.smart.CaptureMatcher {
+                override fun confirmedName(name: String): String? = null
+                override fun candidates(name: String) = listOf(io.theficos.usuals.smart.NameMatch(io.theficos.usuals.smart.ItemMemory("milk", "milk", 3, 1000), automatic = false))
+            }
+        }
+        val history = object : ScopedHistoryStore, io.theficos.usuals.ui.history.HistoryStore by NoHistoryStore { override fun observeShopping() = snapshots }
+        val directory = object : ListDirectoryStore by NoListDirectory { override fun observe() = lists }
+        val vm = ListViewModel(FakeItemStore(), LocalUtteranceParser(), FakeSpeechSource(), clock = { now }, historyStore = history,
+            smartStore = matching, directoryStore = directory, compute = main.dispatcher)
+        vm.onType(); vm.onDraftChange("mlk"); vm.onDraftSubmit(); vm.onDraftDismiss()
+        assertThat(vm.state.value.captureMatches).isNotEmpty()
+        vm.onOpenReview()
+        assertThat(vm.state.value.review).isNotNull()
     }
 }

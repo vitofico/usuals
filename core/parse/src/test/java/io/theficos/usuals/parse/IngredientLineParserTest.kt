@@ -36,4 +36,12 @@ class IngredientLineParserTest {
         assertThat(parser.parse("1/0kg flour")!!.name).contains("1/0kg")
         assertThat(parser.parse("1/2xyz flour")!!.name).contains("1/2xyz")
     }
+
+    @Test fun a_recipe_line_reads_multiples_of_a_unit_and_glued_measures() {
+        assertThat(parser.parse("50 cl de crème")!!.quantity).isEqualTo(Quantity(500.0, MeasureUnit.MILLILITRE))
+        assertThat(parser.parse("2 etti di prosciutto")!!.quantity).isEqualTo(Quantity(200.0, MeasureUnit.GRAM))
+        val cream = parser.parse("1/2cup half and half")!!
+        assertThat(cream.name).isEqualTo("half and half")
+        assertThat(cream.quantity).isNull()
+    }
 }

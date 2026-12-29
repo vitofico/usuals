@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.theficos.usuals.di.ServiceLocator
+import io.theficos.usuals.widget.EXTRA_LIST_ID
 import io.theficos.usuals.widget.EXTRA_OPEN_LIST
 import io.theficos.usuals.ui.theme.BackgroundStyle
 import io.theficos.usuals.ui.theme.UsualsTheme
@@ -48,9 +49,13 @@ class MainActivity : ComponentActivity() {
     private var sharedFile by mutableStateOf<String?>(null)
     private var requestTyping by mutableStateOf(false)
 
-    private fun receive(intent: Intent) {
-        sharedText = pendingShare(intent, null)
+    private fun receive(intent: Intent, savedInstanceState: Bundle? = null) {
+        sharedText = pendingShare(intent, savedInstanceState)
         sharedFile = sharedFileOf(intent)
+        intent.getStringExtra(EXTRA_LIST_ID)?.let { list ->
+            // A list that was removed or archived since keeps the current selection.
+            lifecycleScope.launch(Dispatchers.IO) { runCatching { ServiceLocator.listRepository.select(list) } }
+        }
         requestTyping = intent.action == ACTION_TYPE
         if (requestTyping || sharedFile != null || sharedText != null || intent.getBooleanExtra(EXTRA_OPEN_LIST, false)) openListRequest++
     }
@@ -86,6 +91,9 @@ class MainActivity : ComponentActivity() {
      * is lost. A flag in the saved state covers both, and it is carried rather
      * than assumed: a recreation that happens before the list has swallowed the
      * text still ingests it, exactly once.
+     *
+     * Reopening the finished app from Recents delivers the first intent again
+     * without any saved state, so that share counts as consumed too.
      */
     private var shareConsumed: Boolean = false
 
@@ -95,8 +103,8 @@ class MainActivity : ComponentActivity() {
         if (ServiceLocator.themePreferences.backgroundStyle.value == BackgroundStyle.ARTWORK) lifecycleScope.launch(Dispatchers.Default) { preparePaperGrain() }
         ServiceLocator.widgetUpdater.start()
         lifecycleScope.launch(Dispatchers.IO) { runCatching { ServiceLocator.reminders.reconcile() } }
-        shareConsumed = shareConsumedIn(savedInstanceState)
-        if (!shareConsumed && (savedInstanceState == null || intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_VIEW)) receive(intent)
+        shareConsumed = shareConsumedIn(intent, savedInstanceState)
+        if (!shareConsumed && (savedInstanceState == null || intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_VIEW)) receive(intent, savedInstanceState)
         lifecycleScope.launch(Dispatchers.IO) { runCatching { installCaptureShortcut() } }
         setContent {
             val palette by ServiceLocator.themePreferences.palette.collectAsStateWithLifecycle()
@@ -194,11 +202,12 @@ internal fun allowsTutorial(intent: Intent?): Boolean =
  * consumed" ingests nothing, and everything else reads the intent.
  */
 internal fun pendingShare(intent: Intent?, savedInstanceState: Bundle?): String? =
-    if (shareConsumedIn(savedInstanceState)) null else sharedTextOf(intent)
+    if (shareConsumedIn(intent, savedInstanceState)) null else sharedTextOf(intent)
 
-/** True only for a recreation that happened after the list swallowed the share. */
-internal fun shareConsumedIn(savedInstanceState: Bundle?): Boolean =
-    savedInstanceState?.getBoolean(STATE_SHARE_CONSUMED) == true
+/** True for a recreation after the list swallowed the share, and for a new activity that Recents gave the task's first intent. */
+internal fun shareConsumedIn(intent: Intent?, savedInstanceState: Bundle?): Boolean =
+    if (savedInstanceState != null) savedInstanceState.getBoolean(STATE_SHARE_CONSUMED)
+    else intent != null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
 
 /**
  * Text shared in, or null. Plain text and Markdown enter import review.

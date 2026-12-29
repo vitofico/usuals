@@ -26,7 +26,8 @@ class RecipeImprovementsTest {
         assertThat(scaled.map { it.original }).isEqualTo(original.map { it.original })
         assertThat(scaled.last().item.quantity).isNull()
         assertThat(RecipeScaling.servings("4 servings")).isEqualTo(4.0)
-        for (yield in listOf("4-6", "four", "4, 6 servings", "0")) assertThat(RecipeScaling.servings(yield)).isNull()
+        for (yield in listOf("4, 4 servings", "Serves 4", "Para: 4 personas", "4")) assertThat(RecipeScaling.servings(yield)).isEqualTo(4.0)
+        for (yield in listOf("4-6", "4 to 6", "four", "4, 6 servings", "0", "1/2", "9-inch pie", "1.000,5", "")) assertThat(RecipeScaling.servings(yield)).isNull()
     }
     @Test fun extraction_reports_source_count_at_the_bound_and_deduplicates_metadata() {
         fun recipe(count: Int) = """<script type="application/ld+json">{"@type":"Recipe","name":"Soup","recipeIngredient":[${(1..count).joinToString(",") { "\"ingredient $it\"" }}]}</script>"""

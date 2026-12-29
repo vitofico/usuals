@@ -4,8 +4,9 @@ import { readFileSync } from "node:fs";
 import { deleteShopDialog } from "../src/history-delete.mjs";
 const dictionary = JSON.parse(readFileSync(new URL("../locales/en.json", import.meta.url)));
 const t = (key, values = {}) => dictionary[key]?.replace(/\{([a-z]+)\}/g, (_, name) => values[name]) ?? key;
+const page = { activeElement: null, body: {} };
 function el(tag, attributes = {}, ...children) {
-  return { tag, ...attributes, children: children.flat(Infinity).filter(child => child != null),
+  return { tag, ...attributes, ownerDocument: page, isConnected: true, focus() { page.activeElement = this; }, children: children.flat(Infinity).filter(child => child != null),
     get textContent() { return this.children.map(child => typeof child === "object" ? child.textContent : child).join(""); },
     set textContent(value) { this.children = [value]; } };
 }
@@ -41,8 +42,10 @@ test("confirmation removes once and returns to history only after success", asyn
 test("failed and unsupported deletions preserve the confirmation for retry", async () => {
   for (const outcome of ["failed", "unsupported", "exception"]) {
     const ui = fixture();
-    ui.operation(async () => { if (outcome === "exception") throw Error("offline"); return outcome; });
-    await ui.click("Delete shop"); assert.equal(ui.backs(), 0);
+    const confirm = ui.root.children.at(-1).children[1];
+    confirm.focus();
+    ui.operation(async () => { page.activeElement = page.body; if (outcome === "exception") throw Error("offline"); return outcome; });
+    await ui.click("Delete shop"); assert.equal(ui.backs(), 0); assert.equal(page.activeElement, confirm);
     assert.match(ui.root.textContent, outcome === "unsupported" ? /Update your Usuals server/ : /Could not delete this shop/);
     ui.operation(async () => "deleted"); await ui.click("Delete shop"); assert.equal(ui.backs(), 1);
   }

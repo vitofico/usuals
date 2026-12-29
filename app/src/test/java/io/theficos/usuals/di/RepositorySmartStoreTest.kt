@@ -56,6 +56,16 @@ class RepositorySmartStoreTest {
         assertThat(history.snapshot().purchases).hasSize(13)
     }
 
+    @Test fun `a note longer than the phone allows stays and never blocks another edit`() = runTest {
+        val long = "n".repeat(800)
+        val milk = items.add(ParsedItem("milk", note = long))
+        assertThat(smart.edit(ItemEdit(milk, "milk", Quantity.pieces(2), null, null, note = long))).isTrue()
+        assertThat(items.items().single().note).isEqualTo(long)
+        assertThat(items.items().single().quantity).isEqualTo(Quantity.pieces(2))
+        assertThat(smart.edit(ItemEdit(milk, "milk", null, null, null, note = long.dropLast(1)))).isTrue()
+        assertThat(runCatching { smart.edit(ItemEdit(milk, "milk", null, null, null, note = long + "n")) }.isFailure).isTrue()
+    }
+
     @Test fun `review rechecks checked aliases muted rules and stale scopes at write time`() = runTest {
         history.importPast(listOf(ParsedItem("milk"), ParsedItem("bread"), ParsedItem("eggs")), now - 7 * RepeatPlanner.DAY_MILLIS)
         val scope = items.currentListId()

@@ -16,6 +16,7 @@
     <string name="history_dismiss">Fermer</string>
     <string name="history_past_title">Ajouter des courses passées</string>
     <string name="history_date_label">Date des courses (AAAA-MM-JJ)</string>
+    <string name="history_choose_date">Choisir la date</string>
     <string name="history_paste_label">Collez les articles achetés</string>
     <string name="history_import_past">Enregistrer ces courses</string>
     <string name="history_empty">Terminez des courses pour commencer votre historique d’achats.</string>
@@ -43,6 +44,9 @@
     <string name="share_list">Envoyer en texte</string>
     <string name="share_open_item">☐ %1$s %2$s</string>
     <string name="share_checked_item">☑ %1$s %2$s</string>
+    <string name="share_scope_remaining">Restants ici (%1$d)</string>
+    <string name="share_scope_entire">Liste entière (%1$d)</string>
+    <string name="share_include_details">Inclure magasins et notes</string>
     <string name="history_delete">Supprimer les courses</string>
     <string name="history_delete_title">Supprimer les courses du %1$s ?</string>
     <string name="history_delete_help">Les courses, leurs achats et la photo du ticket seront supprimés. Dans les listes partagées, les courses sont supprimées pour tout le monde. Votre liste actuelle reste inchangée. Cette action est irréversible.</string>
@@ -57,6 +61,7 @@
     <string name="history_trip_contents">Courses complètes · %1$d achats dont %2$s</string>
     <string name="history_one_purchase">Courses complètes · %1$s</string>
     <string name="undo_not_available">Impossible d’annuler ces courses. Vérifiez l’historique et la liste avant de rajouter des articles.</string>
+    <string name="finish_shop_nothing">Ces articles ont changé. Aucune course n’a été enregistrée.</string>
     <string name="first_shop_hint">Ajoutez à nouveau ces articles depuis l’historique. Après un jour, vos achats peuvent figurer parmi vos habituels.</string>
     <string name="first_shop_view">Voir les courses enregistrées</string>
     <string name="finish_retention">Certains articles sont antérieurs aux 5 000 derniers achats et absents de l’historique (%1$d). Vous pouvez encore annuler ces courses.</string>

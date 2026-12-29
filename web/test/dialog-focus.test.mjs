@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { DialogFocus, DialogCancellation } from "../src/dialog-focus.mjs";
+import { DialogFocus, DialogCancellation, keepFocus, markInvalid } from "../src/dialog-focus.mjs";
 
 function control(overrides = {}) {
   return { isConnected: true, disabled: false, hidden: false, calls: [],
@@ -93,4 +93,31 @@ test("Escape cannot bypass a busy dialog that refused dismissal", () => {
   cancel.invoke(close);
   cancel.invoke(close);
   assert.equal(closed, true);
+});
+
+test("a control disabled while saving gets focus back, unless focus moved on or the control is gone", () => {
+  const body = {}, page = { body, activeElement: null }, form = { ownerDocument: page };
+  const save = control(), other = control();
+  for (const [now, connected, returned] of [[body, true, 1], [null, true, 1], [other, true, 0], [body, false, 0]]) {
+    Object.assign(save, { calls: [], isConnected: true });
+    page.activeElement = save;
+    const restore = keepFocus(form);
+    page.activeElement = now;
+    save.isConnected = connected;
+    restore();
+    assert.equal(save.calls.length, returned);
+  }
+});
+
+test("an invalid field is reached inside its closed section, and the next attempt clears its mark", () => {
+  const attributes = () => ({ values: {}, setAttribute(name, value) { this.values[name] = value; }, removeAttribute(name) { delete this.values[name]; } });
+  const section = attributes(), error = { id: "" };
+  const name = control({ ...attributes(), closest: () => null }), repeat = control({ ...attributes(), closest: () => section });
+  markInvalid([name, repeat], error, repeat);
+  assert.deepEqual(repeat.values, { "aria-invalid": "true", "aria-describedby": error.id });
+  assert.ok(error.id);
+  assert.deepEqual(section.values, { open: "" });
+  assert.equal(repeat.calls.length, 1);
+  markInvalid([name, repeat], error);
+  assert.deepEqual([name.values, repeat.values], [{}, {}]);
 });

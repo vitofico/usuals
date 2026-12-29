@@ -55,9 +55,20 @@ fun PortableShoppingPreferences.favoritesOnList(items: List<Item>, history: Hist
 data class OccasionPack(val id: String, val name: String, val items: List<SavedShoppingItem> = emptyList()) {
     fun validate() {
         require(id.isNotBlank() && id.length <= 100 && name.isNotBlank() && name.length <= 100)
-        require(items.size <= 200 && items.distinctBy { it.id }.size == items.size)
+        require(items.size <= MAX_PACK_ITEMS && items.distinctBy { it.id }.size == items.size)
         items.forEach(SavedShoppingItem::validate)
     }
+}
+
+/** What one device keeps, over every account that used it. */
+enum class PackLimit(val most: Int) { PACKS(100), ITEMS(2000) }
+const val MAX_PACK_ITEMS = 200
+const val MAX_FAVORITES = 500
+
+private fun packLimit(packs: List<OccasionPack>): PackLimit? = when {
+    packs.size > PackLimit.PACKS.most -> PackLimit.PACKS
+    packs.sumOf { it.items.size } > PackLimit.ITEMS.most -> PackLimit.ITEMS
+    else -> null
 }
 
 @Serializable
@@ -70,9 +81,9 @@ data class PortableShoppingPreferences(
     val packs: List<OccasionPack> = emptyList(),
 ) {
     fun validate() {
-        require(packs.size <= 100 && packs.sumOf { it.items.size } <= 2000 && packs.distinctBy { it.id }.size == packs.size)
+        require(packLimit(packs) == null && packs.distinctBy { it.id }.size == packs.size)
         packs.forEach(OccasionPack::validate)
-        require(favorites.size <= 500 && favorites.map { it.id }.distinct().size == favorites.size)
+        require(favorites.size <= MAX_FAVORITES && favorites.map { it.id }.distinct().size == favorites.size)
         favorites.forEach(SavedShoppingItem::validate)
         require(orders.size <= 200)
         orders.forEach { (store, order) ->
@@ -120,19 +131,24 @@ data class ShoppingPreferences(
             mode -> ListDensity.ROOMY
             else -> ListDensity.SNUG
         }
+
+    internal fun withPack(pack: OccasionPack) = copy(portable = portable.copy(packs = portable.packs.filterNot { it.id == pack.id } + pack))
+    internal val allPacks: List<OccasionPack> get() = otherPacks.values.flatten() + portable.packs
+    /** The limit that saving [pack] would pass, or null when it fits. */
+    fun limitFor(pack: OccasionPack): PackLimit? = packLimit(withPack(pack).allPacks)
 }
 
 /** Personal view choices never alter shared facts or purchase history. */
 class ShoppingToolsStore(
-    read: () -> String? = { null },
+    private val read: () -> String? = { null },
     private val write: (String) -> Unit = {},
+    private val setAside: (String) -> Unit = {},
 ) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val mutable = MutableStateFlow(runCatching {
         (read()?.let { json.decodeFromString<ShoppingPreferences>(it) } ?: ShoppingPreferences()).also {
             require(it.version in 1..2); it.portable.validate()
-            val allPacks = it.otherPacks.values.flatten() + it.portable.packs
-            require(it.otherPacks.size <= 50 && allPacks.size <= 100 && allPacks.sumOf { pack -> pack.items.size } <= 2000)
+            require(it.otherPacks.size <= 50 && packLimit(it.allPacks) == null)
             require(it.packOwner !in it.otherPacks)
             it.otherPacks.values.forEach { packs -> PortableShoppingPreferences(packs = packs).validate() }
         }
@@ -145,16 +161,24 @@ class ShoppingToolsStore(
         if (next == mutable.value) return
         next.portable.validate()
         require(next.otherPacks.size <= 50)
-        val allPacks = next.otherPacks.values.flatten() + next.portable.packs
-        require(allPacks.size <= 100 && allPacks.sumOf { it.items.size } <= 2000)
+        require(packLimit(next.allPacks) == null)
         next.otherPacks.values.forEach { PortableShoppingPreferences(packs = it).validate() }
         write(json.encodeToString(next))
         mutable.value = next
     }
-    fun bindPacks(account: String?) {
+    private var owner = mutable.value.packOwner
+    /** The way out of [ShoppingPreferences.unavailable]: puts what is stored aside and begins with the defaults. */
+    @Synchronized fun startOver() {
+        if (!mutable.value.unavailable) return
+        runCatching(read).getOrNull()?.let(setAside)
+        val fresh = ShoppingPreferences(packOwner = owner)
+        write(json.encodeToString(fresh))
+        mutable.value = fresh
+    }
+    @Synchronized fun bindPacks(account: String?) {
+      owner = account ?: "local"
       if (mutable.value.unavailable) return
       try { change { current ->
-        val owner = account ?: "local"
         require(owner.length <= 100)
         if (current.packOwner == owner) current else current.copy(packOwner = owner,
             portable = current.portable.copy(packs = current.otherPacks[owner].orEmpty()),
@@ -172,16 +196,23 @@ class ShoppingToolsStore(
         if (it.portable.favorites.any { old -> old.id == item.id }) it
         else it.copy(portable = it.portable.copy(favorites = it.portable.favorites + item))
     }
-    fun savePack(pack: OccasionPack) = change {
-        it.copy(portable = it.portable.copy(packs = it.portable.packs.filterNot { old -> old.id == pack.id } + pack))
-    }
+    fun savePack(pack: OccasionPack) = change { it.withPack(pack) }
     fun deletePack(id: String) = change {
         it.copy(portable = it.portable.copy(packs = it.portable.packs.filterNot { pack -> pack.id == id }))
     }
     fun unpin(id: String) = change { it.copy(portable = it.portable.copy(favorites = it.portable.favorites.filterNot { row -> row.id == id })) }
-    fun order(store: String, order: List<Category>) = change {
-        it.copy(portable = it.portable.copy(orders = it.portable.orders + (store to order.map(Category::name))))
+    fun order(store: String, order: List<Category>) = change { it.ordered(store, order) }
+    /** Moves one step from the order stored now: a second quick tap must not start from the order drawn before the first. */
+    fun moveCategory(store: String, category: Category, up: Boolean) = change {
+        val order = it.portable.categoryOrder(store).toMutableList()
+        val from = order.indexOf(category)
+        val to = if (up) from - 1 else from + 1
+        if (to !in order.indices) return@change it
+        order.add(to, order.removeAt(from))
+        it.ordered(store, order)
     }
+    private fun ShoppingPreferences.ordered(store: String, order: List<Category>) = copy(portable = portable.copy(
+        orders = portable.orders.filterKeys { storeKey(it) != storeKey(store) } + (store to order.map(Category::name))))
     fun defer(scope: String, id: String, lifecycle: String, trips: Set<String>) = change {
         val previous = it.deferred[scope]?.takeIf { old -> trips.none { trip -> trip !in old.trips } }
         it.copy(deferred = it.deferred + (scope to DeferredShoppingRows(trips, previous?.rows.orEmpty() + (id to lifecycle))))
@@ -189,6 +220,12 @@ class ShoppingToolsStore(
     fun restore(scope: String, id: String) = change {
         val rows = it.deferred[scope] ?: return@change it
         it.copy(deferred = it.deferred + (scope to rows.copy(rows = rows.rows - id)))
+    }
+    /** Puts back the rows that finishing a shop released, once that shop is undone. */
+    fun deferAgain(scope: String, released: DeferredShoppingRows) = change {
+        val current = it.deferred[scope]
+        it.copy(deferred = it.deferred + (scope to DeferredShoppingRows(
+            released.trips + current?.trips.orEmpty(), released.rows + current?.rows.orEmpty())))
     }
     fun releaseAfterShop(scope: String, trips: Set<String>) {
         val saved = mutable.value.deferred[scope] ?: return
@@ -214,8 +251,7 @@ class ShoppingToolsStore(
             value.orders + current.portable.orders,
             current.portable.packs + value.packs.filter { it.id !in packs })
         merged.validate()
-        val allPacks = current.otherPacks.values.flatten() + merged.packs
-        require(allPacks.size <= 100 && allPacks.sumOf { it.items.size } <= 2000)
+        require(packLimit(current.copy(portable = merged).allPacks) == null)
         return merged
     }
 
@@ -224,6 +260,9 @@ class ShoppingToolsStore(
     }
 }
 
+/** People on one list spell a store as "Lidl" or "lidl". Both are the same shop. */
+internal fun storeKey(store: String?): String = store.orEmpty().trim().lowercase(java.util.Locale.ROOT)
+
 fun PortableShoppingPreferences.categoryOrder(store: String?): List<Category> =
-    orders[store.orEmpty()].orEmpty().mapNotNull { name -> Category.entries.find { it.name == name } }
+    (orders[store.orEmpty()] ?: orders.entries.firstOrNull { storeKey(it.key) == storeKey(store) }?.value).orEmpty().mapNotNull { name -> Category.entries.find { it.name == name } }
         .let { first -> first + Category.entries.filterNot { it in first } }

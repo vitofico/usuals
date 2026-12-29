@@ -81,7 +81,7 @@ def main():
                 raise SystemExit(f"Could not install {stage}")
             launch()
             if stage == "base":
-                locate("Skip tour", tap=True)
+                locate("Start my list", tap=True)
                 locate("Add items", tap=True)
                 locate("Items to add", tap=True)
                 shell("input", "text", "Milk")

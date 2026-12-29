@@ -2,6 +2,7 @@ package io.theficos.usuals.ui.list
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
 import io.theficos.usuals.model.MeasureUnit
 import io.theficos.usuals.model.Quantity
@@ -43,5 +44,13 @@ class QuantityTextTest {
     @Test fun decimal_comma_editing_keeps_full_precision() {
         assertWithMessage("decimal separator").that(editableAmount(Quantity(1.23456, MeasureUnit.LITRE), java.util.Locale.GERMAN))
             .isEqualTo("1,23456")
+    }
+
+    @Test fun `three decimals are never written as thousands`() {
+        val root = java.util.Locale.ROOT
+        assertThat(editableAmount(Quantity(1.125, MeasureUnit.GRAM), root)).isEqualTo("1.1250")
+        assertThat(editableAmount(Quantity(1.234, MeasureUnit.KILOGRAM), root)).isEqualTo("1.234")
+        assertThat(io.theficos.usuals.parse.IngredientLineParser().parse("1.1250 g saffron")!!.quantity)
+            .isEqualTo(Quantity(1.125, MeasureUnit.GRAM))
     }
 }

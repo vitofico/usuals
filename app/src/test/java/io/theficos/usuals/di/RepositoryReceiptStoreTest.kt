@@ -327,6 +327,16 @@ class RepositoryReceiptStoreTest {
                 assertThat((failed as ReceiptFailure).problem).isEqualTo(expected)
             }
         }
+        val spent = ModelProblem(ModelProblem.Kind.MONTHLY_BUDGET_EXHAUSTED, 429)
+        val refusing = object : LlmClient {
+            override suspend fun probe() = error("unused")
+            override suspend fun probeImages() = ModelCapabilities(false, false, null, spent)
+            override suspend fun parseUtterance(utterance: String) = error("unused")
+            override suspend fun parseImage(image: ModelImage): List<ParsedItem> { uploads++; return emptyList() }
+        }
+        Fixture(access = { RecipeModelAccess(refusing) }).use { f ->
+            assertThat((runCatching { f.store.read(image()) }.exceptionOrNull() as ReceiptFailure).call).isEqualTo(spent)
+        }
         assertThat(uploads).isEqualTo(0)
     }
 

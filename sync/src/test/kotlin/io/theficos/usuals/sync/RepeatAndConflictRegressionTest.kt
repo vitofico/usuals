@@ -42,6 +42,23 @@ class RepeatAndConflictRegressionTest {
         assertThat(cleared.repeatRuleFor("milk")).isNull()
     }
 
+    @Test fun anAliasIsRefusedOnlyForTheRowsItWouldJoin() {
+        fun row(id: String, key: String) = id to Row(id, buildJsonObject { put("key", key); put("name", key); put("checked", false) }, emptyMap(), id)
+        fun alias(state: Projection, from: String, to: String) = reducer.apply(state, Intent("alias", "home", "alias", buildJsonObject {
+            put("expected", JsonNull); putJsonObject("delta") { put(from, to) }
+        })).outcome
+        val duplicated = Projection(rows = mapOf(row("a", "milk"), row("b", "milk"), row("c", "bread"), row("d", "gtin:bread")))
+        assertThat(alias(duplicated, "gtin:eggs", "eggs")).isEqualTo(Outcome.APPLIED)
+        assertThat(alias(duplicated, "gtin:bread", "loaf")).isEqualTo(Outcome.APPLIED)
+        assertThat(alias(duplicated, "milk", "leche")).isEqualTo(Outcome.APPLIED)
+        assertThat(alias(duplicated, "gtin:bread", "bread")).isEqualTo(Outcome.CONFLICT)
+        assertThat(alias(duplicated, "bread", "milk")).isEqualTo(Outcome.CONFLICT)
+        // Moving a barcode to another name frees the row from its old one and joins it to the new one.
+        val remembered = duplicated.copy(aliases = mapOf("gtin:bread" to "rolls"))
+        assertThat(alias(remembered, "gtin:bread", "buns")).isEqualTo(Outcome.APPLIED)
+        assertThat(alias(remembered, "gtin:bread", "bread")).isEqualTo(Outcome.CONFLICT)
+    }
+
     @Test fun mergedManualAmountSurvivesUndo() {
         val result = reducer.apply(repeated(), Intent("manual", "home", "capture", buildJsonObject {
             put("proposedId", "manual"); put("key", "milk"); put("name", "Milk")

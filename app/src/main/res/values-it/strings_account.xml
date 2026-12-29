@@ -30,6 +30,7 @@
     <string name="account_sign_out_anyway">Esci comunque</string>
     <string name="account_privacy">Quando accedi, le tue liste, la loro cronologia e le persone con cui le condividi vengono salvate sul tuo server, e chi lo gestisce può leggerle. Ricette e ricerche dei prodotti partono sempre direttamente dal tuo telefono.</string>
     <string name="account_problem_not_usuals">Questo non è un codice Usuals.</string>
+    <string name="account_problem_address">Inserisci un indirizzo del server valido, come https://usuals.example.org.</string>
     <string name="account_problem_outdated">Questo codice viene da una versione precedente. Nell’app web scegli di nuovo Collega un telefono e scansiona il nuovo codice.</string>
     <string name="account_problem_already">Questo telefono ha già effettuato l’accesso. Esci prima di usare un altro account.</string>
     <string name="account_problem_offline">Impossibile raggiungere il server. Controlla la connessione e riprova.</string>

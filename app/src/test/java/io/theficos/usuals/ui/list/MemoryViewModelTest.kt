@@ -72,4 +72,12 @@ class MemoryViewModelTest {
         assertThat(vm.state.value.pending.map { it.rawName }).containsExactly("bread")
         assertThat(vm.state.value.favoritesOnList).containsExactly("saved-milk")
     }
+
+    @Test fun `one favourite too many names the limit and changes nothing`() = runTest(main.dispatcher) {
+        val tools = ShoppingToolsStore().apply { importPortable(io.theficos.usuals.ui.shopping.PortableShoppingPreferences(List(500) { SavedShoppingItem("saved$it", "Item $it") })) }
+        val vm = ListViewModel(FakeItemStore(listOf(item("milk", "milk"))), LocalUtteranceParser(), FakeSpeechSource(), shoppingTools = tools, background = main.dispatcher, compute = main.dispatcher)
+        vm.onPin(vm.state.value.pending.single())
+        assertThat(vm.state.value.listProblem).isEqualTo(ListProblem.FAVORITES_FULL)
+        assertThat(tools.state.value.portable.favorites).hasSize(500)
+    }
 }

@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import io.theficos.usuals.ui.list.ListViewModel
@@ -51,6 +52,7 @@ object UsualsViewModelFactories {
                 basket = ServiceLocator.basketSource,
                 reviewAccountChanges = ServiceLocator.listSync.account.map { account -> account?.let { it.origin to it.userId } }
                     .distinctUntilChanged().drop(1).map { Unit },
+                savedState = createSavedStateHandle(),
             )
         }
     }
@@ -62,7 +64,7 @@ object UsualsViewModelFactories {
         initializer<ShareViewModel> { ShareViewModel(list, ServiceLocator.shareStore) }
     }
     fun history(): ViewModelProvider.Factory = viewModelFactory {
-        initializer<HistoryViewModel> { HistoryViewModel(ServiceLocator.historyStore, basket = ServiceLocator.basketSource, receipts = ServiceLocator.receiptStore) }
+        initializer<HistoryViewModel> { HistoryViewModel(ServiceLocator.historyStore, basket = ServiceLocator.basketSource, receipts = ServiceLocator.receiptStore, files = ServiceLocator.historyFiles) }
     }
 
     /**

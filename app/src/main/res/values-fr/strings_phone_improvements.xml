@@ -9,6 +9,8 @@
     <string name="draft_discard_title">Abandonner les modifications ?</string>
     <string name="draft_discard_help">Les modifications non enregistrées seront perdues.</string>
     <string name="draft_discard">Abandonner les modifications</string>
+    <string name="link_unavailable">Aucune application de ce téléphone ne peut ouvrir ce lien. Pour l’ouvrir ailleurs, utilisez cette adresse :\n%1$s</string>
+    <string name="action_for">%1$s, %2$s</string>
     <string name="draft_keep_editing">Continuer la modification</string>
     <string name="speech_settings_title">Dictée</string>
     <string name="speech_local_only">Utiliser uniquement la reconnaissance sur cet appareil</string>

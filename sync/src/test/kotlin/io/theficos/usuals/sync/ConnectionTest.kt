@@ -147,6 +147,19 @@ class ConnectionTest {
             ConnectTicket("00000000-0000-4000-8000-000000000001", Wire.encode(ByteArray(32) { 1 }), 10000),
             Wire.encode(ByteArray(32) { 2 }), SyncCrypto.device())
     }
+    @Test fun givingUpAnOldAttemptKeepsTheOneThatReplacedIt() {
+        val old = pending()
+        val store = Store()
+        val client = ConnectionClient(store, object : RelayTransport {
+            override suspend fun request(origin: String, method: String, path: String, body: ByteArray?, token: String?, maxResponse: Int): WireResponse = error("unexpected request")
+        })
+        store.state = ClientState(connecting = old.copy(ticket = old.ticket.copy(id = "00000000-0000-4000-8000-000000000002")))
+        assertThat(client.cancel(old)).isFalse()
+        assertThat(client.pending()).isNotNull()
+        store.state = ClientState(connecting = old)
+        assertThat(client.cancel(old)).isTrue()
+        assertThat(client.pending()).isNull()
+    }
     @Test fun cancelledOrReplacedPollCannotRestoreItsGrant() = runBlocking {
         for (replace in listOf(false, true)) {
             val store = Store(); val original = pending(); store.state = ClientState(connecting = original)

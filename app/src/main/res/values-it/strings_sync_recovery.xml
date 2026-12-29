@@ -9,6 +9,7 @@
     <string name="account_failed_edit">Modifica e riprova</string>
     <string name="account_failed_retry">Riprova</string>
     <string name="account_failed_discard">Scarta modifica</string>
+    <string name="account_failed_discard_help">La modifica viene eliminata da questo telefono. Non puoi annullare questa operazione.</string>
     <string name="account_failed_name">Nome del prodotto</string>
     <plurals name="account_receipts_removed">
         <item quantity="one">Verrà eliminata %d foto di scontrino da questo telefono. Le foto non si sincronizzano e non torneranno al prossimo accesso. Esporta prima i dati per conservarla.</item>

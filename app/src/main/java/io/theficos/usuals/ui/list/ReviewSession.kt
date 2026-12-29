@@ -10,6 +10,8 @@ sealed interface ReviewAddResult {
 }
 
 enum class ReviewProblem { SAVE, UNDO_CHANGED }
+/** The last card asked for something that could not be added; the session has moved past it. */
+data class ReviewSkipped(val name: String, val alreadyOnList: Boolean)
 data class ReviewChoice(val index: Int, val added: ItemVersion? = null)
 
 /** Only the session is transient. Accepted items are ordinary durable list rows. */
@@ -23,6 +25,7 @@ data class ReviewSession(
     val last: ReviewChoice? = null,
     val busy: Boolean = false,
     val problem: ReviewProblem? = null,
+    val skipped: ReviewSkipped? = null,
     val seen: Set<String> = emptySet(),
     val awaitingResume: Boolean = false,
 ) {
@@ -31,14 +34,14 @@ data class ReviewSession(
 
     fun advance(version: ItemVersion? = null, undoable: Boolean = true) = copy(cursor = cursor + 1,
         added = added + if (version != null) 1 else 0,
-        last = if (undoable) ReviewChoice(cursor, version) else null, busy = false, problem = null)
+        last = if (undoable) ReviewChoice(cursor, version) else null, busy = false, problem = null, skipped = null)
 
     fun undo() = copy(cursor = requireNotNull(last).index, added = added - if (last.added != null) 1 else 0,
-        last = null, busy = false, problem = null)
+        last = null, busy = false, problem = null, skipped = null)
 
     fun consumedKeys() = seen + queue.take(cursor).map { it.key }
 
-    fun more() = copy(limit = minOf(limit + 10, queue.size), last = null, problem = null)
+    fun more() = copy(limit = minOf(limit + 10, queue.size), last = null, problem = null, skipped = null)
 
     fun reconcile(eligible: Set<String>): ReviewSession {
         if (busy) return this

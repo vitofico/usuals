@@ -2,6 +2,8 @@
 <resources>
     <string name="archive_unlock">Ouvrir la sauvegarde protégée</string>
     <string name="archive_passphrase">Phrase secrète</string>
+    <string name="archive_passphrase_repeat">Répétez la phrase secrète</string>
+    <string name="archive_passphrase_mismatch">Les phrases secrètes ne correspondent pas.</string>
     <string name="archive_export_summary">%1$s\n%2$s</string>
     <string name="archive_sensitive">Cette sauvegarde contient les achats du foyer et les préférences personnelles en clair. Les identifiants, les membres et les caches produits sont exclus. Choisissez un emplacement privé ou une phrase secrète.</string>
     <string name="archive_include_photos">Inclure les photos de reçus</string>

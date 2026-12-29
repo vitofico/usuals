@@ -78,11 +78,15 @@ class OpenAiCompatibleClientTest {
         httpClient = transport,
     )
 
-    private fun replyWith(content: String) {
+    private suspend fun problemOf(call: suspend () -> Unit): ModelProblem =
+        try { call(); error("the call should have failed") } catch (failure: ModelCallException) { failure.problem }
+
+    private fun replyWith(content: String, finish: String? = null) {
         val body = buildJsonObject {
             put("model", "modelo-de-prueba")
             putJsonArray("choices") {
                 addJsonObject {
+                    put("finish_reason", finish)
                     putJsonObject("message") {
                         put("role", "assistant")
                         put("content", content)
@@ -342,7 +346,7 @@ class OpenAiCompatibleClientTest {
         val flood = (1..300).joinToString(",") { """{"name":"item $it","amount":null,"unit":null}""" }
         replyWith("""{"items":[$flood]}""")
 
-        assertThat(client().parseUtterance("una receta muy larga")).hasSize(50)
+        assertThat(client().parseUtterance("una receta muy larga")).hasSize(150)
     }
 
     @Test
@@ -352,10 +356,59 @@ class OpenAiCompatibleClientTest {
     }
 
     @Test
-    fun `a body that is not a chat completion yields no items`() = runTest {
+    fun `a call that failed says why instead of finding no items`() = runTest {
         server.enqueue(MockResponse().setResponseCode(200).setBody("""{"unexpected": true}"""))
+        assertThat(problemOf { client().parseUtterance("leche") }.kind).isEqualTo(ModelProblem.Kind.EMPTY_REPLY)
 
-        assertThat(client().parseUtterance("leche")).isEmpty()
+        server.enqueue(MockResponse().setResponseCode(401))
+        assertThat(problemOf { client().parseUtterance("leche") }.kind).isEqualTo(ModelProblem.Kind.KEY_REJECTED)
+
+        replyWith("No puedo leer esto.")
+        assertThat(problemOf { client().parseUtterance("leche") }.kind).isEqualTo(ModelProblem.Kind.NOT_JSON)
+    }
+
+    @Test
+    fun `a long receipt arrives whole, and an answer that was cut is not mistaken for it`() = runTest {
+        val rows = (1..80).joinToString(",") { """{"name":"item $it","amount":1,"unit":"PIECE"}""" }
+        replyWith("""{"items":[$rows]}""", finish = "stop")
+        assertThat(client().parseUtterance("un ticket largo")).hasSize(80)
+
+        replyWith("""{"items":[$rows""", finish = "length")
+        assertThat(problemOf { client().parseUtterance("un ticket largo") }.kind).isEqualTo(ModelProblem.Kind.ANSWER_CUT)
+    }
+
+    @Test
+    fun `an answer that comes after the headers but too late is a timeout`() = runTest {
+        server.enqueue(MockResponse().setBody("""{"choices":[]}""").setBodyDelay(2, java.util.concurrent.TimeUnit.SECONDS))
+        val hurried = OpenAiCompatibleClient(
+            ProviderConfig(ProviderKind.OPENAI_COMPATIBLE, "Prueba", server.url("/v1").toString(), "modelo-de-prueba", false, apiKey),
+            transport.newBuilder().readTimeout(100, java.util.concurrent.TimeUnit.MILLISECONDS).build(),
+        )
+
+        assertThat(hurried.probe().problem?.kind).isEqualTo(ModelProblem.Kind.TIMEOUT)
+    }
+
+    @Test
+    fun `json is read past a fence or a sentence before it`() = runTest {
+        val item = """{"items":[{"name":"leche","amount":null,"unit":null}]}"""
+        for (reply in listOf("```json\n$item\n```", "Aquí tienes:\n```json\n$item\n```", "Aquí tienes: $item")) {
+            replyWith(reply)
+            assertThat(client().parseUtterance("leche").single().name).isEqualTo("leche")
+        }
+    }
+
+    @Test
+    fun `an amount written as text counts when it is one certain number`() = runTest {
+        replyWith("""{"items":[
+            {"name":"harina","amount":"500","unit":"GRAM"},
+            {"name":"leche","amount":"1,5","unit":"LITRE"},
+            {"name":"sal","amount":"some","unit":"GRAM"},
+            {"name":"arroz","amount":"1,250","unit":"GRAM"}
+        ]}""")
+
+        assertThat(client().parseUtterance("harina, leche, sal, arroz").map { it.quantity }).containsExactly(
+            Quantity(500.0, MeasureUnit.GRAM), litres(1.5), null, null,
+        ).inOrder()
     }
 
     // ---- etiquette ----------------------------------------------------------

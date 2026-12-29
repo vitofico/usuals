@@ -13,9 +13,12 @@ class Database(val source: DataSource) {
         "008_server_lists.sql", "009_email_invitation.sql", "010_account_limit.sql", "011_account_lifecycle.sql", "012_monthly_ai.sql", "013_list_activity.sql").mapIndexed { index, name ->
         (index + 1) to checkNotNull(javaClass.getResourceAsStream("/db/$name")).use { it.readBytes() }
     }
-    fun <T> transaction(block: (Connection) -> T): T = source.connection.use { c ->
+    fun <T> transaction(block: (Connection) -> T): T = write("5s", "2s", block)
+    /** For operator commands that work through a whole table, run with traffic stopped. */
+    fun <T> maintenance(block: (Connection) -> T): T = write("10min", "10s", block)
+    private fun <T> write(statement: String, lock: String, block: (Connection) -> T): T = source.connection.use { c ->
         c.autoCommit = false
-        c.createStatement().use { it.execute("SET LOCAL statement_timeout = '5s'"); it.execute("SET LOCAL lock_timeout = '2s'") }
+        c.createStatement().use { it.execute("SET LOCAL statement_timeout = '$statement'"); it.execute("SET LOCAL lock_timeout = '$lock'") }
         try { block(c).also { c.commit() } } catch (e: Throwable) { c.rollback(); throw e }
     }
     fun <T> readSnapshot(block: (Connection) -> T): T = source.connection.use { c ->
@@ -28,7 +31,8 @@ class Database(val source: DataSource) {
         val versions = c.query("SELECT version,checksum FROM schema_migration ORDER BY version") { it.getInt(1) to it.getString(2) }
         check(versions == expected) { "migration_mismatch" }
     }
-    fun migrate() = transaction { c ->
+    /** Returns how many migrations were new. */
+    fun migrate(): Int = maintenance { c ->
         c.query("SELECT pg_advisory_xact_lock(740520261016)") { Unit }
         c.execute("CREATE TABLE IF NOT EXISTS schema_migration (version integer PRIMARY KEY, checksum text NOT NULL)")
         val migrations = migrations()
@@ -38,6 +42,7 @@ class Database(val source: DataSource) {
             c.createStatement().use { it.execute(sql.toString(Charsets.UTF_8)) }
             c.execute("INSERT INTO schema_migration VALUES (?,?)", version, Wire.hash(sql))
         }
+        migrations.size - versions.size
     }
     fun fence(serverId: String, fence: String) = transaction { c ->
         require(fence.isNotBlank())
@@ -69,10 +74,14 @@ class Database(val source: DataSource) {
     }
     fun ready() = runCatching { transaction { it.query("SELECT 1") { row -> row.getInt(1) }.single() == 1 } }.getOrDefault(false)
     companion object {
-        fun pool(url: String, user: String, password: String) = HikariDataSource(HikariConfig().apply {
+        /** [maintenance] commands may wait for one long statement, so only they read without a limit. */
+        fun pool(url: String, user: String, password: String, maintenance: Boolean = false) = HikariDataSource(HikariConfig().apply {
             jdbcUrl = url; username = user; this.password = password
             maximumPoolSize = 4; minimumIdle = 1; connectionTimeout = 2000; validationTimeout = 1000
             isAutoCommit = false; poolName = "relay"
+            // The statement limits run inside PostgreSQL: they end nothing when its machine disappears.
+            addDataSourceProperty("connectTimeout", "2"); addDataSourceProperty("tcpKeepAlive", "true")
+            if (!maintenance) addDataSourceProperty("socketTimeout", "20")
         })
     }
 }

@@ -112,10 +112,11 @@ the explicit protected `local-admin` operator command, after migration and only
 in an approved environment. The bundle never contains an initial password or
 activation secret.
 
-For Authentik, copy `identity-inventory.example.json` to a private local path and
+For Authentik or Keycloak, copy `identity-inventory.example.json` to a private local path and
 replace every marker with verified nonsecret values. Use the exact per-provider
 issuer, client ID, immutable admin subjects, allowed groups and actual ingress
-TLS destination addresses as /32 or /128 egress hosts. Then:
+TLS destination addresses as /32 or /128 egress hosts. Admin subjects and
+allowed groups may be empty lists. Then:
 
 ```sh
 server/scripts/prepare-deployment --inventory /private/tmp/usuals-inventory.json --oidc-inventory /private/tmp/usuals-identity.json --local-accounts --output /private/tmp/usuals-deploy-configured

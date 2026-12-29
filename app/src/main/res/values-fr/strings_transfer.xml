@@ -13,8 +13,8 @@
     <string name="transfer_move_question">Déplacer « %1$s » de « %2$s » vers « %3$s » ?</string>
     <string name="transfer_copy_question">Copier « %1$s » de « %2$s » vers « %3$s » ?</string>
     <string name="transfer_unnamed_list">Liste de courses</string>
-    <string name="transfer_copied">Article copié</string>
-    <string name="transfer_moved">Article déplacé</string>
+    <string name="transfer_copied">Copié vers : %1$s</string>
+    <string name="transfer_moved">Déplacé vers : %1$s</string>
     <string name="transfer_source_changed">L’article ou la liste a changé. Rouvrez l’article pour réessayer.</string>
     <string name="transfer_destination_unavailable">Cette destination n’est plus disponible. Choisissez une autre liste.</string>
     <string name="transfer_source_kept">L’original a été conservé car le transfert n’a pas pu être confirmé. Une copie peut rester dans la liste de destination.</string>

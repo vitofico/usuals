@@ -15,6 +15,9 @@
     <string name="pack_remove_item">Remove from pack</string>
     <string name="pack_add_item">Add item</string>
     <string name="pack_failed">Could not save these changes. Try again.</string>
+    <string name="pack_list_too_long">This list has more than %1$d items, too many for one pack.</string>
+    <string name="pack_limit_packs">This device already keeps %1$d packs, the most it can hold. Delete one, then save again.</string>
+    <string name="pack_limit_items">The packs on this device would hold more than %1$d items together. Remove some items or delete a pack, then save again.</string>
     <string name="pack_add_selected">Add selected</string>
     <string name="pack_save">Save</string>
     <string name="pack_cancel">Cancel</string>

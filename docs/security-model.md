@@ -74,7 +74,7 @@ With lookup off, scanning makes no request and offers manual naming. The list
 and purchase history are never sent to Open Food Facts. The product cache is
 local, separate from shopping history, and never included in a shopping-data
 JSON export. Direct database device transfer can carry the local cache to the
-receiving phone. Product details show saved data immediately, including when
+receiving phone. Signing out empties it. Product details show saved data immediately, including when
 lookup is off. Only consented reads refresh it; failures retain saved data with
 a visible error and saved date. While lookup is on, list rows show cached grades
 and allergen flags read from that cache only; they never trigger a request. The

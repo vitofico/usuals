@@ -2,6 +2,7 @@ package io.theficos.usuals.ui.list
 
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.dp
 import com.google.common.truth.Truth.assertThat
 import io.theficos.usuals.model.ItemId
 import io.theficos.usuals.model.MeasureUnit
@@ -28,6 +29,7 @@ class ItemTransferUiTest {
         } }
         compose.onNodeWithText("Weekend").assertExists()
         compose.onNodeWithText("Old list").assertDoesNotExist()
+        compose.onNodeWithText("Weekend").assertHeightIsAtLeast(48.dp)
         compose.onNodeWithText("Copy").performClick()
         compose.onNodeWithText("Copy “Milk” from “Groceries” to “Weekend”?").assertExists()
         compose.onAllNodesWithText("Copy").onLast().performClick()
@@ -71,5 +73,11 @@ class ItemTransferUiTest {
         compose.onNodeWithText("More actions").performScrollTo().performClick()
         compose.onNodeWithText("Move or copy to another list").performScrollTo().assertIsEnabled().performClick()
         assertThat(transferred).isTrue()
+    }
+
+    @Test fun `a transfer in progress shows that it is working`() {
+        compose.setContent { UsualsTheme { TransferItemDialog(row, source, directory, true, { _, _ -> }, {}) } }
+        compose.onNode(hasProgressBarRangeInfo(androidx.compose.ui.semantics.ProgressBarRangeInfo.Indeterminate)).assertExists()
+        compose.onNodeWithText("Cancel").assertIsNotEnabled()
     }
 }

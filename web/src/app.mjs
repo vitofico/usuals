@@ -1,4 +1,4 @@
-import { aisleOrder, downloadPurchases, ShoppingBaseline } from "./shopping-tools.mjs";
+import { aisleOrder, downloadPurchases, ShoppingSession } from "./shopping-tools.mjs";
 import { CaptureRequests, CheckQueue, checkoutScope, completion } from "./shopping-actions.mjs";
 import { collectVariants, saveVariant } from "./capture-variants.mjs";
 import { units } from "./units.mjs";
@@ -6,33 +6,39 @@ import { importSender } from "./import-session.mjs";
 import { accountDialogs } from "./account-dialogs.mjs";
 import { occasionPacksDialog } from "./occasion-packs-dialog.mjs";
 import { requireThat, hash } from "./wire.mjs";
-import { RunScope, request } from "./client.mjs";
+import { RunScope, request, problemKey as errorKey } from "./client.mjs";
 import { ListStore, ListFeed, ListsApi, access, archivedAction, arrange, problem } from "./lists.mjs";
 import { rows as listRows, isChecked, intent, canonical, check, edit, rename, finish, undo, decimal } from "./intents.mjs";
 import { normalize } from "./identity.mjs";
 import { listColors, listColor, colorChange } from "./list-colors.mjs";
-import { DAY, itemKey, preferenceKey, preferenceKeys, historyTrips, reviewCandidates, addAgain, unchangedRow, guardedRemoval, ShoppingChoices, localShoppingRecords } from "./shopping.mjs";
+import { DAY, itemKey, preferenceKey, preferenceKeys, historyTrips, reviewCandidates, addAgain, unchangedRow, guardedRemoval, suggestionNames, ShoppingChoices, localShoppingRecords } from "./shopping.mjs";
 import { deleteShopDialog } from "./history-delete.mjs";
 import { shoppingStatsSection } from "./shopping-stats.mjs";
 import { palettes, readPalette, writePalette, backgroundStyles, readBackgroundStyle, writeBackgroundStyle, readCompactMode, writeCompactMode } from "./appearance.mjs";
 import { BrowserActivity, NotificationChoices } from "./notifications.mjs";
+import { ScreenAwake, readKeepAwake, writeKeepAwake } from "./keep-awake.mjs";
 import { tutorialCompleted, completeTutorial } from "./tutorial.mjs";
 import { WhatsNewStatus, compactModeUpdate, latestUpdate } from "./whats-new.mjs";
 import { qrMatrix } from "./qr.mjs";
 import { connectLink, connectAppLink, parseConnectLink, connectionCode } from "./connect.mjs";
 import { importDialog } from "./import-dialog.mjs";
 import { forgetLegacyVault } from "./legacy.mjs";
-import { DialogFocus, DialogCancellation } from "./dialog-focus.mjs";
+import { DialogFocus, DialogCancellation, keepFocus, markInvalid } from "./dialog-focus.mjs";
 import { invitationToken, InvitationsApi } from "./invitations.mjs";
 import { icon } from "./icons.mjs";
 import { categories, categoryClassifier, groupByCategory } from "./categories.mjs";
 import { sharedLine } from "./import.mjs";
 import { utteranceParser } from "./utterance.mjs";
-import { accountName, accountLogin } from "./account-identity.mjs";
+import { accountName, accountLogin, signInProblem } from "./account-identity.mjs";
 
 forgetLegacyVault();
 let pendingInvitationToken = invitationToken(location), invitation = null;
 if (location.pathname === "/join") history.replaceState(null, "", "/join");
+let signInFailure = signInProblem(location.href);
+if (new URL(location.href).searchParams.has("signin")) {
+  const url = new URL(location.href); url.searchParams.delete("signin");
+  history.replaceState(null, "", url);
+}
 const ticketPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 // A phone without a signed-in computer nearby opens /?connect=<ticket>; the ticket waits in this tab through sign-in.
 let pendingConnectionId = null, connectionDone = false;
@@ -51,9 +57,14 @@ const $ = (id) => document.getElementById(id);
 function localStore() {
   try { return localStorage; } catch { return null; }
 }
+function tabStore() {
+  try { return sessionStorage; } catch { return null; }
+}
 let palette = readPalette(localStore());
 let backgroundStyle = readBackgroundStyle(localStore());
 let compactMode = readCompactMode(localStore());
+let keepAwake = readKeepAwake(localStore());
+const screenAwake = new ScreenAwake(navigator.wakeLock);
 const whatsNewStatus = new WhatsNewStatus(localStore());
 let whatsNewReturnView = "list";
 document.documentElement.dataset.compactList = String(compactMode);
@@ -70,10 +81,10 @@ let uiScope = new RunScope();
 const api = (path, options = {}) => request(path, { ...options, scope: uiScope });
 let importResources = null, instanceRequest = null;
 function instanceInfo() {
-  return instanceRequest ??= api("/v1/instance").catch(() => { instanceRequest = null; return { ai: false }; });
+  return instanceRequest ??= api("/v1/instance").catch(error => { instanceRequest = null; throw error; });
 }
 function loadImportResources() {
-  if (!importResources) importResources = Promise.all([languagePacks(), api("/model-origins.json"), instanceInfo()])
+  if (!importResources) importResources = Promise.all([languagePacks(), api("/model-origins.json")])
     .catch(error => { importResources = null; throw error; });
   return importResources;
 }
@@ -87,6 +98,8 @@ let localeNames = {}, availableLocales = ["en"],
   selected = null,
   generation = 0,
   busy = false,
+  people = null,
+  connectionFailedAt = 0,
   dialogCleanup = null,
   dialogRefresh = null,
   store = null,
@@ -129,22 +142,34 @@ function el(tag, attributes = {}, ...children) {
 const button = (label, action, kind = "secondary", attributes = {}) =>
   el("button", { type: "button", class: kind, onclick: action, ...attributes }, label);
 const replace = (node, ...children) => node.replaceChildren(...children.flat().filter((child) => child != null));
+const actionLabel = (action, name) => ({ "aria-label": t("actionFor", { action, name }) });
+const problemKey = (error) => errorKey(error, dictionary);
+const pageTitle = (name) => { document.title = name ? `${name} · Usuals` : "Usuals"; };
 const paragraph = (key, kind = "lede", values = {}) => el("p", { class: kind }, t(key, values));
 const brandCollage = (kind = "", artwork = null) => el("div", {
   class: `brand-collage ${kind}`, "data-artwork": artwork, "aria-hidden": "true",
 },
   ...["secondary", "tertiary", "paper", "primary"].map((role) => el("span", { class: `collage-${role}` })));
-const loadingAppearance = () => el("div", { class: "loading-appearance", role: "status" },
-  brandCollage("loading-collage"), paragraph("loading", "helper"));
-/** `action` is an optional [label, handler] pair, such as Undo. */
+const loadingAppearance = (key = "loading") => el("div", { class: "loading-appearance", role: "status" },
+  brandCollage("loading-collage"), paragraph(key, "helper"));
+/**
+ * `action` is an optional [label, handler] pair, such as Undo. An open dialog covers the page and makes it inert,
+ * so the notice moves into it, and closeDialog returns it.
+ */
 function notice(key, error = false, values = {}, action = null) {
-  const node = $("notice");
-  node.replaceChildren(t(key, values), ...(action ? [" ", button(action[0], action[1], "text-button")] : []));
+  const node = $("notice"), dialog = $("dialog");
+  if (dialog.open) dialog.prepend(node);
+  node.replaceChildren(t(key, values), ...(action ? [" ", button(action[0], action[1], "text-button")] : []),
+    " ", button(t("notificationDismiss"), clearNotice, "text-button"));
   node.classList.toggle("error", error);
   node.hidden = false;
+  connectionFailedAt = 0;
+  failureShown = error;
+  if (!error) failureUnread = false;
 }
 function clearNotice() {
   $("notice").hidden = true;
+  failureShown = failureUnread = false;
 }
 function failure(error) {
   if (error?.name === "AbortError" || error?.code === "locked") return;
@@ -152,11 +177,27 @@ function failure(error) {
     signedOut();
     return;
   }
-  notice(dictionary[error?.code] ? error.code : "serverUnavailable", true);
+  const key = problemKey(error);
+  notice(key, true);
+  if (["serverUnavailable", "unavailable"].includes(key)) connectionFailedAt = performance.now();
 }
-async function act(action, { rerender = true } = {}) {
-  if (busy) return;
+/** A read that worked settles an earlier connection error. A list read that was already waiting must not wipe it unread. */
+function connectionWorks() {
+  if (connectionFailedAt && performance.now() - connectionFailedAt > 4000) { clearNotice(); connectionFailedAt = 0; }
+}
+const waiting = [];
+// Whether this action showed an error, and whether one before it in the queue did: a success now must not take that away unread.
+let failureShown = false, failureUnread = false;
+/**
+ * One action at a time. `queue` is for an action whose form is closed or disabled by now: it waits for its turn.
+ * A press on a button that stays in place is ignored instead, so pressing twice never does something twice.
+ */
+async function act(action, { rerender = true, queue = false, afterFailure = false } = {}) {
+  if (busy) return queue ? new Promise(resolve => { waiting.push(afterFailure => resolve(act(action, { rerender, afterFailure }))); }) : undefined;
   busy = true;
+  failureShown = false;
+  failureUnread = afterFailure;
+  if (!failureUnread && $("notice").parentElement === $("dialog")) clearNotice();
   const own = generation;
   try {
     await action();
@@ -164,25 +205,63 @@ async function act(action, { rerender = true } = {}) {
   } catch (error) {
     if (own === generation) failure(error);
   } finally {
-    if (own === generation) busy = false;
+    if (own === generation) {
+      const unread = failureShown || failureUnread;
+      busy = failureUnread = false;
+      waiting.shift()?.(unread);
+    }
   }
+}
+/** Sends an open form with its controls off. It closes once `save` is done; false or an error leaves it open with its text. */
+function saveForm(form, error, save) {
+  const restoreFocus = keepFocus(form);
+  const controls = [...form.querySelectorAll("input, textarea, select, button")].filter(node => !node.disabled);
+  error.textContent = "";
+  form.setAttribute("aria-busy", "true");
+  controls.forEach(node => { node.disabled = true; });
+  return act(async () => {
+    try {
+      if (await save() !== false && form.isConnected) closeDialog();
+    } catch (issue) {
+      if (!form.isConnected || issue?.code === "unauthenticated") throw issue;
+      error.textContent = t(problemKey(issue));
+    } finally {
+      form.removeAttribute("aria-busy");
+      controls.forEach(node => { node.disabled = false; });
+      restoreFocus();
+    }
+  }, { queue: true });
 }
 function setSync(state) {
   syncState = state;
   for (const node of document.querySelectorAll("[data-sync-status]")) {
-    const label = account && state ? t(state) : t("synced");
     node.querySelector(".sync-glyph").replaceChildren(syncIcon(state));
-    node.setAttribute("aria-label", `${t("syncDetails")}: ${label}`);
-    node.title = label;
+    node.setAttribute("aria-label", account ? `${t("syncDetails")}: ${syncText()}` : t("syncDetails"));
+    node.title = account ? syncText() : "";
     node.disabled = !account;
     node.dataset.syncState = state;
   }
-  for (const node of document.querySelectorAll("[data-sync-details]")) node.textContent = t(state || "synced");
+  for (const node of document.querySelectorAll("[data-sync-details]")) node.textContent = syncText();
+  const again = $("sync-retry");
+  if (again) {
+    const held = again === document.activeElement;
+    again.hidden = state !== "offline";
+    if (held && again.hidden) again.nextElementSibling.focus();
+  }
 }
+/** Reads at once instead of waiting out the pause after a failed read. */
+function retrySync() {
+  setSync("syncing");
+  feed.nudge();
+  if (screen === "lists" && listsMissing()) renderLists();
+}
+// Until the first list has been read there is nothing to call up to date.
+const syncText = () => t(syncState || "syncing");
 const syncIcon = (state) => icon(state === "synced" ? "check" : state === "offline" ? "offline" : "sync");
 function startLists() {
   notificationChoices = new NotificationChoices(localStore(), account.user.id);
   activity = new BrowserActivity(notificationChoices);
+  session = new ShoppingSession(tabStore(), account.user.id);
   store = new ListStore();
   lists = new ListsApi({ store, csrf: () => account.csrfToken, transport: api });
   feed = new ListFeed({
@@ -196,9 +275,16 @@ function startLists() {
       const summary = activity.consume(page, { lists: store.lists, live, selected: screen === "lists" ? selected : null, visible: !document.hidden });
       if (summary.items || summary.shops) showActivity(summary);
     },
-    onStatus: setSync, onDisplayError: () => notice("displayError", true),
+    onStatus: (state) => {
+      const changed = state !== syncState;
+      setSync(state);
+      if (state === "synced") connectionWorks();
+      if (changed && screen === "lists" && listsMissing()) renderLists();
+    },
+    onDisplayError: (error) => { console.error(error); notice("displayError", true); },
     onSignedOut: () => signedOut(),
   });
+  setSync("syncing");
   feed.start();
 }
 /** Ends everything that belongs to the signed-in account: its lists, its requests and any open dialog. */
@@ -207,14 +293,17 @@ async function leaveAccount(message = null) {
   feed?.stop();
   uiScope.stop();
   uiScope = new RunScope();
-  store = lists = feed = selected = notificationChoices = activity = null;
+  store = lists = feed = selected = notificationChoices = activity = session = null;
+  ShoppingSession.forget(tabStore());
   clearActivity();
   lastFinish = null; checks = new CheckQueue(); captureRequests.clear(); variants.clear();
+  additions = 0; guardUnload();
   captureInput.value = ""; captureScope = null; pickedOpen.clear();
-  shoppingModes.clear(); storeFilters.clear(); reviewProgress = null;
+  reviewProgress = null;
   account = null;
   if (invitation && invitation.state !== "none") invitation = { state: "signin" };
-  busy = false;
+  busy = false; waiting.length = 0;
+  people = null;
   view = "list";
   closeDialog();
   setSync("");
@@ -223,7 +312,7 @@ async function leaveAccount(message = null) {
 }
 const signedOut = () => leaveAccount("unauthenticated").catch(() => {});
 function title(main, subtitle, extra = null) {
-  return el("section", { class: "hero" }, el("div", {}, el("h1", {}, t(main)), paragraph(subtitle)), extra);
+  return el("section", { class: "hero" }, el("div", {}, el("h1", { tabindex: -1 }, t(main)), paragraph(subtitle)), extra);
 }
 const dialogFocus = new DialogFocus(), dialogCancellation = new DialogCancellation();
 function openDialog(content, cleanup = null, refresh = null, cancel = null) {
@@ -254,6 +343,7 @@ function closeDialog(restoreFocus = true) {
   cleanup?.();
   $("dialog").close();
   $("dialog-content").replaceChildren();
+  if ($("notice").parentElement === $("dialog")) document.querySelector(".topbar").after($("notice"));
   if (restoreFocus) {
     const fallback = screen === "lists" && captureInput.isConnected ? captureInput : document.querySelector(".nav-button.active");
     dialogFocus.restore(fallback, selected);
@@ -303,7 +393,7 @@ function messageDialog(head, description, confirm, values = {}, cancel = closeDi
     onsubmit: (event) => {
       event.preventDefault();
       closeDialog();
-      act(confirm);
+      act(confirm, { queue: true });
     },
   },
   el("h2", {}, t(head, values)),
@@ -312,15 +402,17 @@ function messageDialog(head, description, confirm, values = {}, cancel = closeDi
     button(t("cancel"), cancel),
     el("button", { type: "submit", class: "primary" }, t("confirm")))), null, null, cancel);
 }
+// Without a limit a stalled connection would leave the start screen waiting for good, with no way to try again.
+const startupFetch = (path, cache) =>
+  fetch(path, { credentials: "same-origin", cache, redirect: "error", signal: AbortSignal.timeout(15000) });
 async function localeLoad(language, active = () => true) {
-  const response = await fetch(`/locales/${language}.json`, { credentials: "same-origin", cache: "no-cache", redirect: "error" });
+  const response = await startupFetch(`/locales/${language}.json`, "no-cache");
   requireThat(response.ok);
   const next = await response.json();
   if (!active()) return;
   dictionary = next;
   locale = language;
   document.documentElement.lang = language;
-  document.title = "Usuals";
   for (const n of document.querySelectorAll("[data-i18n]")) n.textContent = t(n.dataset.i18n);
   for (const n of document.querySelectorAll("[data-i18n-label]")) n.setAttribute("aria-label", t(n.dataset.i18nLabel));
   $("navigation").setAttribute("aria-label", t("navigation"));
@@ -347,8 +439,11 @@ function preferencesDialog() {
       button(`${t("language")} · ${locale.toUpperCase()}`, languageDialog),
       button(t("tutorialReplay"), tutorialDialog),
       canOpenWhatsNew ? button([t("whatsNewTitle"), unread ? el("span", { class: "whats-new-dot", "aria-hidden": "true" }) : null], () => {
-        if (view !== "whats-new") whatsNewReturnView = view;
-        view = "whats-new";
+        if (view !== "whats-new") {
+          whatsNewReturnView = view;
+          view = "whats-new";
+          saveNavigation();
+        }
         closeDialog(false);
         clearNotice();
         render().then(() => $("whats-new-heading")?.focus()).catch(failure);
@@ -367,10 +462,12 @@ function renderWhatsNew() {
   whatsNewStatus.markSeen(latestUpdate);
   const back = button(`← ${t("quietPreferences")}`, () => {
     view = whatsNewReturnView;
+    saveNavigation();
     render().then(() => { $("preferences").focus(); preferencesDialog(); }).catch(failure);
   }, "text-button");
   const findCompact = button(t("whatsNewCompactAction"), () => {
     view = "list";
+    saveNavigation();
     render().then(() => {
       const menuButton = $("list-menu-button");
       if (menuButton) {
@@ -383,10 +480,12 @@ function renderWhatsNew() {
     group ? el("h2", { class: "eyebrow" }, t(group)) : null, el("h3", {}, t(titleKey)), paragraph(body, "helper"), action);
   $("content").replaceChildren(el("div", { class: "whats-new-page" },
     back, el("h1", { id: "whats-new-heading", tabindex: "-1" }, t("whatsNewTitle")),
-    entry("whatsNewLatest", "whatsNewStoreTitle", "whatsNewStoreBody"),
+    entry("whatsNewLatest", "whatsNewMeasuresTitle", "whatsNewMeasuresBody"),
+    entry(null, "whatsNewAwakeTitle", "whatsNewAwakeBody"),
+    entry("whatsNewEarlier", "whatsNewStoreTitle", "whatsNewStoreBody"),
     entry(null, "whatsNewAmountTitle", "whatsNewAmountBody"),
     entry(null, "whatsNewVariantsTitle", "whatsNewVariantsBody"),
-    entry("whatsNewEarlier", "whatsNewAegeanTitle", "whatsNewAegeanBody"),
+    entry(null, "whatsNewAegeanTitle", "whatsNewAegeanBody"),
     entry(null, "whatsNewArtworkTitle", "whatsNewArtworkBody"),
     entry(null, "whatsNewAubergineTitle", "whatsNewAubergineBody"),
     entry(null, "whatsNewCompactTitle", "whatsNewCompactBody", findCompact),
@@ -436,17 +535,18 @@ async function languageDialog() {
     const catalogs = availableLocales.map(code => [code, localeNames[code] ?? new Intl.DisplayNames([code], { type: "language" }).of(code)]);
     if (own !== generation) return;
     openDialog(el("div", {}, el("h2", {}, t("language")),
-      el("div", { class: "locale-options" }, catalogs.map(([code, name]) => button(name, async event => {
+      el("div", { class: "locale-options" }, catalogs.map(([code, name]) => button([name, code === locale ? el("span", { "aria-hidden": "true" }, " ✓") : null], async event => {
         const node = event.currentTarget, token = ++request;
         const active = () => node.isConnected && own === generation && request === token;
         try {
           await localeLoad(code, active);
           if (!active()) return;
           try { localStorage.setItem("usuals-language", code); } catch {}
+          clearNotice();
           closeDialog();
           await render();
         } catch (e) { if (active()) failure(e); }
-      }, code === locale ? "primary" : "secondary"))),
+      }, code === locale ? "primary" : "secondary", { lang: code, "aria-pressed": code === locale }))),
       el("div", { class: "button-row" }, button(t("close"), closeDialog))));
   } catch (error) {
     if (own === generation) failure(error);
@@ -514,6 +614,7 @@ async function loadAccount() {
       else throw error;
     }
   }
+  if (!account) ShoppingSession.forget(tabStore());
   if (account && !feed) startLists();
   await render();
 }
@@ -533,7 +634,10 @@ async function render() {
   if (view === "admin" && !account?.user.admin) view = "list";
   const own = generation;
   screen = null;
+  if (view !== "admin") people = null;
+  holdScreen();
   setSync(syncState);
+  pageTitle();
   $("main").dataset.view = view;
   $("section-label").textContent = t(view === "admin" ? "admin" : view === "account" ? "account" : view === "whats-new" ? "whatsNewTitle" : "lists");
   const accountButton = document.querySelector('[data-view="account"]');
@@ -550,10 +654,10 @@ async function render() {
     if (n.dataset.view === view) n.setAttribute("aria-current", "page");
     else n.removeAttribute("aria-current");
   }
-  let adminButton = document.querySelector('[data-view="admin"]');
+  let adminButton = document.querySelector('.nav-button[data-view="admin"]');
   if (account?.user.admin && !adminButton) {
-    adminButton = el("button", { type: "button", class: "nav-button", "data-view": "admin", "data-i18n": "admin" },
-      el("span", { class: "nav-icon" }, "✧"), t("admin"));
+    adminButton = el("button", { type: "button", class: "nav-button", "data-view": "admin" },
+      el("span", { class: "nav-icon", "aria-hidden": "true" }, "✧"), el("span", { "data-i18n": "admin" }, t("admin")));
     $("navigation").append(adminButton);
   }
   if (!account?.user.admin) adminButton?.remove();
@@ -575,11 +679,12 @@ async function render() {
     await renderConnectionApproval(own, pendingConnectionId);
     return;
   }
-  if (view === "whats-new") return renderWhatsNew();
+  if (view === "whats-new") { pageTitle(t("whatsNewTitle")); return renderWhatsNew(); }
   if (!account) {
     $("content").replaceChildren(welcome());
     return;
   }
+  if (view !== "list") pageTitle(t(view));
   if (view === "account") return renderAccount(own);
   if (view === "admin") return renderAdmin(own);
   screen = "lists";
@@ -625,6 +730,21 @@ function invitationLanding() {
 }
 // The capture field survives re-rendering, so a change arriving from the phone never eats what is being typed.
 const captureInput = el("input", { id: "capture-name", type: "text", maxlength: 1000, autocomplete: "off", required: true });
+const captureLabel = el("label", { for: captureInput.id, class: "visually-hidden" }), captureSubmit = el("button", { type: "submit" });
+const captureForm = el("form", { class: "capture" }, captureLabel, captureInput, captureSubmit);
+const listPaper = el("section", { class: "paper list-paper" }), listColumn = el("div", {}, listPaper), listLayout = el("div", { class: "list-layout" }, listColumn);
+/**
+ * Replaces everything in `parent` except `kept`. Taking the capture field off the page, even to put it straight back,
+ * ends the word a phone keyboard is composing and can close the keyboard, so nothing around the field may be rebuilt.
+ */
+function replaceAround(parent, kept, before, after) {
+  const nodes = (list) => list.flat().filter((node) => node != null);
+  if (kept.parentNode !== parent) { parent.replaceChildren(...nodes(before), kept, ...nodes(after)); return; }
+  while (kept.previousSibling) kept.previousSibling.remove();
+  while (kept.nextSibling) kept.nextSibling.remove();
+  kept.before(...nodes(before));
+  kept.after(...nodes(after));
+}
 // Whether the Archived area is open survives re-rendering too.
 let archivedOpen = false;
 const pickedOpen = new Map();
@@ -632,7 +752,18 @@ const captureRequests = new CaptureRequests();
 const variants = new Map();
 let captureScope = null, lastFinish = null, checks = new CheckQueue();
 let reviewProgress = null;
-const shoppingModes = new Map(), storeFilters = new Map();
+let session = null;
+// Additions from the moment they leave the field, including those that wait for an earlier action.
+let additions = 0;
+// An addition to a list that was deleted, archived or is no longer shared cannot be retried, so it holds nothing back.
+const unsent = () => additions > 0 || checks.sending ||
+  captureRequests.unsettled((id) => store?.lists.has(id) && !store.lists.get(id).archived);
+const keepPage = (event) => { if (unsent()) { event.preventDefault(); event.returnValue = true; } };
+/** Unsent ticks and additions live in this page only. The listener is there only while some exist, as it slows down navigation. */
+function guardUnload() {
+  window[unsent() ? "addEventListener" : "removeEventListener"]("beforeunload", keepPage);
+}
+const holdScreen = () => screenAwake.want(keepAwake && !!account && view === "list" && !!session?.baseline(selected));
 const choices = (id) => new ShoppingChoices(localStore(), `${account.user.id}:${id}`);
 function pausedKeys(id) {
   const aliases = store.lists.get(id)?.projection.aliases ?? {};
@@ -640,8 +771,9 @@ function pausedKeys(id) {
 }
 function toggleShopping(id) {
   clearNotice();
-  if (shoppingModes.has(id)) shoppingModes.delete(id); else shoppingModes.set(id, new ShoppingBaseline(listRows(store.lists.get(id).projection)));
-  closeDialog(); render().catch(failure);
+  if (session.baseline(id)) session.stop(id); else session.start(id, listRows(store.lists.get(id).projection));
+  if ($("dialog").open) closeDialog();
+  render().catch(failure);
 }
 function archivedRow(list) {
   const values = { name: listName(list) };
@@ -650,82 +782,98 @@ function archivedRow(list) {
       archivedAction(list) === "leave" ? el("div", { class: "item-meta" }, t("archivedByOwner")) : null),
     archivedAction(list) === "leave"
       ? button(t("leaveList"), () => messageDialog("leaveListTitle", "leaveListText", () => lists.leave(list.id, account.user.id), values),
-        "danger", { "aria-label": t("leaveListName", values) })
+        "danger", { id: "archived-" + list.id, "aria-label": t("leaveListName", values) })
       : button(t("restoreList"), () => act(async () => { await lists.archive(list.id, false); selected = list.id; if ($("dialog").open) closeDialog(); }),
-        "secondary", { "aria-label": t("restoreListName", values) }));
+        "secondary", { id: "archived-" + list.id, "aria-label": t("restoreListName", values) }));
 }
 function archivedArea(archived) {
   if (!archived.length) return null;
   return el("section", { class: "paper archived" },
     el("details", { open: archivedOpen || null, ontoggle: (event) => { archivedOpen = event.target.open; } },
-      el("summary", {}, t("archivedLists", { count: archived.length })),
+      el("summary", { id: "archived-summary" }, t("archivedLists", { count: archived.length })),
       el("ul", { class: "items" }, archived.map(archivedRow))));
 }
 function syncDetails() {
   openDialog(el("div", {}, el("h2", {}, t("syncDetails")),
-    el("p", { "data-sync-details": "", role: "status" }, t(syncState || "synced")), paragraph("serverHeld", "helper"),
-    el("div", { class: "button-row" }, button(t("close"), closeDialog))));
+    el("p", { "data-sync-details": "", role: "status" }, syncText()), paragraph("serverHeld", "helper"),
+    el("div", { class: "button-row" },
+      button(t("retry"), retrySync, "secondary", { id: "sync-retry", hidden: syncState === "offline" ? null : "" }),
+      button(t("close"), closeDialog))));
 }
 $("sync-status").addEventListener("click", syncDetails);
 function listSyncLabel() {
-  return el("button", { type: "button", class: "sync-status list-sync", "data-sync-status": "", "data-sync-state": syncState,
-    "aria-haspopup": "dialog", "aria-label": `${t("syncDetails")}: ${t(syncState || "synced")}`, onclick: syncDetails }, el("span", { class: "sync-glyph", "aria-hidden": "true" }, syncIcon(syncState)));
+  return el("button", { type: "button", class: "sync-status list-sync", id: "list-sync", "data-sync-status": "", "data-sync-state": syncState,
+    "aria-haspopup": "dialog", "aria-label": `${t("syncDetails")}: ${syncText()}`, onclick: syncDetails }, el("span", { class: "sync-glyph", "aria-hidden": "true" }, syncIcon(syncState)));
 }
+const listsMissing = () => !store.cursor || (store.hasMore && selected && !store.lists.has(selected));
+/** Draws the lists again and keeps the focus on the same control, or near it when that control is gone. */
 function renderLists() {
-  const focusId = document.activeElement?.id;
-  const priorChecks = [...document.querySelectorAll("button.check")].map(node => node.id);
-  if (!store.cursor || (store.hasMore && selected && !store.lists.has(selected))) {
-    $("content").replaceChildren(title("listTitle", "listSubtitle"), listSyncLabel(), loadingAppearance());
+  const held = document.activeElement, inside = $("content").contains(held);
+  const previousIndex = [...document.querySelectorAll("button.check")].indexOf(held);
+  drawLists();
+  if (!inside || $("content").contains(document.activeElement)) return;
+  const usable = node => node && !node.disabled && !node.hidden &&
+    !(node.localName === "summary" ? node.parentElement.parentElement : node).closest("details:not([open])");
+  const boxes = previousIndex < 0 ? [] : [...document.querySelectorAll("button.check")].filter(usable);
+  const same = held.id ? $(held.id) : null;
+  const next = usable(same) ? same : boxes[Math.min(previousIndex, boxes.length - 1)] ?? $("list-switcher") ?? $("content").querySelector("h1");
+  next?.focus({ preventScroll: true });
+}
+function drawLists() {
+  if (listsMissing()) {
+    $("content").replaceChildren(title("listTitle", "listSubtitle"), listSyncLabel(), syncState !== "offline" ? loadingAppearance() :
+      el("section", { class: "paper empty" }, el("p", { role: "alert" }, t("serverUnavailable")), button(t("retry"), retrySync, "primary")));
     return;
   }
   const { active, archived, selected: shown } = arrange(store.lists.values(), selected, listName, locale);
   selected = shown;
+  holdScreen();
   if (reviewProgress?.listId !== shown) reviewProgress = null;
   if (new URL(location.href).searchParams.get("list") !== selected) saveNavigation(true);
   if (!active.length) {
+    pageTitle(t("lists"));
     $("content").replaceChildren(title("listTitle", "listSubtitle"), listSyncLabel(), el("div", {},
       el("section", { class: "paper empty" },
         brandCollage("empty-collage"),
         ...(archived.length ? [paragraph("allListsArchived")] : [el("h2", {}, t("firstListTitle")), paragraph("firstListText")]),
-        button(t("newList"), newListDialog, "primary")),
+        button(t("newList"), newListDialog, "primary", { id: "new-list" })),
       archivedArea(archived)));
     return;
   }
-  const list = store.lists.get(selected), id = list.id, allItems = listRows(list.projection),
-    items = allItems.filter((row) => !storeFilters.get(id) || row.facts.store === storeFilters.get(id)),
+  const list = store.lists.get(selected), id = list.id, allItems = listRows(list.projection), filter = session.store(id),
+    items = allItems.filter((row) => !filter || row.facts.store === filter),
     needed = items.filter((r) => !isChecked(r)), picked = items.filter(isChecked);
-  const shopping = shoppingModes.has(id);
-  const baseline = shoppingModes.get(id);
-  for (const row of picked) baseline?.mark(row);
+  pageTitle(listName(list));
+  session.mark(id, picked);
+  const baseline = session.baseline(id), shopping = !!baseline;
   const late = baseline?.additions(needed) ?? [];
-  const order = storeFilters.get(id) ? aisleOrder(choices(id).read().routes, storeFilters.get(id)) : categories;
+  const order = filter ? aisleOrder(choices(id).read().routes, filter) : categories;
   $("main").dataset.shopping = String(shopping);
+  const uncertain = captureRequests.pending(id);
   if (captureScope !== id) {
     captureScope = id;
-    captureInput.value = captureRequests.pending(id) ?? "";
+    captureInput.value = uncertain.at(-1) ?? "";
   }
-  const focused = document.activeElement === captureInput;
-  captureInput.placeholder = t("addPlaceholder");
+  captureInput.placeholder = captureLabel.textContent = t("addPlaceholder");
   captureInput.setAttribute("aria-label", t("addPlaceholder"));
-  const uncertain = captureRequests.pending(id);
-  const submit = el("button", { type: "submit" });
-  const retry = button(t("retryCapture"), () => addText(captureRequests.pending(id)));
+  const retries = uncertain.map((text, index) => button(t("retryCapture"), () => addText(text), "secondary",
+    { id: "capture-retry-" + index, ...actionLabel(t("retryCapture"), text) }));
   const updateSubmit = () => {
-    const same = !!uncertain && captureInput.value.trim() === uncertain;
-    submit.setAttribute("aria-label", t(same ? "retryCapture" : "add"));
-    submit.textContent = t(same ? "retryCapture" : "quietAdd");
-    retry.hidden = same;
+    const same = uncertain.includes(captureInput.value.trim());
+    captureSubmit.setAttribute("aria-label", t(same ? "retryCapture" : "add"));
+    captureSubmit.textContent = t(same ? "retryCapture" : "quietAdd");
+    retries.forEach((retry, index) => { retry.hidden = captureInput.value.trim() === uncertain[index]; });
   };
   captureInput.oninput = updateSubmit;
   updateSubmit();
-  const capture = el("form", { class: "capture", onsubmit: event => {
+  captureForm.onsubmit = event => {
     event.preventDefault();
     addText(captureInput.value.trim());
-  } }, el("label", { for: captureInput.id, class: "visually-hidden" }, t("addPlaceholder")),
-    captureInput, submit);
+  };
   function addText(text) {
     if (!text) return;
-    if (busy) return;
+    const editing = captureInput.value.trim() === text;
+    if (busy && !editing) return;
     if (!parseCapture) {
       notice("captureWaiting");
       const own = generation;
@@ -744,22 +892,24 @@ function renderLists() {
     }
     const remainder = rejected.join(", ");
     const own = generation;
-    const editing = captureInput.value.trim() === text;
     if (editing) captureInput.value = remainder;
-    if (uncertain) {
-      retry.disabled = true;
-      capture.parentNode?.querySelector(".capture-request-retry")?.setAttribute("hidden", "");
-    }
+    $("announcement").textContent = "";
+    additions++;
+    guardUnload();
     act(async () => {
       try {
         const current = store.lists.get(id);
         requireThat(current, "not_found");
-        const reply = await captureRequests.send(lists, current, text, items, Date.now());
+        const retried = captureRequests.pending(id).includes(text);
+        const sent = captureRequests.send(lists, current, text, items, Date.now());
+        if (retried && selected === id && screen === "lists") renderLists();
+        const reply = await sent;
         if (generation !== own) return;
         const ordinary = collectVariants(variants, reply);
         if (selected === id) {
           report(ordinary);
           if (remainder && !problem(ordinary)) notice("captureIncomplete", true);
+          if (reply.added.length) reportAdded(id, reply, !remainder && !problem(ordinary));
         }
       } catch (error) {
         if (generation === own && selected === id) {
@@ -767,8 +917,10 @@ function renderLists() {
           if (screen === "lists") renderLists();
         }
         throw error;
+      } finally {
+        if (generation === own) { additions--; guardUnload(); }
       }
-    });
+    }, { queue: editing });
   }
   const section = (label, rows, category = null) => {
     const heading = `section-${category ?? "needed"}`;
@@ -793,33 +945,41 @@ function renderLists() {
   const totalPicked = allItems.filter(isChecked).length;
   const pickedSection = totalPicked ? el("section", { class: "picked-section" },
     !picked.length ? null : el("details", { open: pickedOpen.get(id) || null, ontoggle: (event) => { pickedOpen.set(id, event.target.open); } },
-      el("summary", {}, t("quietPicked", { count: picked.length })),
+      el("summary", { id: "picked-summary" }, t("quietPicked", { count: picked.length })),
       el("ul", { class: "items" }, picked.map((r) => itemNode(id, r)))),
     finishControl(id, false).group) : null;
+  const clearFilter = () => button(t("clearFilter"), () => { session.filter(id, null); renderLists(); }, "secondary", { id: "clear-filter" });
+  const elsewhere = filter ? allItems.filter((row) => !isChecked(row)).length : 0;
+  const shopDone = shopping && !needed.length && picked.length ? el("div", { class: "empty", id: "shop-done" },
+    paragraph(elsewhere ? "storeDone" : "emptyShopping", "lede", { store: filter, count: elsewhere }), elsewhere ? clearFilter() : null) : null;
   const pendingVariants = [...variants.values()].filter(entry => entry.listId === id);
-  const paper = el("section", { class: "paper list-paper", "aria-label": listName(list) },
-    shopping ? null : capture,
+  listPaper.setAttribute("aria-label", listName(list));
+  const paper = [
     pendingVariants.length ? el("div", { class: "capture-retry", role: "status" },
       paragraph("conflict_variant", "helper"),
-      button(t("variantReview", { count: pendingVariants.length }), () => { if (!busy) variantDialog(id); })) : null,
-    !shopping && uncertain ? el("div", { class: "capture-retry capture-request-retry" },
-      paragraph("captureUncertain", "helper"), el("p", {}, uncertain), retry,
-      button(t("dismissRetry"), () => { captureRequests.discard(id); renderLists(); }, "text-button")) : null,
+      button(t("variantReview", { count: pendingVariants.length }), () => { if (!busy) variantDialog(id); }, "secondary", { id: "variant-review" })) : null,
+    !shopping && uncertain.length ? el("div", { class: "capture-retry capture-request-retry" },
+      paragraph("captureUncertain", "helper"), ...uncertain.map((text, index) => el("div", {}, el("p", {}, text), retries[index],
+        button(t("dismissRetry"), () => { captureRequests.discard(id, text); guardUnload(); renderLists(); }, "text-button",
+          { id: "capture-dismiss-" + index, ...actionLabel(t("dismissRetry"), text) })))) : null,
     late.length ? button(t("lateItems", { count: late.length }), () => {
       const row = late[0];
-      baseline.mark(row);
+      session.mark(id, [row]);
       renderLists();
       $("check-" + row.id)?.focus();
-    }, "secondary late-additions") : null,
+    }, "secondary late-additions", { id: "late-additions" }) : null,
     ...neededSections,
+    shopDone,
     pickedSection,
     finishFeedback(id),
     ...(!items.length ? [el("div", { class: "empty" },
       brandCollage("empty-collage"),
-      el("h2", {}, t(storeFilters.get(id) ? "filterEmpty" : "emptyTitle", { store: storeFilters.get(id) })),
-      storeFilters.get(id) ? el("div", {}, paragraph("filterElsewhere", "helper", { count: allItems.length }), button(t("clearFilter"), () => { storeFilters.delete(id); renderLists(); })) : paragraph(shopping ? "emptyShopping" : "emptyText"))] : []),
-    el("progress", { class: "visually-hidden", value: picked.length, max: Math.max(items.length, 1), "aria-label": t("pickedUp") }));
-  replace($("content"),
+      el("h2", {}, t(filter ? "filterEmpty" : "emptyTitle", { store: filter })),
+      filter ? el("div", {}, paragraph("filterElsewhere", "helper", { count: allItems.length }), clearFilter()) : paragraph(shopping ? "emptyShopping" : "emptyText"))] : []),
+    el("progress", { class: "visually-hidden", value: picked.length, max: Math.max(items.length, 1), "aria-label": t("pickedUp") })];
+  if (shopping) replace(listPaper, ...paper); else replaceAround(listPaper, captureForm, [], paper);
+  replaceAround(listColumn, listPaper, [], [archivedArea(archived)]);
+  replaceAround($("content"), listLayout, [
     el("section", { class: "list-heading" },
       brandCollage("list-heading-collage"),
       el("div", { class: "list-title-row" },
@@ -832,23 +992,27 @@ function renderLists() {
           button(icon("history"), () => historyDialog(id), "list-shortcut", { "aria-label": t("historyTitle"), title: t("historyTitle"), id: "history-shortcut" }),
           button(icon("more"), () => listMenu(id), "list-shortcut", { id: "list-menu-button", "aria-haspopup": "dialog",
             "aria-label": t("quietListOptionsFor", { name: listName(list) }), title: t("quietListOptions") }))),
-      el("p", { class: "list-summary" }, el("span", {}, t("itemCount", { count: (shopping ? needed : allItems.filter((row) => !isChecked(row))).length }) + (shopping && storeFilters.get(id) ? " · " + storeFilters.get(id) : "")),
+      el("p", { class: "list-summary" }, el("span", {}, t("itemCount", { count: (shopping ? needed : allItems.filter((row) => !isChecked(row))).length }) + (shopping && filter ? " · " + filter : "")),
         el("span", {}, t(people.length > 1 ? "sharedTitle" : "justYou")))),
-    shopping ? el("div", { class: "shopping-banner" }, el("span", {}, t("shoppingMode")), button(t("shoppingStop"), () => toggleShopping(id), "text-button")) : null,
-    storeFilter(id, allItems),
-    el("div", { class: "list-layout" }, el("div", {}, paper, archivedArea(archived))));
+    shopping ? el("div", { class: "shopping-banner" }, el("span", {}, t("shoppingMode")), button(t("shoppingStop"), () => toggleShopping(id), "text-button", { id: "stop-shopping" })) : null,
+    storeFilter(id, allItems)], []);
   if (lastFinish?.listId === id && lastFinish.reveal) {
     lastFinish.reveal = false;
     $("finish-undo")?.scrollIntoView({ block: "nearest" });
   }
-  if (focused) captureInput.focus({ preventScroll: true });
-  else if (focusId) {
-    const usable = node => node && !node.disabled && !node.closest("details:not([open])");
-    const previousIndex = priorChecks.indexOf(focusId);
-    const candidates = [...document.querySelectorAll("button.check")].filter(usable);
-    const next = usable($(focusId)) ? $(focusId) : previousIndex >= 0 ? candidates[Math.min(previousIndex, candidates.length - 1)] ?? $("list-switcher") : null;
-    next?.focus({ preventScroll: true });
-  }
+}
+/** Says which names reached the list. With `visibly`, one that the store filter hides gets a notice with the way to see it. */
+function reportAdded(listId, { added, list: { projection } }, visibly) {
+  const names = (values) => values.length > 3 ? t("captureMore", { names: values.slice(0, 3).join(", "), count: values.length - 3 }) : values.join(", ");
+  const filter = session.store(listId), keys = new Set(added.map((item) => canonical(item.key, projection.aliases)));
+  const hidden = !visibly || !filter ? [] : listRows(projection).filter((row) => !isChecked(row) && row.facts.store !== filter &&
+    keys.has(canonical(row.facts.key, projection.aliases)));
+  if (!hidden.length) { $("announcement").textContent = t("captureAdded", { names: names(added.map((item) => item.name)) }); return; }
+  notice("captureHidden", false, { store: filter, names: names(hidden.map((row) => row.facts.name)) }, [t("clearFilter"), () => {
+    session.filter(listId, null);
+    clearNotice(); renderLists();
+    $("check-" + hidden[0].id)?.focus();
+  }]);
 }
 function listPickerDialog() {
   const { active, archived } = arrange(store.lists.values(), selected, listName, locale);
@@ -863,42 +1027,50 @@ function listPickerDialog() {
     archivedArea(archived),
     el("div", { class: "button-row" }, button(t("close"), closeDialog), button(t("newList"), newListDialog, "primary"))));
 }
-/** Shows what the server recorded for this change: a conflict or a rejection, in the projection's own terms. */
-function report(reply) {
-  const issue = problem(reply);
-  if (issue) notice(dictionary[issue] ? issue : "conflict_stale", true);
-  else clearNotice();
+/**
+ * Shows what the server recorded for this change: a conflict or a rejection, in the projection's own terms.
+ * `line` is the error text of the form that sent it: while that is open it says so there, instead of a notice.
+ */
+function report(reply, line = null) {
+  const issue = problem(reply), key = dictionary[issue] ? issue : "conflict_stale";
+  if (!issue) { if (!failureUnread) clearNotice(); }
+  else if (line?.isConnected) line.textContent = t(key);
+  else notice(key, true);
   return reply;
 }
-const change = async (listId, kind, payload) => report(await lists.apply(listId, kind, payload));
+const change = async (listId, kind, payload, line = null) => report(await lists.apply(listId, kind, payload), line);
 function storeFilter(listId, items) {
   const stores = [...new Set(items.map((row) => row.facts.store).filter(Boolean))].sort((a, b) => a.localeCompare(b, locale));
-  if (!stores.length && !storeFilters.get(listId)) return null;
+  const filter = session.store(listId);
+  if (!stores.length && !filter) return null;
   const selector = el("select", { id: "store-filter", class: "field", onchange: (event) => {
-    storeFilters.set(listId, event.target.value || null); render().catch(failure);
+    session.filter(listId, event.target.value || null); render().catch(failure);
   } }, el("option", { value: "" }, t("allStores")),
-  ...[...new Set([...stores, storeFilters.get(listId)].filter(Boolean))].map((name) => el("option", { value: name }, name)));
-  selector.value = storeFilters.get(listId) ?? "";
+  ...[...new Set([...stores, filter].filter(Boolean))].map((name) => el("option", { value: name }, name)));
+  selector.value = filter ?? "";
   return el("div", { class: "store-filter" }, el("label", { for: "store-filter" }, t("store")), selector,
-    selector.value ? button(t("aisles"), () => aisleDialog(listId, selector.value), "text-button") : null);
+    selector.value ? button(t("aisles"), () => aisleDialog(listId, selector.value), "text-button", { id: "aisle-order" }) : null);
 }
 function aisleDialog(listId, shop) {
   const saved = choices(listId);
   let order = aisleOrder(saved.read().routes, shop);
-  const body = el("div");
-  function draw(focus) {
+  const body = el("div"), status = el("p", { class: "visually-hidden", role: "status" });
+  function draw() {
+    status.textContent = "";
     body.replaceChildren(...order.map((category, index) => {
       const name = t("category" + category);
       const move = (offset, action, label) => button(label, () => {
         order.splice(index + offset, 0, ...order.splice(index, 1));
-        draw(category);
-      }, "text-button", { disabled: !order[index + offset] || null, "aria-label": t(action, { name }) });
-      return el("div", { class: "favorite-row", id: "aisle-" + category, tabindex: "-1" },
+        draw();
+        // The same arrow again, or the other one once the category is first or last.
+        [action, offset < 0 ? "aisleDown" : "aisleUp"].map((id) => $(id + category)).find((node) => !node.disabled).focus();
+        status.textContent = t("aislePosition", { name, position: index + offset + 1, count: order.length });
+      }, "text-button", { id: action + category, disabled: !order[index + offset] || null, "aria-label": t(action, { name }) });
+      return el("div", { class: "favorite-row" },
         el("span", { class: "item-name" }, name), move(-1, "aisleUp", "↑"), move(1, "aisleDown", "↓"));
     }));
-    if (focus) $("aisle-" + focus)?.focus();
   }
-  openDialog(el("div", {}, el("h2", {}, t("aisles") + " · " + shop), paragraph("localOnly", "helper"), body,
+  openDialog(el("div", {}, el("h2", {}, t("aisles") + " · " + shop), paragraph("localOnly", "helper"), body, status,
     el("div", { class: "button-row" },
       button(t("aisleReset"), () => { order = [...categories]; draw(); }, "text-button"),
       button(t("cancel"), closeDialog),
@@ -933,7 +1105,7 @@ async function reuseItems(listId, items, status) {
     tell(count ? "itemsReused" : "alreadyOnList", false, { count });
   } catch (error) {
     if (error?.code === "unauthenticated") throw error;
-    tell(dictionary[error?.code] ? error.code : "serverUnavailable", true);
+    tell(problemKey(error), true);
   }
 }
 function shopDescription(projection, trip, date) {
@@ -980,7 +1152,7 @@ function historyDialog(listId, query = "", target = null) {
                 const info = await api("/v1/capabilities", { status: [200, 404] });
                 if (!info.historyDeletion) return "unsupported";
                 requireThat(current(), "not_found");
-                const reply = await change(listId, "delete_trip", { tripId: trip.id });
+                const reply = await lists.apply(listId, "delete_trip", { tripId: trip.id });
                 return problem(reply) ? "failed" : "deleted";
               } }), "danger", { id: `trip-delete-${trip.id}` })));
       }
@@ -1001,7 +1173,7 @@ function historyDialog(listId, query = "", target = null) {
   openDialog(el("div", {}, el("h2", {}, t("historyTitle")), stats.element,
     el("label", { for: search.id, class: "label" }, t("historySearch")), search, results,
     el("div", { class: "button-row" }, status, button(t("exportCsv"), () => {
-      if (current()) downloadPurchases(current().projection);
+      if (current()) downloadPurchases(current().projection, listName(current()));
     }, "text-button"), button(t("close"), closeDialog))), null, draw);
   draw();
   if (target) $("trip-" + target)?.focus();
@@ -1070,14 +1242,19 @@ function reviewDialog(listId, resume = null) {
       (target && !target.disabled ? target : $("review-back"))?.focus({ preventScroll: true });
     }
   }
+  async function send(kind, payload) {
+    const reply = await lists.apply(listId, kind, payload);
+    // While it is open, this dialog explains a problem itself.
+    return active && problem(reply) ? reply : report(reply);
+  }
   async function run(action, option) {
-    if (busy || session.busy) return;
+    if (session.busy) return;
     const candidate = queue[session.cursor];
     const actionFocus = document.activeElement?.id;
     session.busy = true; session.problem = null; draw();
     await act(async () => {
       try {
-        const supportsPack = (action === "add" || action === "amount") && (await instanceInfo()).occasionPacks === true;
+        const supportsPack = (action === "add" || action === "amount") && (await instanceInfo().catch(() => ({}))).occasionPacks === true;
         const current = store.lists.get(listId);
         requireThat(current, "not_found");
         if (action === "undo") {
@@ -1086,7 +1263,7 @@ function reviewDialog(listId, resume = null) {
           if (last.row) {
             const row = unchangedRow(current.projection, last.row);
             if (!row) { session.last = null; session.problem = "reviewUndoChanged"; return; }
-            const reply = await change(listId, "delete", guardedRemoval(row, Date.now()));
+            const reply = await send("delete", guardedRemoval(row, Date.now()));
             if (problem(reply)) { session.last = null; session.problem = "reviewUndoChanged"; return; }
             session.added--;
           }
@@ -1111,7 +1288,7 @@ function reviewDialog(listId, resume = null) {
             const [payload] = addAgain(current.projection,
               [{ name: fresh.name, key: fresh.key, gtin: fresh.gtin, ...option }], Date.now(), true);
             if (!payload) return;
-            const reply = await change(listId, supportsPack ? "pack" : "reuse", { ...payload, fromSuggestion: true });
+            const reply = await send(supportsPack ? "pack" : "reuse", { ...payload, fromSuggestion: true });
             const issue = problem(reply);
             if (issue) { session.problem = dictionary[issue] ? issue : "serverUnavailable"; return; }
             const row = reply.list.projection.rows[payload.proposedId];
@@ -1121,13 +1298,13 @@ function reviewDialog(listId, resume = null) {
           session.cursor++;
         }
       } catch (error) {
-        session.problem = dictionary[error?.code] ? error.code : "serverUnavailable";
-        throw error;
+        session.problem = problemKey(error);
+        if (!active || error?.code === "unauthenticated") throw error;
       } finally {
         session.busy = false; draw();
         if (active && actionFocus) ($(actionFocus) ?? $("review-back"))?.focus({ preventScroll: true });
       }
-    });
+    }, { queue: true });
   }
   const own = generation;
   openDialog(content, () => {
@@ -1192,38 +1369,39 @@ function favoritesDialog(listId) {
   function filter() {
     if (!hidden.open) { matches.replaceChildren(); return; }
     const query = normalize(input.value);
-    matches.replaceChildren(...[...suggestions].filter(([, names]) => names.some(name => name.includes(query)))
-      .map(([key]) => button(t("restoreNamed", { name: key }), () => act(() => {
+    matches.replaceChildren(...[...suggestions].filter(([, { terms }]) => terms.some(term => term.includes(query)))
+      .map(([key, { name }]) => button(t("restoreNamed", { name }), () => act(() => {
         choices(listId).write(value => ({ ...value, muted: value.muted.filter(item => canonical(item, aliases) !== key) }));
         draw();
         if (hidden.isConnected) input.focus();
       }), "text-button")));
   }
   const content = el("div", {}, el("h2", {}, t("favoritesTitle")));
-  function draw() {
+  /** `target` finds the control to focus after an action. Otherwise the focus stays on the same control, or goes to the heading. */
+  function draw(target = null) {
     const saved = choices(listId).read(), list = store.lists.get(listId);
-    const editing = document.activeElement === input;
+    const held = document.activeElement, inside = content.contains(held);
     aliases = list?.projection.aliases ?? {};
-    suggestions = new Map(saved.muted.map(item => {
-      const key = canonical(item, aliases);
-      return [key, [normalize(key)]];
-    }));
+    suggestions = new Map([...suggestionNames(list?.projection, saved.muted)]
+      .map(([key, name]) => [key, { name, terms: [normalize(key), normalize(name)] }]));
     if (suggestions.size) for (const alias of Object.keys(aliases))
-      suggestions.get(canonical(alias, aliases))?.push(normalize(alias));
+      suggestions.get(canonical(alias, aliases))?.terms.push(normalize(alias));
     const present = new Set(list ? listRows(list.projection).filter((row) => !isChecked(row)).map((row) => itemKey(row.facts, list.projection.aliases)) : []);
-    replace(content, el("h2", { id: "dialog-heading" }, t("favoritesTitle")), paragraph("favoritesHelp", "helper"),
-      ...(saved.favorites.length ? saved.favorites.map((item) => {
+    replace(content, el("h2", { id: "dialog-heading", tabindex: -1 }, t("favoritesTitle")), paragraph("favoritesHelp", "helper"),
+      ...(saved.favorites.length ? saved.favorites.map((item, index) => {
         const onList = present.has(itemKey(item, list?.projection.aliases));
         return el("div", { class: "favorite-row" }, el("span", { class: "item-name" }, favoriteText(item)),
-          button(t(onList ? "alreadyOnList" : "quietAdd"), () => act(async () => { await reuseItems(listId, [item], status); if (content.isConnected && $("dialog").open) draw(); }), "secondary", { disabled: onList || !list || null, "aria-label": t("addNamed", { name: item.name }) }),
+          button(t(onList ? "alreadyOnList" : "quietAdd"), () => act(async () => { await reuseItems(listId, [item], status); if (content.isConnected && $("dialog").open) draw((controls) => controls.slice(index * 2).find((node) => !node.disabled && node.id.startsWith("favorite-add"))); }), "secondary", { id: "favorite-add-" + index, disabled: onList || !list || null, "aria-label": t("addNamed", { name: item.name }) }),
           button(t("favoriteRemove"), () => {
-            act(() => { choices(listId).write((value) => ({ ...value, favorites: value.favorites.filter((entry) => entry.key !== item.key) })); draw(); });
-          }, "text-button", { "aria-label": t("favoriteRemoveNamed", { name: item.name }) }));
+            act(() => { choices(listId).write((value) => ({ ...value, favorites: value.favorites.filter((entry) => entry.key !== item.key) })); draw(() => $("favorite-remove-" + index)); });
+          }, "text-button", { id: "favorite-remove-" + index, "aria-label": t("favoriteRemoveNamed", { name: item.name }) }));
       }) : [paragraph("favoritesEmpty", "helper")]),
       saved.muted.length ? hidden : null,
-      el("div", { class: "button-row dialog-actions" }, status, button(t("close"), closeDialog)));
+      el("div", { class: "button-row dialog-actions" }, status, button(t("close"), closeDialog, "secondary", { id: "favorites-close" })));
     filter();
-    if (editing && input.isConnected) input.focus({ preventScroll: true });
+    if (!target && !inside) return;
+    const next = target ? target([...content.querySelectorAll(".favorite-row button")]) : held.isConnected ? held : $(held.id);
+    (next && !next.disabled ? next : $("dialog-heading")).focus({ preventScroll: true });
   }
   openDialog(content, null, draw); draw();
 }
@@ -1236,7 +1414,7 @@ function clearListDialog(listId) {
 function shareTextDialog(listId) {
   const list = store.lists.get(listId);
   if (!list) return;
-  const all = listRows(list.projection), filter = storeFilters.get(listId);
+  const all = listRows(list.projection), filter = session.store(listId);
   const remaining = all.filter(row => !isChecked(row) && (!filter || row.facts.store === filter));
   const scope = remaining.length === all.length ? null : el("select", { class: "field", onchange: draw, "aria-label": t("shareText") },
     el("option", { value: "remaining" }, t("shareRemaining", { count: remaining.length })),
@@ -1257,7 +1435,7 @@ function shareTextDialog(listId) {
   };
   openDialog(el("div", {}, el("h2", {}, t("shareText")), scope, el("label", { class: "check-row" }, details, t("shareIncludeDetails")), field, status,
     el("div", { class: "button-row" }, button(t("close"), closeDialog), button(t("copyText"), copy),
-      ...(navigator.share ? [button(t("share"), async () => { try { await navigator.share({ title: listName(list), text: field.value }); } catch { status.textContent = t("copyManually"); field.focus(); field.select(); } })] : []),
+      ...(navigator.share ? [button(t("share"), async () => { try { await navigator.share({ title: listName(list), text: field.value }); } catch (error) { if (error?.name === "AbortError") return; status.textContent = t("copyManually"); field.focus(); field.select(); } })] : []),
       button(t("selectText"), () => { field.focus(); field.select(); }))));
 }
 function transferDialog(listId, row) {
@@ -1270,10 +1448,12 @@ function transferDialog(listId, row) {
   const move = el("input", { id: "transfer-move", type: "checkbox" });
   openDialog(el("form", { onsubmit: (event) => {
     event.preventDefault();
-    const target = store.lists.get(destination.value), moving = move.checked;
-    if (!target || target.archived) return;
+    const targetId = destination.value, moving = move.checked;
+    if (!store.lists.has(targetId)) return;
     closeDialog();
     act(async () => {
+      const target = store.lists.get(targetId);
+      requireThat(target && !target.archived, "not_found");
       const [payload] = addAgain(target.projection, [{ ...row.facts, key: normalize(row.facts.name) }], Date.now());
       if (!payload) { notice("transferAlready", true); return; }
       const reply = await change(target.id, "reuse", payload);
@@ -1304,7 +1484,7 @@ function transferDialog(listId, row) {
         if (problem(removal)) return;
       }
       notice("transferDone");
-    });
+    }, { queue: true });
   } }, el("h2", {}, t("transferTitle")),
   others.length ? el("div", {}, el("label", { class: "label", for: destination.id }, t("transferDestination")), destination,
     el("label", { class: "check-row", for: move.id }, move, t("transferMove"))) : paragraph("transferNoLists", "helper"),
@@ -1332,8 +1512,12 @@ function queueCheck(listId, row, checked) {
     }
   }, () => {
     if (own !== generation) return;
+    guardUnload();
     if (screen === "lists" && selected === listId) renderLists();
     dialogRefresh?.();
+    // The row is drawn again, and in shopping mode it is one labelled button, so its own text is never announced.
+    if (checks.failed(listId, row.id)) $("announcement").textContent = t("checkFailedNamed", { name: row.facts.name });
+    else if (checks.pending(listId, row.id)) $("announcement").textContent = "";
   });
 }
 function itemNode(listId, row) {
@@ -1341,16 +1525,16 @@ function itemNode(listId, row) {
   const metadata = [row.facts.store, row.facts.note].filter(Boolean);
   const amount = row.facts.quantity == null ? "" : quantityText(row.facts);
   const label = t(checked ? "uncheckItem" : "checkItem", { name: row.facts.name });
-  const description = "details-" + row.id;
+  const description = "details-" + row.id, failed = checks.failed(listId, row.id) && "failed-" + row.id;
   const info = el("span", { class: "item-info" },
     el("span", { class: "item-name" }, displayName(row.facts.name)),
     metadata.length ? el("span", { class: "item-meta", id: description }, metadata.join(" · ")) : null,
-    checks.failed(listId, row.id) ? el("span", { class: "dialog-error", role: "status" }, t("checkFailed")) : null);
+    failed ? el("span", { class: "dialog-error", id: failed }, t("checkFailed")) : null);
   const badge = amount ? el("span", { class: "quantity-badge", id: "amount-" + row.id }, amount) : null;
-  const shopping = shoppingModes.has(listId);
+  const shopping = !!session.baseline(listId);
   const toggle = el("button", { type: "button", class: shopping ? "check row-check" : "check", role: "checkbox",
     id: "check-" + row.id, "aria-checked": checked, "aria-label": label,
-    "aria-describedby": [badge?.id, metadata.length && description].filter(Boolean).join(" ") || null,
+    "aria-describedby": [failed, badge?.id, metadata.length && description].filter(Boolean).join(" ") || null,
     disabled: pending || null, "aria-busy": pending, onclick: () => queueCheck(listId, row, !checked) },
     el("span", { class: "check-ring", "aria-hidden": "true" }, pending ? "…" : checked ? icon("check", 18) : null),
     shopping ? [info, badge].filter(Boolean) : []);
@@ -1388,6 +1572,8 @@ function editDialog(listId, row) {
   };
   const form = el("form", { onsubmit: (event) => {
     event.preventDefault();
+    const checked = [fields.name, fields.quantity, repeat];
+    markInvalid(checked, error);
     const name = fields.name.value.trim(), amount = fields.quantity.value;
     try {
       requireThat(name && normalize(name) && name.length <= 1000, "invalidName");
@@ -1407,12 +1593,8 @@ function editDialog(listId, row) {
         changes.quantity = quantity;
         changes.unit = selectedUnit;
       }
-      if (busy) return;
-      error.textContent = "";
       let itemSaved = false;
-      form.setAttribute("aria-busy", "true");
-      form.querySelectorAll("input, textarea, select, button").forEach(node => { node.disabled = true; });
-      act(async () => {
+      saveForm(form, error, async () => {
         try {
           if (Object.keys(changes).length) {
             const payload = edit(row, changes, Date.now());
@@ -1420,8 +1602,8 @@ function editDialog(listId, row) {
               payload.aliasDelta = { [barcode]: changes.key };
               payload.expectedAliasRevision = projection.aliasRevision ?? null;
             }
-            const reply = await change(listId, "edit", payload);
-            if (problem(reply)) { error.textContent = t(problem(reply)); return; }
+            const reply = await change(listId, "edit", payload, error);
+            if (problem(reply)) return false;
             row = reply.list.projection.rows[row.id];
             itemSaved = true;
           }
@@ -1435,28 +1617,27 @@ function editDialog(listId, row) {
           if (category.value !== savedCategory) shared.category = category.value || null;
           if (Object.keys(shared).length) {
             const expected = savedRevisions.get(key) ?? projection.preferences?.[key]?.revision ?? null;
-            const reply = await change(listId, "preference", { key, expected, changes: shared });
-            if (problem(reply)) { error.textContent = t(itemSaved ? "editPartial" : problem(reply)); return; }
+            const reply = await change(listId, "preference", { key, expected, changes: shared }, error);
+            if (problem(reply)) { if (itemSaved) error.textContent = t("editPartial"); return false; }
             savedRevisions.set(key, reply.list.projection.preferences?.[key]?.revision);
           }
           if (moveRepeat && key !== prefKey) {
             const cleared = await change(listId, "preference", { key: prefKey, expected: preference.revision ?? null,
-              changes: { repeatEveryDays: null } });
-            if (problem(cleared)) { error.textContent = t("editPartial"); return; }
+              changes: { repeatEveryDays: null } }, error);
+            if (problem(cleared)) { error.textContent = t("editPartial"); return false; }
           }
-          if (form.isConnected) {
-            closeDialog();
-            if (shared.repeatEveryDays) notice("repeatSaved", false, {}, [t("connectionAddPhone"), () => act(connectPhoneDialog, { rerender: false })]);
-          }
+          if (shared.repeatEveryDays && form.isConnected)
+            notice("repeatSaved", false, {}, [t("connectionAddPhone"), () => act(connectPhoneDialog, { rerender: false })]);
         } catch (issue) {
-          error.textContent = t(itemSaved ? "editPartial" : dictionary[issue?.code] ? issue.code : "serverUnavailable");
-        } finally {
-          form.removeAttribute("aria-busy");
-          form.querySelectorAll("input, textarea, select, button").forEach(node => { node.disabled = false; });
+          if (!itemSaved || issue?.code === "unauthenticated" || !form.isConnected) throw issue;
+          problemKey(issue);
+          error.textContent = t("editPartial");
+          return false;
         }
       });
     } catch (e) {
       error.textContent = t(e.code ?? "invalid");
+      markInvalid(checked, error, { invalidName: fields.name, invalidQuantity: fields.quantity, invalidRepeat: repeat }[e.code]);
     }
   } },
   el("h2", {}, t("editItem", { name: row.facts.name })),
@@ -1470,11 +1651,11 @@ function editDialog(listId, row) {
   el("details", { class: "edit-details", open: preference?.repeatEveryDays ? true : null },
     el("summary", {}, t("repeatTitle")), el("label", { class: "label", for: repeat.id }, t("repeatDays")), repeat, paragraph("repeatHelp", "helper"),
     preference?.repeatEveryDays && isChecked(row) ? button(t("addNamed", { name: row.facts.name }),
-      savedAction(() => { closeDialog(); act(() => reuseItems(listId, [row.facts])); }), "text-button") : null),
+      savedAction(() => { closeDialog(); act(() => reuseItems(listId, [row.facts]), { queue: true }); }), "text-button") : null),
   el("details", { class: "edit-actions" }, el("summary", {}, t("quietItemActions")),
     button(t("favoriteSave"), savedAction(() => act(() => {
       try { saveFavorite(listId, row); }
-      catch (issue) { error.textContent = t(issue.code ?? "invalid"); throw issue; }
+      catch (issue) { error.textContent = t(issue.code ?? "invalid"); }
     }))),
     button(t("transferTitle"), savedAction(() => transferDialog(listId, row))),
     button(t("remove"), () => messageDialog("quietRemoveItemTitle", "quietRemoveItemHelp",
@@ -1490,18 +1671,18 @@ function finishControl(listId, menu) {
   const group = el("div", { class: "finish-actions" });
   const description = el("p", { class: "helper", id: menu ? "menu-finish-scope" : "list-finish-scope" });
   const submit = button(t("finishShopping"), () => {
-    if (checks.unsettled(listId) || busy) return;
+    if (checks.unsettled(listId)) return;
     if (menu) closeDialog();
-    act(() => finishShopping(listId));
-  }, "secondary", { "aria-describedby": description.id });
+    act(() => finishShopping(listId), { queue: menu });
+  }, "secondary", { id: menu ? "menu-finish" : "list-finish", "aria-describedby": description.id });
   const acknowledge = button(t("checksReviewed"), () => {
     checks.acknowledge(listId); renderLists(); refresh();
-  }, "text-button");
+  }, "text-button", { id: menu ? "menu-acknowledge" : "list-acknowledge" });
   group.append(description, submit, acknowledge);
   function refresh() {
     const current = store?.lists.get(listId);
     if (!current) { group.hidden = true; return; }
-    const scope = checkoutScope(current.projection, storeFilters.get(listId));
+    const scope = checkoutScope(current.projection, session.store(listId));
     group.hidden = !scope.total;
     submit.disabled = checks.unsettled(listId);
     acknowledge.hidden = !checks.anyFailed(listId);
@@ -1524,10 +1705,10 @@ function finishFeedback(listId) {
         notice("undoUnavailable", true);
       }
       if (lastFinish === saved) lastFinish = null;
-    }), "text-button"),
+    }), "text-button", { id: "undo-finish" }),
     saved.first && store.lists.get(listId).projection.trips?.[saved.first] ?
-      button(t("firstShop"), () => historyDialog(listId, "", saved.first), "text-button") : null,
-    button(t("close"), () => { lastFinish = null; renderLists(); }, "text-button"));
+      button(t("firstShop"), () => historyDialog(listId, "", saved.first), "text-button", { id: "first-shop" }) : null,
+    button(t("close"), () => { lastFinish = null; renderLists(); }, "text-button", { id: "close-finish" }));
 }
 async function finishShopping(listId) {
   if (checks.unsettled(listId)) return;
@@ -1546,21 +1727,33 @@ async function finishShopping(listId) {
 }
 function nameDialog(heading, initial, save) {
   const input = el("input", { id: "list-name", class: "field", required: true, maxlength: 100, autocomplete: "off", value: initial });
-  openDialog(el("form", { onsubmit: (event) => {
+  const error = el("p", { class: "dialog-error", role: "alert" });
+  const form = el("form", { onsubmit: (event) => {
     event.preventDefault();
     const name = input.value.trim();
-    if (!name) return;
-    closeDialog();
-    if (name !== initial) act(() => save(name));
+    markInvalid([input], error, name ? null : input);
+    if (!name) error.textContent = t("listNameMissing");
+    else if (name === initial) closeDialog();
+    else saveForm(form, error, () => save(name, error));
   } },
   el("h2", {}, t(heading)),
-  el("label", { class: "label", for: "list-name" }, t("listName")), input,
-  el("div", { class: "button-row" }, button(t("cancel"), closeDialog), el("button", { type: "submit", class: "primary" }, t(heading === "newList" ? "newList" : "save")))));
+  el("label", { class: "label", for: "list-name" }, t("listName")), input, error,
+  el("div", { class: "button-row" }, button(t("cancel"), closeDialog), el("button", { type: "submit", class: "primary" }, t(heading === "newList" ? "newList" : "save"))));
+  openDialog(form);
   input.focus();
   input.select();
 }
 function newListDialog() {
   nameDialog("newList", "", async (name) => { selected = (await lists.create(name)).id; saveNavigation(); });
+}
+// A rename is guarded by the name this browser showed, so two people renaming at once see a conflict.
+function renameDialog(list) {
+  let shown = list.projection;
+  nameDialog("renameList", shown.name, async (name, error) => {
+    const reply = await change(list.id, "list_name", rename(shown, name), error);
+    shown = reply.list.projection;
+    return !problem(reply);
+  });
 }
 function listMenu(listId, { focusCompact = false } = {}) {
   const list = store.lists.get(listId);
@@ -1578,20 +1771,25 @@ function listMenu(listId, { focusCompact = false } = {}) {
   }, "secondary", { "aria-pressed": compactMode });
   openDialog(el("div", {}, el("h2", {}, listName(list)),
     el("div", { class: "menu-actions" },
-      shoppingModes.has(listId) ? null : button(t("reviewTitle"), () => reviewDialog(listId)),
+      session.baseline(listId) ? null : button(t("reviewTitle"), () => reviewDialog(listId)),
       button(t("historyTitle"), () => historyDialog(listId)),
       button(t("favoritesTitle"), () => favoritesDialog(listId)),
       choices(listId).read().damaged ? button(t("recoverChoices"), () => messageDialog("recoverChoices", "recoverChoicesHelp", () => { choices(listId).recover(); notice("choicesRecovered"); })) : null,
       button(t("pack_title"), () => packsDialog(listId)),
-      button(t(shoppingModes.has(listId) ? "shoppingStop" : "shoppingStart"), () => toggleShopping(listId)),
+      button(t(session.baseline(listId) ? "shoppingStop" : "shoppingStart"), () => toggleShopping(listId)),
+      session.baseline(listId) && screenAwake.supported ? button([t("keepAwake"), keepAwake ? el("span", { "aria-hidden": "true" }, "✓") : null], () => {
+        keepAwake = !keepAwake;
+        writeKeepAwake(keepAwake, localStore());
+        holdScreen();
+        closeDialog();
+      }, "secondary", { "aria-pressed": keepAwake }) : null,
       checkout.group,
       compactToggle,
       button(t("share"), () => shareDialog(listId)),
       button(t("shareText"), () => shareTextDialog(listId)),
       button(t("newList"), newListDialog),
       button(t("listColorTitle"), () => listColorDialog(listId)),
-      // A rename is guarded by the name this browser showed, so two people renaming at once see a conflict.
-      button(t("renameList"), () => nameDialog("renameList", list.projection.name, (name) => change(listId, "list_name", rename(list.projection, name)))),
+      button(t("renameList"), () => renameDialog(list)),
       button(t("importTitle"), () => { closeDialog(); openImport(listId); }),
       button(t("clearList"), () => clearListDialog(listId)),
       button(t("quietPreferences"), preferencesDialog),
@@ -1617,7 +1815,7 @@ function listColorDialog(listId) {
   });
   openDialog(el("form", { onsubmit: (event) => {
     event.preventDefault(); closeDialog();
-    if (chosen !== initial) act(() => change(listId, "list_color", colorChange(list.projection, chosen)));
+    if (chosen !== initial) act(() => change(listId, "list_color", colorChange(list.projection, chosen)), { queue: true });
   } }, el("h2", {}, t("listColorTitle")), preview,
     el("fieldset", { class: "list-color-options" }, el("legend", { class: "visually-hidden" }, t("listColorTitle")), options),
     el("div", { class: "button-row" }, button(t("cancel"), closeDialog), el("button", { type: "submit", class: "primary" }, t("save")))));
@@ -1625,16 +1823,16 @@ function listColorDialog(listId) {
 function openImport(listId) {
   act(async () => {
     const own = generation;
-    const [packs, modelConfig, instance] = await loadImportResources();
+    const [[packs, modelConfig], instance] = await Promise.all([loadImportResources(), instanceInfo()]);
     if (own !== generation || !store?.lists.has(listId)) return;
     const projection = () => (own === generation ? store.lists.get(listId)?.projection ?? null : null);
     const sendImport = importSender({ lists, listId, projection, occasionPacks: instance.occasionPacks === true });
     importDialog({ el, button, t, quantityText, paused: () => pausedKeys(listId), openDialog, closeDialog, dialog: $("dialog"), packs, origins: modelConfig.origins,
       server: instance.ai ? { csrf: account.csrfToken } : null, projection,
-      capture: async (items, progress) => report(await sendImport(items, progress)),
-      setTotal: async payload => !problem(await change(listId, "edit", payload)),
-      valid: () => projection() !== null, finished: () => render() });
-  }, { rerender: false });
+      capture: sendImport,
+      signedOut, setTotal: async payload => !problem(await lists.apply(listId, "edit", payload)),
+      valid: () => projection() !== null, finished: () => { clearNotice(); return render(); } });
+  }, { rerender: false, queue: true });
 }
 function variantDialog(listId) {
   const own = generation, entry = [...variants.values()].find(item => item.listId === listId);
@@ -1668,7 +1866,8 @@ function variantDialog(listId) {
   }
   const form = el("form", { onsubmit: event => {
     event.preventDefault();
-    if (busy || !active() || !form.isConnected) return;
+    if (save.disabled || !active() || !form.isConnected) return;
+    const restoreFocus = keepFocus(form);
     name.disabled = keep.disabled = save.disabled = true;
     act(async () => {
       try {
@@ -1677,10 +1876,11 @@ function variantDialog(listId) {
       } catch (issue) {
         if (own !== generation) return;
         if (!form.isConnected || issue.code === "unauthenticated") throw issue;
-        error.textContent = t(dictionary[issue.code] ? issue.code : "serverUnavailable");
+        error.textContent = t(problemKey(issue));
         restore();
+        restoreFocus();
       }
-    }, { rerender: false });
+    }, { rerender: false, queue: true });
   } },
     el("h2", {}, t("variantTitle")),
     details("variantExisting", entry.conflict.current), details("variantIncoming", entry.conflict.incoming),
@@ -1695,6 +1895,13 @@ function personRow(name, detail, action) {
     el("div", { class: "account-info" }, el("div", { class: "account-name" }, name), detail ? el("div", { class: "account-detail" }, detail) : null),
     action);
 }
+/** Both ask first, and Cancel goes back to the `share` dialog they are in. */
+const removePersonButton = (list, person, share) => button(t("shareRemove"), () => messageDialog("removePersonTitle", "removePersonText", async () => {
+  await lists.removeMember(list.id, person.id);
+  if (!$("dialog").open) share(list.id);
+}, { name: person.name, list: listName(list) }, () => share(list.id)), "secondary", { "aria-label": t("shareRemovePerson", { name: person.name }) });
+const leaveButton = (list, person, share) => button(t("leaveList"), () => messageDialog("leaveListTitle", "leaveListText",
+  () => lists.leave(list.id, person.id), { name: listName(list) }, () => share(list.id)), "danger");
 /** People with access, and a search over this server's accounts: picking someone shares the list at once. */
 function shareDialog(listId) {
   if (config.emailInvitations) return emailSharingDialog(listId);
@@ -1703,15 +1910,6 @@ function shareDialog(listId) {
   const error = el("p", { class: "dialog-error", role: "alert" });
   const search = el("input", { id: "share-search", class: "field", type: "search", autocomplete: "off", maxlength: 200,
     placeholder: t("shareSearch") });
-  const run = (action) => act(async () => {
-    error.textContent = "";
-    try { await action(); }
-    catch (e) {
-      if (e?.code === "unauthenticated") throw e;
-      error.textContent = t(dictionary[e?.code] ? e.code : "serverUnavailable");
-    }
-    draw();
-  });
   function draw() {
     if (!heading.isConnected) return;
     const list = store?.lists.get(listId);
@@ -1721,9 +1919,8 @@ function shareDialog(listId) {
     }
     heading.textContent = t("shareTitle", { name: listName(list) });
     members.replaceChildren(...access(list, account.user.id).map((m) => personRow(m.you ? t("youName", { name: m.name }) : m.name, t(m.role),
-      m.action === "remove" ? button(t("shareRemove"), () => run(() => lists.removeMember(listId, m.id)), "secondary", { "aria-label": t("shareRemovePerson", { name: m.name }) })
-        : m.action === "leave" ? button(t("leaveList"), () => messageDialog("leaveListTitle", "leaveListText", () => lists.leave(listId, m.id), { name: listName(list) }), "danger")
-          : null)));
+      m.action === "remove" ? removePersonButton(list, m, shareDialog)
+        : m.action === "leave" ? leaveButton(list, m, shareDialog) : null)));
     const present = new Set([list.owner.id, ...list.members.map((m) => m.id)]);
     const candidates = found.filter((p) => !present.has(p.id));
     results.replaceChildren(...(searched === null ? [] : candidates.length
@@ -1739,7 +1936,7 @@ function shareDialog(listId) {
       searched = query;
       draw();
     } catch (e) {
-      if (mine === lookups) error.textContent = t(dictionary[e?.code] ? e.code : "serverUnavailable");
+      if (mine === lookups) error.textContent = t(problemKey(e));
     }
   }
   search.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(lookup, 250); });
@@ -1757,7 +1954,7 @@ function shareDialog(listId) {
 function emailSharingDialog(listId = null) {
   let pending = [], closed = false, loading = false;
   const heading = el("h2", {}), members = el("div", {}), rows = el("div", { "aria-live": "polite" });
-  const error = el("p", { class: "dialog-error", role: "alert" });
+  const error = el("p", { class: "dialog-error", role: "alert" }), refreshError = el("p", { class: "dialog-error", role: "status" });
   const email = el("input", { id: "invite-email", class: "field", type: "email", autocomplete: "email", maxlength: 254, required: true });
   const submit = el("button", { type: "submit", class: "primary" }, t("sendInvitation"));
   async function refresh() {
@@ -1765,47 +1962,52 @@ function emailSharingDialog(listId = null) {
     loading = true;
     try {
       const next = await invitations.list(listId);
+      refreshError.textContent = "";
       if (JSON.stringify(next) !== JSON.stringify(pending)) { pending = next; if (!closed) draw(); }
     }
-    catch (e) { if (!closed) error.textContent = t(dictionary[e?.code] ? e.code : "serverUnavailable"); }
+    catch (e) { if (!closed) refreshError.textContent = t(problemKey(e)); }
     finally { loading = false; }
   }
-  const run = (action) => act(async () => {
+  const run = (action, queue = false) => act(async () => {
     error.textContent = "";
     try { await action(); await refresh(); }
-    catch (e) { if (e?.code === "unauthenticated") throw e; error.textContent = t(dictionary[e?.code] ? e.code : "serverUnavailable"); }
-  }, { rerender: false });
+    catch (e) { if (e?.code === "unauthenticated") throw e; error.textContent = t(problemKey(e)); }
+  }, { rerender: false, queue });
+  function countDown(node) {
+    const seconds = Math.max(0, Math.ceil((Number(node.dataset.resendAt) - Date.now()) / 1000));
+    node.textContent = seconds ? t("inviteResendIn", { seconds }) : t("resendInvitation");
+    node.setAttribute("aria-label", t("actionFor", { action: node.textContent, name: node.dataset.email }));
+    node.disabled = seconds > 0;
+    return node;
+  }
   function draw() {
     if (closed) return;
     const list = listId ? store?.lists.get(listId) : null;
     if (listId && !list) { closeDialog(); return; }
     heading.textContent = list ? t("shareTitle", { name: listName(list) }) : t("invitePeopleTitle");
     members.replaceChildren(...(list ? access(list, account.user.id).map((m) => personRow(m.you ? t("youName", { name: m.name }) : m.name, t(m.role),
-      m.action === "remove" ? button(t("shareRemove"), () => run(() => lists.removeMember(listId, m.id)))
-        : m.action === "leave" ? button(t("leaveList"), () => run(async () => { await lists.leave(listId, m.id); closeDialog(); render(); }), "danger") : null)) : []));
+      m.action === "remove" ? removePersonButton(list, m, emailSharingDialog)
+        : m.action === "leave" ? leaveButton(list, m, emailSharingDialog) : null)) : []));
     rows.replaceChildren(...pending.filter((p) => !["accepted", "revoked"].includes(p.state)).map((p) => {
-      const seconds = Math.max(0, Math.ceil((p.resendAt - Date.now()) / 1000));
       const manageable = p.senderId === account.user.id || list?.role === "owner";
       return personRow(p.email, t(p.state === "expired" ? "inviteExpired" : p.delivery === "failed" ? "inviteDeliveryFailed" : p.delivery === "sent" ? "inviteDeliverySent" : "inviteDeliveryQueued"),
         manageable ? el("div", { class: "button-row" },
-          p.state === "pending" ? button(seconds ? t("inviteResendIn", { seconds }) : t("resendInvitation"), () => run(() => invitations.resend(listId, p.id)), "secondary", { disabled: seconds ? true : null, "data-resend-at": p.resendAt }) : null,
-          button(t("cancelInvitation"), () => run(() => invitations.cancel(listId, p.id)), "text-button")) : null);
+          p.state === "pending" ? countDown(button("", () => run(() => invitations.resend(listId, p.id)), "secondary", { "data-resend-at": p.resendAt, "data-email": p.email })) : null,
+          button(t("cancelInvitation"), () => run(() => invitations.cancel(listId, p.id)), "text-button", actionLabel(t("cancelInvitation"), p.email))) : null);
     }));
   }
   const form = el("form", { onsubmit: async (event) => {
-    event.preventDefault(); submit.disabled = true;
-    try { await run(async () => { await invitations.send(listId, email.value, locale); email.value = ""; notice("invitationSent"); }); }
-    finally { submit.disabled = false; }
+    event.preventDefault();
+    if (submit.disabled) return;
+    const restoreFocus = keepFocus(submit);
+    submit.disabled = true;
+    try { await run(async () => { await invitations.send(listId, email.value, locale); email.value = ""; notice("invitationSent"); }, true); }
+    finally { submit.disabled = false; restoreFocus(); }
   } }, el("label", { class: "label", for: "invite-email" }, t("emailAddress")), email,
     el("div", { class: "button-row" }, submit));
-  const timer = setInterval(() => {
-    for (const node of rows.querySelectorAll("[data-resend-at]")) {
-      const seconds = Math.max(0, Math.ceil((Number(node.dataset.resendAt) - Date.now()) / 1000));
-      node.textContent = seconds ? t("inviteResendIn", { seconds }) : t("resendInvitation"); node.disabled = seconds > 0;
-    }
-  }, 1000), poll = setInterval(refresh, 5000);
+  const timer = setInterval(() => rows.querySelectorAll("[data-resend-at]").forEach(countDown), 1000), poll = setInterval(refresh, 5000);
   openDialog(el("div", {}, heading, listId ? el("p", { class: "label" }, t("peopleWithAccess")) : null, members,
-    paragraph(listId ? "inviteHelp" : "inviteBetaHelp", "helper"), form, rows, error,
+    paragraph(listId ? "inviteHelp" : "inviteBetaHelp", "helper"), form, rows, error, refreshError,
     el("div", { class: "button-row" }, button(t("close"), closeDialog))),
   () => { closed = true; clearInterval(timer); clearInterval(poll); }, draw);
   draw(); refresh(); email.focus();
@@ -1833,8 +2035,12 @@ async function renderConnectionApproval(own, id) {
   const compare = el("input", { type: "checkbox", required: true });
   $("content").replaceChildren(title("connectionTitle", "connectionCompare"),
     el("form", { class: "paper panel-body", onsubmit: event => { event.preventDefault(); act(async () => {
-      requireThat(compare.checked && Date.now() < ticket.expiresAt);
-      await api("/api/connect/" + id + "/approve", { method: "POST", csrf: account.csrfToken });
+      requireThat(compare.checked);
+      try { await api("/api/connect/" + id + "/approve", { method: "POST", csrf: account.csrfToken }); }
+      catch (error) {
+        if (error.code !== "not_found") throw error;
+        clearConnectionRequest(); notice("connectExpired", true); return;
+      }
       clearConnectionRequest(); connectionDone = true;
     }); } }, el("p", { class: "server-address" }, location.origin),
       el("p", { class: "pair-code", "aria-label": t("connectionCodeLabel") }, spaced(connectionCode(ticket.fingerprint))),
@@ -1862,24 +2068,26 @@ async function connectPhoneDialog() {
   const qr = qrCode(connectLink(location.origin, offer.id, secret));
   secret.fill(0);
   const status = el("p", { class: "helper", role: "status" }, t("connectPhoneWaiting"));
-  const again = button(t("connectNewCode"), () => { closeDialog(); act(connectPhoneDialog, { rerender: false }); });
+  const again = button(t("connectNewCode"), () => { closeDialog(); act(connectPhoneDialog, { rerender: false, queue: true }); });
   again.hidden = true;
   let closed = false, polling = false;
-  const stop = () => { closed = true; clearInterval(poller); clearTimeout(expiry); qr.remove(); };
-  const end = (key, retry = false) => { stop(); status.textContent = t(key); again.hidden = !retry; };
+  const stop = () => { closed = true; clearInterval(poller); qr.remove(); };
+  // Screen readers announce every write, so a poll that found nothing new writes nothing.
+  const say = (key) => { if (status.textContent !== t(key)) status.textContent = t(key); };
+  const end = (key, retry = false) => { stop(); say(key); again.hidden = !retry; };
   const poll = async () => {
     if (closed || polling) return;
-    if (Date.now() >= offer.expiresAt) { end("connectExpired", true); return; }
     polling = true;
     try {
       const found = await api("/api/connect/offers/" + offer.id).catch(e => { if (e.code === "not_found") return null; throw e; });
       if (closed) return;
       if (found?.ticket) end("connectionApproved");
-      else if (!found || Date.now() >= offer.expiresAt) end("connectExpired", true);
-    } catch { if (!closed) status.textContent = t("connectTrouble"); } finally { polling = false; }
+      // Only the server knows when the code ends: this device's clock may be wrong.
+      else if (!found) end("connectExpired", true);
+      else say("connectPhoneWaiting");
+    } catch { if (!closed) say("connectTrouble"); } finally { polling = false; }
   };
   const poller = setInterval(poll, 2000);
-  const expiry = setTimeout(() => end("connectExpired", true), Math.max(0, offer.expiresAt - Date.now()));
   const heading = el("h2", { tabindex: -1 }, t("connectionAddPhone"));
   openDialog(el("div", { class: "pair-device" }, heading, paragraph("connectPhoneIntro"),
     el("p", { class: "server-address" }, location.origin),
@@ -1911,8 +2119,7 @@ async function serverSettingsDialog() {
     button(t("serverAiDefault"), () => act(async () => { await api("/v1/ai/settings", { method: "POST", csrf: account.csrfToken, body: {} }); closeDialog(); })),
     el("label", { class: "label" }, t("serverAiPersonal"), key), paragraph("serverAiKeyHelp", "helper"),
     ...settings.profiles.map(p => button(p.label + " · " + p.model, () => act(async () => {
-      const draft = key.value; key.value = "";
-      await api("/v1/ai/settings", { method: "POST", csrf: account.csrfToken, body: { profile: p.id, ...(draft ? { key: draft } : {}) } }); closeDialog();
+      await api("/v1/ai/settings", { method: "POST", csrf: account.csrfToken, body: { profile: p.id, ...(key.value ? { key: key.value } : {}) } }); closeDialog();
     }))));
   openDialog(el("div", {}, el("h2", {}, t("serverAiTitle")),
     selected ? el("section", {}, paragraph("serverAiConfigured"), el("p", {}, selected.label),
@@ -1920,6 +2127,14 @@ async function serverSettingsDialog() {
     paragraph("serverAiPrivacy"), advanced,
     el("div", { class: "button-row" }, button(t("close"), closeDialog))), () => { key.value = ""; });
 }
+/** Draws an account page. Focus stays on the control that had it, or goes to the heading when that is gone. */
+function showPage(...nodes) {
+  const content = $("content"), focused = content.contains(document.activeElement) ? document.activeElement : null;
+  content.replaceChildren(...nodes);
+  if (focused) ((focused.id && $(focused.id)) || content.querySelector("h1")).focus({ preventScroll: true });
+}
+const loadProblem = (key, id) => [el("p", { class: "dialog-error", role: "alert" }, t(key)),
+  button(t("retry"), () => { render().catch(failure); }, "secondary", { id })];
 async function renderAccount(own) {
   const user = account.user;
   const label = accountLabel(user), detail = accountLogin(user);
@@ -1929,101 +2144,123 @@ async function renderAccount(own) {
     detail && detail !== label ? el("p", { class: "account-detail" }, detail) : null,
     el("p", { class: "account-detail" }, location.host),
     user.admin ? el("span", { class: "badge" }, t("administrator")) : null);
-  const load = (path, field) => api(path).then((value) => value[field]).catch((e) => {
-    if (own === generation) failure(e);
-    return [];
+  const hero = () => el("section", { class: "hero" }, el("h1", { tabindex: -1 }, t("quietAccountTitle")));
+  if (!$("account-panel")) showPage(hero(), loadingAppearance("syncing"));
+  const load = (path, field) => api(path).then((value) => ({ rows: value[field] }), (e) => {
+    if (own === generation && e?.code === "unauthenticated") failure(e);
+    return { rows: [], failed: problemKey(e) };
   });
   const [phones, sessions] = await Promise.all([load("/api/connections", "connections"), load("/api/sessions", "sessions")]);
   // The person may have moved to another view while these loaded.
   if (own !== generation || !account || view !== "account") return;
+  const disclosure = (id, label, { rows, failed }, ...content) => el("details", { class: "account-disclosure", id, open: failed || $(id)?.open || null },
+    el("summary", {}, t(label), failed ? null : el("span", { class: "count" }, rows.length)), ...(failed ? loadProblem(failed, `retry-${id}`) : content));
   const phonesCard = el("section", { class: "paper" }, el("div", { class: "panel-body" },
     el("h2", {}, t("connectionAddPhone")),
     paragraph("phonesHelp", "helper"),
-    el("div", { class: "button-row account-primary" }, button(t("connectionAddPhone"), () => act(connectPhoneDialog, { rerender: false }), "primary")),
-    el("details", { class: "account-disclosure" }, el("summary", {}, t("connectionSessions"), el("span", { class: "count" }, phones.length)),
-      ...phones.map((phone) => personRow(t("phoneLabel", { id: phone.id.slice(-4) }), t("phoneExpiry", { date: date(phone.expiresAt) }),
+    el("div", { class: "button-row account-primary" }, button(t("connectionAddPhone"), () => act(connectPhoneDialog, { rerender: false }), "primary", { id: "connect-phone" })),
+    disclosure("account-phones", "connectionSessions", phones, ...phones.rows.map((phone) => {
+      const id = phone.id.slice(-4), name = t("phoneLabel", { id });
+      return personRow(name, t("phoneExpiry", { date: date(phone.expiresAt) }),
         button(t("connectionRevoke"), () => messageDialog("disconnectTitle", "disconnectText", async () => {
           await api(`/api/connections/${phone.id}/revoke`, { method: "POST", csrf: account.csrfToken, status: [200, 204] });
-        })))),
-      phones.length ? null : paragraph("noPhones", "helper"))));
-  const sessionRows = sessions.map((session) => el("div", { class: "account-row" },
-    el("div", { class: "account-info" },
-      el("div", { class: "account-name" }, session.current ? t("currentSession") : t("sessionCreated", { date: date(session.createdAt) })),
-      el("div", { class: "account-detail" }, t("sessionExpiry", { date: date(session.expiresAt) }))),
-    button(t("revoke"), () => messageDialog("confirmRevoke", "confirmRevokeText", async () => {
-      await api(`/api/sessions/${session.id}/revoke`, { method: "POST", csrf: account.csrfToken, status: 204 });
-      if (session.current) await leaveAccount();
-    }))));
+        }, { id }), "secondary", { id: `disconnect-${phone.id}`, ...actionLabel(t("connectionRevoke"), name) }));
+    }), phones.rows.length ? null : paragraph("noPhones", "helper"))));
+  const sessionRows = sessions.rows.map((session) => {
+    const name = session.current ? t("currentSession") : t("sessionCreated", { date: date(session.createdAt) });
+    return el("div", { class: "account-row" },
+      el("div", { class: "account-info" },
+        el("div", { class: "account-name" }, name),
+        el("div", { class: "account-detail" }, t("sessionExpiry", { date: date(session.expiresAt) }))),
+      button(t("revoke"), () => messageDialog("revokeSessionTitle", "revokeSessionText", async () => {
+        await api(`/api/sessions/${session.id}/revoke`, { method: "POST", csrf: account.csrfToken, status: 204 });
+        if (session.current) await leaveAccount();
+      }, { name }), "secondary", { id: `revoke-${session.id}`, ...actionLabel(t("revoke"), name) }));
+  });
   const settings = el("section", { class: "paper account-settings" },
-    el("details", { class: "account-disclosure" }, el("summary", {}, t("serverAiTitle")),
+    el("details", { class: "account-disclosure", id: "account-ai", open: $("account-ai")?.open || null }, el("summary", {}, t("serverAiTitle")),
       paragraph("serverAiPrivacy", "helper"),
-      button(t("quietAiSettings"), () => act(serverSettingsDialog, { rerender: false }))),
-    el("details", { class: "account-disclosure" }, el("summary", {}, t("quietSecurity")),
+      button(t("quietAiSettings"), () => act(serverSettingsDialog, { rerender: false }), "secondary", { id: "ai-settings" })),
+    el("details", { class: "account-disclosure", id: "account-security", open: $("account-security")?.open || null }, el("summary", {}, t("quietSecurity")),
       el("div", { class: "button-row" },
         ...(user.issuer === "urn:usuals:local" ? [button(t("changePassword"), passwordDialog)] : []),
         button(t("signOut"), () => act(async () => {
           await api("/auth/logout", { method: "POST", csrf: account.csrfToken, status: 204 });
           await leaveAccount();
         })))),
-    el("details", { class: "account-disclosure" }, el("summary", {}, t("sessions"), el("span", { class: "count" }, sessions.length)),
-      ...sessionRows, paragraph("sessionHelp", "helper")));
+    disclosure("account-sessions", "sessions", sessions, ...sessionRows, paragraph("sessionHelp", "helper")));
   screen = "account";
-  $("content").replaceChildren(el("section", { class: "hero" }, el("h1", {}, t("quietAccountTitle"))),
-    el("div", { class: "panel" }, identity, phonesCard, settings));
+  showPage(hero(), el("div", { class: "panel", id: "account-panel" }, identity, phonesCard, settings));
 }
-async function renderAdmin(own, after = null, previous = []) {
-  if (!account?.user.admin) {
-    view = "account";
-    await render();
-    return;
+/** A person as confirmations and button names say it: two people may share a display name. */
+function personName(user) {
+  const label = accountLabel(user), login = accountLogin(user);
+  return login && login !== label ? `${label} (${login})` : label;
+}
+/** The accounts read so far stay while this page is open, so an action changes one row and keeps the pages below it. */
+async function renderAdmin(own, more = false) {
+  const hero = () => title("adminTitle", "adminSubtitle"), known = people;
+  let added = null;
+  if (!known || more) {
+    if (!$("people-panel")) showPage(hero(), loadingAppearance("syncing"));
+    let result;
+    try {
+      result = await api("/api/admin/users" + (more ? "?after=" + encodeURIComponent(known.next) : ""));
+    } catch (e) {
+      if (own !== generation || view !== "admin") return;
+      if (more || e?.code === "unauthenticated") failure(e);
+      else showPage(hero(), el("div", { class: "panel" }, el("section", { class: "paper" }, el("div", { class: "panel-body" }, ...loadProblem(problemKey(e), "retry-people")))));
+      return;
+    }
+    if (own !== generation || view !== "admin" || people !== known) return;
+    added = more ? result.users[0] : null;
+    people = { users: new Map([...(known?.users ?? []), ...result.users.map((user) => [user.id, user])]), next: result.next };
   }
-  let result;
-  try {
-    result = await api("/api/admin/users" + (after ? "?after=" + encodeURIComponent(after) : ""));
-  } catch (e) {
-    if (own === generation) failure(e);
-    return;
-  }
-  if (own !== generation || view !== "admin") return;
-  const people = [...previous, ...result.users];
-  const rows = people.map((u) => el("div", { class: "account-row" },
-    el("div", { class: "avatar", "aria-hidden": "true" }, accountLabel(u).slice(0, 1).toUpperCase()),
-    el("div", { class: "account-info" },
-      el("div", { class: "account-name" }, accountLabel(u)),
-      el("div", { class: "account-detail" }, u.username || u.email || u.subject)),
-    u.disabled ? el("span", { class: "badge" }, t("disabled")) : u.admin ? el("span", { class: "badge" }, t("administrator")) : null,
-    button(t(u.disabled ? "enable" : "disable"), () => u.disabled
-      ? act(async () => {
-        await api(`/api/admin/users/${u.id}`, { method: "POST", body: { disabled: false }, csrf: account.csrfToken });
-      })
-      : messageDialog("confirmDisable", "confirmDisableText", async () => {
-        await api(`/api/admin/users/${u.id}`, { method: "POST", body: { disabled: true }, csrf: account.csrfToken });
+  const setDisabled = async (user, disabled) => {
+    const updated = await api(`/api/admin/users/${user.id}`, { method: "POST", body: { disabled }, csrf: account.csrfToken });
+    if (own === generation && people) people = { ...people, users: new Map(people.users).set(user.id, updated) };
+  };
+  const rows = [...people.users.values()].map((u) => {
+    const name = personName(u);
+    return el("div", { class: "account-row", id: `person-${u.id}`, tabindex: -1 },
+      el("div", { class: "avatar", "aria-hidden": "true" }, accountLabel(u).slice(0, 1).toUpperCase()),
+      el("div", { class: "account-info" },
+        el("div", { class: "account-name" }, accountLabel(u)),
+        el("div", { class: "account-detail" }, u.username || u.email || u.subject)),
+      u.disabled ? el("span", { class: "badge" }, t("disabled")) : u.admin ? el("span", { class: "badge" }, t("administrator")) : null,
+      button(t(u.disabled ? "enable" : "disable"), () => u.disabled
+        ? act(() => setDisabled(u, false))
+        : messageDialog("confirmDisable", "confirmDisableText", async () => {
+          await setDisabled(u, true);
+          if (u.id === account.user.id) await leaveAccount();
+        }, { name }), "secondary", { id: `disable-${u.id}`, ...actionLabel(t(u.disabled ? "enable" : "disable"), name) }),
+      ...(u.issuer === "urn:usuals:local" && u.id !== account.user.id
+        ? [button(t("resetPassword"), () => messageDialog("resetPasswordTitle", "resetPasswordText", async () => {
+          const reset = await api(`/api/admin/users/${u.id}/reset-local-password`, { method: "POST", csrf: account.csrfToken });
+          if (own === generation) secretDialog(reset);
+        }, { name }), "secondary", { id: `reset-${u.id}`, ...actionLabel(t("resetPassword"), name) })]
+        : []),
+      button(t("revokeAll"), () => messageDialog("confirmRevoke", "confirmRevokeText", async () => {
+        await api(`/api/admin/users/${u.id}/revoke-sessions`, { method: "POST", csrf: account.csrfToken, status: 204 });
         if (u.id === account.user.id) await leaveAccount();
-      })),
-    ...(u.issuer === "urn:usuals:local" && u.id !== account.user.id
-      ? [button(t("resetPassword"), () => messageDialog("resetPasswordTitle", "resetPasswordText", async () => {
-        const own = generation;
-        const reset = await api(`/api/admin/users/${u.id}/reset-local-password`, { method: "POST", csrf: account.csrfToken });
-        if (own !== generation) return;
-        await render();
-        if (own === generation) secretDialog(reset);
-      }))]
-      : []),
-    button(t("revokeAll"), () => messageDialog("confirmRevoke", "confirmRevokeText", async () => {
-      await api(`/api/admin/users/${u.id}/revoke-sessions`, { method: "POST", csrf: account.csrfToken, status: 204 });
-      if (u.id === account.user.id) await leaveAccount();
-    }))));
-  $("content").replaceChildren(
-    title("adminTitle", "adminSubtitle"),
-    el("div", { class: "panel" },
+      }, { name }), "secondary", { id: `revoke-all-${u.id}`, ...actionLabel(t("revokeAll"), name) }));
+  });
+  showPage(hero(),
+    el("div", { class: "panel", id: "people-panel" },
       paragraph("adminHelp", "warning-box"),
-      ...(config?.emailInvitations ? [el("div", { class: "button-row" }, button(t("invitePeopleTitle"), () => emailSharingDialog(), "primary"))] : []),
-      ...(config?.localEnabled ? [el("div", { class: "button-row" }, button(t("createLocalUser"), localUserDialog, "primary"))] : []),
+      ...(config?.emailInvitations ? [el("div", { class: "button-row" }, button(t("invitePeopleTitle"), () => emailSharingDialog(), "primary", { id: "invite-people" }))] : []),
+      ...(config?.localEnabled ? [el("div", { class: "button-row" }, button(t("createLocalUser"), localUserDialog, "primary", { id: "create-user" }))] : []),
       el("section", { class: "paper" }, el("div", { class: "panel-body" },
         ...rows,
         ...(!rows.length ? [paragraph("noPeople")] : []),
-        ...(result.next ? [el("div", { class: "button-row" },
-          button(t("morePeople"), () => act(() => renderAdmin(own, result.next, people), { rerender: false })))] : [])))));
+        ...(people.next ? [el("div", { class: "button-row" },
+          button(t("morePeople"), () => act(() => renderAdmin(own, true), { rerender: false }), "secondary", { id: "more-people" }))] : [])))));
+  if (added) $("person-" + added.id).focus();
+}
+/** A new account can sort onto any page, so it is shown first until the page is opened again. */
+function showNewUser(user) {
+  if (people) people = { ...people, users: new Map([[user.id, user], ...people.users]) };
+  return render();
 }
 function saveNavigation(replace = false) {
   const url = new URL(location.href); url.searchParams.set("view", view);
@@ -2032,7 +2269,7 @@ function saveNavigation(replace = false) {
 }
 function readNavigation() {
   const params = new URL(location.href).searchParams;
-  view = ["account", "admin"].includes(params.get("view")) ? params.get("view") : "list";
+  view = ["account", "admin", "whats-new"].includes(params.get("view")) ? params.get("view") : "list";
   selected = params.get("list");
 }
 readNavigation();
@@ -2041,12 +2278,15 @@ $("navigation").addEventListener("click", (event) => {
   const node = event.target.closest("[data-view]");
   if (node) {
     view = node.dataset.view;
+    people = null;
     saveNavigation();
     clearNotice();
     render().catch(failure);
   }
 });
-document.addEventListener("visibilitychange", () => { clearActivity(); feed?.nudge(); });
+// Following the link would add a history entry, and going to it renders the previous view again.
+document.querySelector(".skip-link").addEventListener("click", (event) => { event.preventDefault(); $("main").focus(); });
+document.addEventListener("visibilitychange", () => { clearActivity(); feed?.nudge(); if (!document.hidden) holdScreen(); });
 window.addEventListener("storage", (event) => { if (event.key === null || event.key === notificationChoices?.key) clearActivity(); });
 window.addEventListener("online", () => feed?.nudge());
 $("dialog").addEventListener("cancel", (event) => {
@@ -2054,10 +2294,17 @@ $("dialog").addEventListener("cancel", (event) => {
   if (tutorialActive) finishTutorial();
   else dialogCancellation.invoke(closeDialog);
 });
+// Chrome closes a dialog on the next Escape after a refused one, without asking again.
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || event.isComposing || !$("dialog").open || !dialogCancellation.handler) return;
+  event.preventDefault();
+  dialogCancellation.invoke(closeDialog);
+});
 $("preferences").addEventListener("click", preferencesDialog);
+const startupLoading = [...$("content").childNodes];
 async function bootstrap() {
-  let inventory = await fetch("/api/locale-inventory", { credentials: "same-origin", cache: "no-store", redirect: "error" });
-  if (inventory.status === 404) inventory = await fetch("/locales.json", { credentials: "same-origin", cache: "no-store", redirect: "error" });
+  let inventory = await startupFetch("/api/locale-inventory", "no-store");
+  if (inventory.status === 404) inventory = await startupFetch("/locales.json", "no-store");
   requireThat(inventory.ok);
   const inventoryRows = await inventory.json();
   availableLocales = inventoryRows.map(row => typeof row === "string" ? row : row.code);
@@ -2070,20 +2317,21 @@ async function bootstrap() {
     if (availableLocales.includes(saved)) preferred = saved;
   } catch {}
   await localeLoad(preferred);
-  loadImportResources().catch(() => {});
+  Promise.all([loadImportResources(), instanceInfo()]).catch(() => {});
   if (location.hash) history.replaceState(null, "", location.pathname + location.search);
-  $("content").replaceChildren(loadingAppearance());
   await loadAccount();
-  if (!tutorialSeen && !pendingConnect && !config?.emailInvitations) tutorialDialog();
+  if (signInFailure) { notice(signInFailure, true); signInFailure = null; }
+  else if (!tutorialSeen && !pendingConnect && !pendingConnectionId && !config?.emailInvitations) tutorialDialog();
 }
-function startupFailure() {
+function startupFailure(error) {
+  problemKey(error);
   $("content").replaceChildren(el("section", { role: "alert" }, el("h1", {}, "Usuals"),
-    el("p", {}, "Unable to start. Check your connection and try again."),
-    button("Retry", () => { $("content").replaceChildren(); bootstrap().catch(startupFailure); })));
+    el("p", {}, dictionary.startupFailed ?? "Unable to start. Check your connection and try again."),
+    button(dictionary.retry ?? "Retry", () => { $("content").replaceChildren(...startupLoading); bootstrap().catch(startupFailure); })));
 }
 const { localAuthDialog, passwordDialog, localUserDialog, secretDialog } = accountDialogs({
   el, button, t, paragraph, api, openDialog, closeDialog, getGeneration: () => generation,
-  getAccount: () => account, getDictionary: () => dictionary, loadAccount, leaveAccount, render,
+  getAccount: () => account, getDictionary: () => dictionary, loadAccount, leaveAccount, showNewUser,
   clearNotice, notice, requireThat, date: value => date(value),
 });
 bootstrap().catch(startupFailure);

@@ -11,7 +11,15 @@ import io.theficos.usuals.model.Quantity
 import io.theficos.usuals.ui.recipe.RecipeUiState
 import io.theficos.usuals.ui.scan.ScanNameOffer
 
-enum class ListProblem { UNDO, REMOVAL, PREFERENCES }
+enum class ListProblem { UNDO, REMOVAL, PREFERENCES, FAVORITES_FULL, ITEM_CHANGED, ITEM_GONE, NOTHING_FINISHED }
+
+/** A short message under the list. These compare by identity, so the same words twice are two messages. */
+sealed interface ListNotice {
+    /** Items just added that the store filter hides. */
+    class Hidden(val names: List<String>) : ListNotice
+    class PackAdded(val count: Int) : ListNotice
+    class Transferred(val list: String, val moved: Boolean) : ListNotice
+}
 
 /**
  * Everything the list screen draws, and nothing it has to work out for itself.
@@ -23,6 +31,8 @@ enum class ListProblem { UNDO, REMOVAL, PREFERENCES }
  * model free of an Android context so it can be tested on the JVM.
  */
 data class ListUiState(
+    /** Storage has not answered yet, so having no rows says nothing about the list. */
+    val loading: Boolean = false,
     val directory: ListDirectory = ListDirectory(),
     val header: ListHeader = ListHeader(),
     /** Still to buy, in list order. */
@@ -35,6 +45,7 @@ data class ListUiState(
     val finishedInShoppingMode: Boolean = false,
     val firstShop: Boolean = false,
     val listProblem: ListProblem? = null,
+    val notice: ListNotice? = null,
     val prompt: ListPrompt? = null,
     val busy: Boolean = false,
     val historyError: Boolean = false,
@@ -63,6 +74,7 @@ data class ListUiState(
     val lastScan: io.theficos.usuals.ui.scan.ScanResult? = null,
     val stores: List<String> = emptyList(),
     val selectedStore: String? = null,
+    /** The whole list, whatever the store filter hides. */
     val packRows: List<ListRow> = emptyList(),
     val personal: io.theficos.usuals.ui.shopping.ShoppingPreferences = io.theficos.usuals.ui.shopping.ShoppingPreferences(),
     val favoritesOnList: Set<String> = emptySet(),
@@ -131,6 +143,7 @@ data class ListRow(
  * way, in the same place on screen, which is why it carries the draft rather
  * than opening a dialog. [becauseSpeechIsUnavailable] only decides whether the
  * band explains itself once; it does not change what the band does.
+ * [microphoneRefused] narrows that to a refusal the person can still undo.
  */
 sealed interface CaptureState {
 
@@ -142,6 +155,7 @@ sealed interface CaptureState {
     data class Typing(
         val draft: String = "",
         val becauseSpeechIsUnavailable: Boolean = false,
+        val microphoneRefused: Boolean = false,
         val unrecognized: Boolean = false,
         val incomplete: Boolean = false,
         val saving: Boolean = false,

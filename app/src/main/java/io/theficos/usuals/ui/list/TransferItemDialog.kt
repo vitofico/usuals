@@ -5,10 +5,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -45,17 +48,22 @@ internal fun TransferItemDialog(row: ListRow, source: NamedList, directory: List
                 Text(stringResource(R.string.transfer_from, row.rawName, sourceName))
                 Text(stringResource(R.string.transfer_destination), style = MaterialTheme.typography.labelLarge)
                 if (targets.isEmpty()) Text(stringResource(R.string.transfer_no_targets))
-                targets.forEach { target ->
-                    TransferChoice(target.name.ifBlank { stringResource(R.string.transfer_unnamed_list) }, target.id == destination, !busy) { destination = target.id }
+                Column(Modifier.selectableGroup()) {
+                    targets.forEach { target ->
+                        TransferChoice(target.name.ifBlank { stringResource(R.string.transfer_unnamed_list) }, target.id == destination, !busy) { destination = target.id }
+                    }
                 }
-                TransferChoice(stringResource(R.string.transfer_move), move, !busy) { move = true }
-                TransferChoice(stringResource(R.string.transfer_copy), !move, !busy) { move = false }
+                Column(Modifier.selectableGroup()) {
+                    TransferChoice(stringResource(R.string.transfer_move), move, !busy) { move = true }
+                    TransferChoice(stringResource(R.string.transfer_copy), !move, !busy) { move = false }
+                }
                 Text(stringResource(if (move) R.string.transfer_move_hint else R.string.transfer_copy_hint))
                 Text(stringResource(R.string.transfer_details), style = MaterialTheme.typography.bodySmall)
                 selected?.let {
                     Text(stringResource(if (move) R.string.transfer_move_question else R.string.transfer_copy_question,
                         row.rawName, sourceName, it.name.ifBlank { stringResource(R.string.transfer_unnamed_list) }))
                 }
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             }
         },
         confirmButton = {
@@ -69,7 +77,7 @@ internal fun TransferItemDialog(row: ListRow, source: NamedList, directory: List
 
 @Composable
 private fun TransferChoice(label: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onClick).padding(vertical = 2.dp),
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onClick),
         verticalAlignment = Alignment.CenterVertically) {
         RadioButton(selected = selected, onClick = null, enabled = enabled)
         Text(label, Modifier.padding(start = 8.dp))

@@ -14,6 +14,21 @@ object ModelEndpoint {
             (uri.scheme.equals("http", true) && allowLocalHttp && !hasKey && localHost(host))
     }
 
+    /** Whether [baseUrl] is written as a web address at all: `localhost:11434` has no scheme, so nothing can dial it. */
+    fun isWebAddress(baseUrl: String): Boolean {
+        val uri = try { URI(baseUrl) } catch (_: java.net.URISyntaxException) { return false }
+        return uri.host != null && (uri.scheme.equals("https", true) || uri.scheme.equals("http", true))
+    }
+
+    /**
+     * Whether [baseUrl] names a machine on the person's own network: loopback, a private range or a `.local` name.
+     * A default for the privacy label, which the person can still change, and never a permission to use http.
+     */
+    fun isLocal(baseUrl: String): Boolean {
+        val host = try { URI(baseUrl.trim()).host } catch (_: java.net.URISyntaxException) { null }
+        return host != null && localHost(host.lowercase())
+    }
+
     private fun localHost(host: String): Boolean {
         if (host == "localhost" || host == "host.docker.internal" || host.endsWith(".localhost") || host.endsWith(".local")) return true
         if (host.startsWith("[") && host.endsWith("]")) {

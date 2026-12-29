@@ -35,17 +35,17 @@ class SyncVaultDeviceTest {
         val before = File(directory, "keys.v1").readBytes()
         KeyStore.getInstance("AndroidKeyStore").apply { load(null); deleteEntry("usuals_sync_wrap_v1_$name") }
         val error = assertThrows(VaultException::class.java) { SyncVault(context, name).get("fixture") }
-        assertEquals(VaultProblem.KEY_UNAVAILABLE, error.problem)
+        assertEquals(VaultProblem.KEY_LOST, error.problem)
         assertArrayEquals(before, File(directory, "keys.v1").readBytes())
     }
     @Test fun explicitResetCannotClearHealthyKeysAndLostKeysGetAFreshVault() = isolated { name, directory ->
         val vault = SyncVault(context, name)
         vault.put("client", "synthetic-private-state")
         val before = File(directory, "keys.v1").readBytes()
-        assertFalse(vault.resetUnavailable())
+        assertFalse(vault.resetUnreadable())
         assertArrayEquals(before, File(directory, "keys.v1").readBytes())
         KeyStore.getInstance("AndroidKeyStore").apply { load(null); deleteEntry("usuals_sync_wrap_v1_$name") }
-        assertTrue(vault.resetUnavailable())
+        assertTrue(vault.resetUnreadable())
         assertNull(vault.get("client"))
         vault.put("client", "fresh-private-state")
         assertFalse(File(directory, "keys.v1").readBytes().contentEquals(before))

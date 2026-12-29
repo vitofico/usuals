@@ -3,6 +3,7 @@ package io.theficos.usuals.di
 import android.content.Context
 import io.theficos.usuals.auth.SyncVault
 import io.theficos.usuals.auth.VaultException
+import io.theficos.usuals.auth.VaultProblem
 import io.theficos.usuals.sync.*
 import java.io.File
 
@@ -16,23 +17,35 @@ class VaultSyncStateStore(private val context: Context, private val vault: SyncV
         last ?: try { (vault.get("client")?.let(ClientState::decode) ?: ClientState()).also { last = it } } catch (_: VaultException) { ClientState() }
     }
     override fun update(change: (ClientState) -> ClientState): ClientState = synchronized(this) {
+        try { write(change) } catch (problem: VaultException) {
+            // Signing in again replaces a connection the Keystore refused to open in this whole run. That is the
+            // way out when it never recovers.
+            val signingIn = last == null && change(ClientState()).connecting != null
+            if (!signingIn || problem.problem != VaultProblem.KEY_UNAVAILABLE) throw problem
+            vault.startOver()
+            write(change)
+        }
+    }
+    private fun write(change: (ClientState) -> ClientState): ClientState =
         vault.transaction { entries ->
             val old = entries["client"]?.let(ClientState::decode) ?: ClientState()
             change(old).also { entries["client"] = Wire.json.encodeToString(ClientState.serializer(), it) }
         }.also { last = it }
-    }
     @Volatile private var last: ClientState? = null
 
     /**
-     * Forgets what households left behind, keeping only the account connection. A vault that can no
-     * longer be read starts empty: the lists stay in Room and signing in again reconnects them. A
-     * Keystore that refuses to answer leaves the phone signed out instead of stopping the app.
+     * Forgets what households left behind, keeping only the account connection. A vault that can never
+     * be read again starts empty: the lists stay in Room and signing in again reconnects them. A
+     * Keystore that refuses to answer is asked twice, and then leaves the phone signed out until it
+     * answers, with the connection kept, instead of stopping the app.
      */
     fun prune() {
         try {
-            try { update { it } } catch (_: VaultException) {
-                vault.resetUnavailable()
-                update { it }
+            synchronized(this) {
+                try { write { it } } catch (_: VaultException) {
+                    vault.resetUnreadable()
+                    write { it }
+                }
             }
         } catch (_: VaultException) { }
         File(context.applicationContext.noBackupFilesDir, "sync/envelopes").deleteRecursively()

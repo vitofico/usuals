@@ -3,7 +3,6 @@
 package io.theficos.usuals.ui.settings
 
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -22,6 +21,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.outlined.ExpandMore
@@ -46,7 +46,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -66,12 +65,15 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import io.theficos.usuals.ui.components.SectionCard
+import io.theficos.usuals.ui.components.SwitchRow
+import io.theficos.usuals.ui.components.announced
 import io.theficos.usuals.R
 import io.theficos.usuals.llm.ModelEndpoint
 import io.theficos.usuals.llm.ModelCapabilities
@@ -103,7 +105,7 @@ fun SettingsScreen(
     val state by vm.state.collectAsState()
     var panel by rememberSaveable { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(vm) { vm.loadIfNeeded() }
+    LaunchedEffect(vm) { vm.refresh() }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -112,7 +114,7 @@ fun SettingsScreen(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(if (advanced) R.string.settings_advanced else R.string.settings_title), style = MaterialTheme.typography.headlineSmall) },
+                title = { Text(stringResource(if (advanced) R.string.settings_advanced else R.string.settings_title), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
@@ -136,6 +138,7 @@ fun SettingsScreen(
             Spacer(Modifier.height(4.dp))
             if (advanced) {
                 Text(stringResource(R.string.settings_direct_help), style = MaterialTheme.typography.bodyMedium)
+                if (state.saveFailed) Column(Modifier.announced()) { Bad(stringResource(R.string.settings_not_saved)) }
                 ModelSection(state, vm)
                 BudgetSection(state, vm)
             } else {
@@ -168,7 +171,7 @@ fun SettingsScreen(
     panel?.let { selected ->
         AlertDialog(onDismissRequest = { panel = null },
             title = { Text(stringResource(when (selected) { "appearance" -> R.string.appearance_title; "privacy" -> R.string.settings_privacy_title
-                "allergens" -> R.string.row_facts_allergens; "notifications" -> R.string.notifications_title; else -> R.string.settings_help })) },
+                "allergens" -> R.string.row_facts_allergens; "notifications" -> R.string.notifications_title; else -> R.string.settings_help }), Modifier.semantics { heading() }) },
             text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 when (selected) {
                     "notifications" -> notifications?.let { io.theficos.usuals.ui.notifications.NotificationsPanel(it, reminders) }
@@ -215,18 +218,20 @@ private fun ModelSection(state: SettingsUiState, vm: SettingsViewModel) {
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.secondary,
         )
-        ProviderKind.entries.filter { it != ProviderKind.ANTHROPIC }.forEach { kind ->
-            ChoiceRow(
-                label = stringResource(
-                    when (kind) {
-                        ProviderKind.ANTHROPIC -> R.string.settings_provider_anthropic
-                        ProviderKind.OPENAI_COMPATIBLE -> R.string.settings_provider_openai
-                        ProviderKind.OLLAMA -> R.string.settings_provider_ollama
-                    },
-                ),
-                selected = kind == provider.kind,
-                onSelect = { vm.setProviderKind(kind) },
-            )
+        Column(Modifier.selectableGroup()) {
+            ProviderKind.entries.filter { it != ProviderKind.ANTHROPIC }.forEach { kind ->
+                ChoiceRow(
+                    label = stringResource(
+                        when (kind) {
+                            ProviderKind.ANTHROPIC -> R.string.settings_provider_anthropic
+                            ProviderKind.OPENAI_COMPATIBLE -> R.string.settings_provider_openai
+                            ProviderKind.OLLAMA -> R.string.settings_provider_ollama
+                        },
+                    ),
+                    selected = kind == provider.kind,
+                    onSelect = { vm.setProviderKind(kind) },
+                )
+            }
         }
 
         OutlinedTextField(
@@ -244,11 +249,7 @@ private fun ModelSection(state: SettingsUiState, vm: SettingsViewModel) {
                 Quiet(stringResource(R.string.settings_model_https_required))
             } else {
                 val allowed = provider.consentedHttpUrl == endpoint
-                Row(Modifier.fillMaxWidth().toggleable(allowed, role = Role.Switch, onValueChange = vm::setHttpConsent),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.settings_model_http_consent), modifier = Modifier.weight(1f))
-                    Switch(checked = allowed, onCheckedChange = null)
-                }
+                SwitchRow(stringResource(R.string.settings_model_http_consent), allowed, vm::setHttpConsent)
             }
         }
         if (provider.kind == ProviderKind.OLLAMA) {
@@ -264,12 +265,8 @@ private fun ModelSection(state: SettingsUiState, vm: SettingsViewModel) {
             modifier = Modifier.fillMaxWidth(),
         )
 
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.settings_model_is_local), style = MaterialTheme.typography.bodyMedium)
-                Quiet(stringResource(R.string.settings_model_is_local_hint))
-            }
-            Switch(checked = provider.isLocal, onCheckedChange = vm::setIsLocal)
+        SwitchRow(stringResource(R.string.settings_model_is_local), provider.isLocal, vm::setIsLocal, style = MaterialTheme.typography.bodyMedium) {
+            Quiet(stringResource(R.string.settings_model_is_local_hint))
         }
 
         // Write-only. There is no path that reads a stored key back into this
@@ -278,6 +275,8 @@ private fun ModelSection(state: SettingsUiState, vm: SettingsViewModel) {
             value = state.apiKeyDraft,
             onValueChange = vm::setApiKeyDraft,
             label = { Text(stringResource(R.string.settings_model_api_key)) },
+            isError = state.apiKeyRefused,
+            supportingText = if (state.apiKeyRefused) ({ Text(stringResource(R.string.settings_model_api_key_refused), Modifier.announced()) }) else null,
             singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -310,7 +309,7 @@ private fun ModelSection(state: SettingsUiState, vm: SettingsViewModel) {
             }
         }
 
-        OutlinedButton(onClick = vm::probeModel, modifier = Modifier.fillMaxWidth()) {
+        OutlinedButton(onClick = vm::probeModel, enabled = state.modelProbe != ProbeState.Running, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.settings_test_connection))
         }
         ModelProbeReport(state.modelProbe, provider.model, provider.isLocal)
@@ -328,50 +327,53 @@ private fun ModelSection(state: SettingsUiState, vm: SettingsViewModel) {
  */
 @Composable
 private fun ModelProbeReport(probe: ProbeState<ModelCapabilities>, modelName: String, isLocal: Boolean) {
-    when (probe) {
-        ProbeState.Idle -> Unit
+    if (probe == ProbeState.Idle) return
+    Column(Modifier.announced(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        when (probe) {
+            ProbeState.Idle -> Unit
 
-        ProbeState.Running -> Quiet(stringResource(R.string.settings_probe_running))
+            ProbeState.Running -> Quiet(stringResource(R.string.settings_probe_running))
 
-        ProbeState.Broken -> Bad(stringResource(R.string.settings_probe_unexpected))
+            ProbeState.Broken -> Bad(stringResource(R.string.settings_probe_unexpected))
 
-        is ProbeState.Done -> {
-            val result = probe.result
-            val problem = result.problem
-            if (!result.reachable) {
-                Bad(
-                    problem?.let { modelProblemText(it) }
-                        ?: stringResource(R.string.settings_probe_unreachable),
-                )
-            } else if (problem != null) {
-                Bad(modelProblemText(problem))
-            } else {
-                Text(stringResource(R.string.settings_probe_reachable), style = MaterialTheme.typography.bodyMedium)
-
-                val known = result.model
-                if (known != null && known.isNotBlank()) {
-                    Text(
-                        stringResource(R.string.settings_probe_model_ok, known),
-                        style = MaterialTheme.typography.bodyMedium,
+            is ProbeState.Done -> {
+                val result = probe.result
+                val problem = result.problem
+                if (!result.reachable) {
+                    Bad(
+                        problem?.let { modelProblemText(it) }
+                            ?: stringResource(R.string.settings_probe_unreachable),
                     )
+                } else if (problem != null) {
+                    Bad(modelProblemText(problem))
                 } else {
-                    Bad(stringResource(R.string.settings_probe_model_missing, modelName))
-                }
+                    Text(stringResource(R.string.settings_probe_reachable), style = MaterialTheme.typography.bodyMedium)
 
-                if (result.supportsStructuredOutput) {
-                    Text(
-                        stringResource(R.string.settings_probe_structured_ok),
-                        style = MaterialTheme.typography.bodyMedium,
+                    val known = result.model
+                    if (known != null && known.isNotBlank()) {
+                        Text(
+                            stringResource(R.string.settings_probe_model_ok, known),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    } else {
+                        Bad(stringResource(R.string.settings_probe_model_missing, modelName))
+                    }
+
+                    if (result.supportsStructuredOutput) {
+                        Text(
+                            stringResource(R.string.settings_probe_structured_ok),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    } else {
+                        Bad(stringResource(R.string.settings_probe_no_structured_output))
+                    }
+
+                    Quiet(
+                        stringResource(
+                            if (isLocal) R.string.settings_probe_local else R.string.settings_probe_remote,
+                        ),
                     )
-                } else {
-                    Bad(stringResource(R.string.settings_probe_no_structured_output))
                 }
-
-                Quiet(
-                    stringResource(
-                        if (isLocal) R.string.settings_probe_local else R.string.settings_probe_remote,
-                    ),
-                )
             }
         }
     }
@@ -396,19 +398,13 @@ private fun PrivacySection(
     rowFacts: io.theficos.usuals.ui.product.RowFactsStore?,
 ) {
     var details by rememberSaveable { mutableStateOf(false) }
-    Section(stringResource(R.string.settings_privacy_title), collapsible = false) {
-        Row(Modifier.fillMaxWidth().toggleable(state.settings.scanLookupEnabled, role = Role.Switch, onValueChange = onScanLookup), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.scan_lookup_toggle), modifier = Modifier.weight(1f))
-            Switch(checked = state.settings.scanLookupEnabled, onCheckedChange = null)
-        }
+    SectionCard {
+        SwitchRow(stringResource(R.string.scan_lookup_toggle), state.settings.scanLookupEnabled, onScanLookup)
         Quiet(stringResource(R.string.scan_lookup_hint))
         // Both read only what lookups saved, so they are offered only beside a lookup that is on.
         if (state.settings.scanLookupEnabled) {
             rowFacts?.let { RowFactsSection(it) }
-            Row(Modifier.fillMaxWidth().toggleable(state.settings.basketOverviewEnabled, role = Role.Switch, onValueChange = onBasketOverview), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.basket_title), modifier = Modifier.weight(1f))
-                Switch(checked = state.settings.basketOverviewEnabled, onCheckedChange = null)
-            }
+            SwitchRow(stringResource(R.string.basket_title), state.settings.basketOverviewEnabled, onBasketOverview)
             Quiet(stringResource(R.string.basket_setting_hint))
         }
         TextButton(onClick = { details = !details }) {
@@ -416,13 +412,14 @@ private fun PrivacySection(
             Icon(if (details) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null)
         }
         if (details) {
-            Text(stringResource(R.string.settings_privacy_kept_title), style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(R.string.settings_privacy_kept_title), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
             Bullet(stringResource(R.string.settings_privacy_kept_capture))
             Bullet(stringResource(R.string.settings_privacy_kept_secrets))
 
             Spacer(Modifier.height(8.dp))
             Text(
                 stringResource(R.string.settings_privacy_edges_title),
+                Modifier.semantics { heading() },
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.error,
             )
@@ -444,10 +441,7 @@ private fun PrivacySection(
 @Composable
 private fun RowFactsSection(store: io.theficos.usuals.ui.product.RowFactsStore) {
     val choices by store.state.collectAsState()
-    Row(Modifier.fillMaxWidth().toggleable(choices.showGrades, role = Role.Switch, onValueChange = store::showGrades), verticalAlignment = Alignment.CenterVertically) {
-        Text(stringResource(R.string.row_facts_grades), modifier = Modifier.weight(1f))
-        Switch(checked = choices.showGrades, onCheckedChange = null)
-    }
+    SwitchRow(stringResource(R.string.row_facts_grades), choices.showGrades, store::showGrades)
     Quiet(stringResource(R.string.row_facts_grades_hint))
 }
 
@@ -529,19 +523,17 @@ private fun AboutSection(state: SettingsUiState) {
 // Shared pieces -------------------------------------------------------------
 
 @Composable
-private fun Section(title: String, collapsible: Boolean = true, content: @Composable () -> Unit) {
+private fun Section(title: String, content: @Composable () -> Unit) {
     var expanded by rememberSaveable(title) { mutableStateOf(false) }
     val status = stringResource(if (expanded) R.string.settings_expanded else R.string.settings_collapsed)
     SectionCard {
-        if (collapsible) {
-            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                .clickable(role = Role.Button) { expanded = !expanded }
-                .semantics { stateDescription = status }, verticalAlignment = Alignment.CenterVertically) {
-                Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null)
-            }
-        } else Text(title, style = MaterialTheme.typography.titleMedium)
-        if (!collapsible || expanded) content()
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .clickable(role = Role.Button) { expanded = !expanded }
+            .semantics { heading(); stateDescription = status }, verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null)
+        }
+        if (expanded) content()
     }
 }
 
@@ -549,7 +541,7 @@ private fun Section(title: String, collapsible: Boolean = true, content: @Compos
 private fun ChoiceRow(label: String, selected: Boolean, onSelect: () -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().selectable(selected = selected, onClick = onSelect),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected = selected, role = Role.RadioButton, onClick = onSelect),
     ) {
         RadioButton(selected = selected, onClick = null)
         Spacer(Modifier.width(8.dp))
@@ -599,11 +591,8 @@ private fun WholeNumberField(label: String, value: Int, onValue: (Int) -> Unit) 
 @Composable
 private fun CaptureMatchingSection(state: SettingsUiState, onChange: (Boolean) -> Unit) {
     SectionCard(title = stringResource(R.string.settings_capture_title)) {
-        Row(Modifier.fillMaxWidth().toggleable(state.settings.automaticMatchingEnabled, enabled = state.loaded,
-            role = Role.Switch, onValueChange = onChange), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.settings_automatic_matching), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-            Switch(checked = state.settings.automaticMatchingEnabled, onCheckedChange = null, enabled = state.loaded)
-        }
+        SwitchRow(stringResource(R.string.settings_automatic_matching), state.settings.automaticMatchingEnabled, onChange,
+            enabled = state.loaded, style = MaterialTheme.typography.bodyLarge)
         Text(stringResource(R.string.settings_automatic_matching_help), style = MaterialTheme.typography.bodySmall)
     }
 }

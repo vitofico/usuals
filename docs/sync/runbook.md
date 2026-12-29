@@ -87,6 +87,10 @@ Do not claim the target until a post-base synthetic commit is recovered from
 the encrypted off-cluster archive and its measured age is below 15 minutes.
 Borg credentials and encrypted repository configuration are operator-owned.
 
+The weekly base backup tries twice more after a failure, and still starts up to
+12 hours late when the node was down. A backup that was killed leaves its lock,
+so the next tries fail until someone has inspected it.
+
 Pruning is off by default. Setting `USUALS_KEEP_BASES` to N on the base-backup
 CronJob turns it on: after each verified base, `prune-backups` re-verifies the
 newest N bases, then removes older bases and the archived WAL before the oldest
@@ -181,22 +185,39 @@ the matching earlier image.
 ## Operations and deletion
 
 The public port exposes `/healthz` and DB-aware `/readyz`. Private port 9090
-exposes aggregate `/metrics` only, with no Service/Ingress/allow rule. Use an
+exposes aggregate `/metrics` only, with no Service/Ingress/allow rule. After a
+rollout or rollback, `usuals_build_info` names the source commit that is running. Use an
 authorized port-forward or explicitly reviewed monitoring rule. Counters include
-request errors/duration buckets, active and waiting requests, JDBC pool occupancy,
-heap and aggregate database and list storage. No account, list or IP labels and
-no list contents. Backups/WAL/off-site freshness and node memory/disk need host
-monitoring.
+request errors/duration buckets, active and waiting requests, JDBC pool occupancy
+(`usuals_jdbc_connections`, `usuals_jdbc_waiting`), heap (`usuals_heap_used_bytes`,
+`usuals_heap_max_bytes`) and aggregate database and list storage. AI requests are
+the `ai` family of `usuals_operation_duration_seconds`; a provider failure answered
+with 200 raises `usuals_ai_provider_errors_total`. Invitation email is counted in
+`usuals_invitation_mail_total{result="sent|retry|failed"}`, with the queue in
+`usuals_invitation_mail_queued`. Readiness probes are not counted. No account, list
+or IP labels and no list contents. Backups/WAL/off-site freshness and node
+memory/disk need host monitoring.
+
+An unexpected failure writes one line to the error stream, at most three a minute
+for each place in the code: `usuals_failure <exception type> sqlstate=<state> at
+<file>:<line>`. An SQLState that starts with `08` means the database is
+unreachable. `usuals_invitation_mail_failing <exception type>` is written once when
+email starts to fail. Neither line holds a message, address or request value.
 `usuals_requests_waiting` counts only idle feed waits after their initial read
 has released its request slot, excluding initial reads and wake-up responses.
 
 Eight ordinary requests run at a time, without an unbounded wait queue. Building
-list responses is limited to two at a time. A change-feed request that is waiting
-for a change holds no slot, for at most 25 seconds, with four per account and 256
-in total. They are all held by one process, so run a single replica. Four JDBC
+list responses, account exports included, is limited to two at a time. Small bodies
+are read before a slot is taken, within three seconds. List uploads are read four at
+a time without a slot, then wait up to eight seconds for one. A change-feed request
+that is waiting for a change holds no slot, for at most 25 seconds, with four per
+account and 256 in total; it ends when its client disconnects. Once a change wakes
+it, it waits up to eight seconds for a slot. They are all held by one process, so run a single replica. Four JDBC
 connections, 15-second HTTP deadlines, five-second statements and two-second
-lock/acquire limits bound work. Netty uses 1 connection, 2 worker and 4 call
-threads. Resource requests are starting budgets; local profile evidence does not
+lock/acquire limits bound work. A database that stops answering releases its
+connection after 20 seconds. `migrate`, `list-rewrap` and `ai-rewrap` allow ten
+minutes for a statement and ten seconds for a lock instead. Netty uses 1
+connection, 2 worker and 4 call threads. Resource requests are starting budgets; local profile evidence does not
 replace amd64 node/load monitoring. Alert on sustained 5xx, two-second foreground
 latency breaches, JDBC waiters and memory >80% of 768 MiB. Phones sync every
 15 minutes in the background and continuously while the app is open.

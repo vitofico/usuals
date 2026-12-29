@@ -227,7 +227,7 @@ class HistoryRepository(
             else database.itemDao().find(item.id, scope)?.let { existing ->
                 maxOf(item.updatedAt, item.deletedAt ?: Long.MIN_VALUE) > maxOf(existing.updatedAt, existing.deletedAt ?: Long.MIN_VALUE)
             } ?: true
-        }
+        }.withoutListed(state, aliases)
         val patches = changed.map { item -> buildJsonObject {
             val row = state.rows[item.id]
             put("id", item.id); put("facts", item.facts(aliases))
@@ -249,6 +249,25 @@ class HistoryRepository(
             put("expected", replica.projection(scope).aliasRevision?.let(::JsonPrimitive) ?: JsonNull)
             put("delta", JsonObject(archive.aliases.associate { it.fromKey to JsonPrimitive(it.toKey) }))
         }).outcome == Outcome.APPLIED)
+    }
+
+    /**
+     * Archive rows are matched by id, so the same groceries can come back under another id. An open row the
+     * list already has, or that came earlier in the archive, is left out: a list holds each item open once,
+     * and the aliases that follow are refused while it does not. Rows the list knows by id go first, and one
+     * that is left out keeps its present name taken.
+     */
+    private fun List<ItemEntity>.withoutListed(state: Projection, aliases: Map<String, String>): List<ItemEntity> {
+        val listed = state.rows.filter { (id, row) -> !row.archived && id !in state.tombstones &&
+            row.facts["checked"]?.jsonPrimitive?.booleanOrNull != true }
+            .mapValues { (_, row) -> row.facts["key"]?.jsonPrimitive?.contentOrNull?.let { ItemIdentity.resolve(it, aliases) } }
+        val open = (listed - map { it.id }.toSet()).values.filterNotNullTo(mutableSetOf())
+        return sortedByDescending { it.id in state.rows }.filter { item ->
+            val key = ItemIdentity.key(item.toItem(), aliases)
+            val kept = item.deletedAt != null || item.checked || key.isBlank() || open.add(key)
+            if (!kept) listed[item.id]?.let(open::add)
+            kept
+        }
     }
 
     private fun purchase(item: ItemEntity, trip: TripEntity, aliases: Map<String, String>): PurchaseEntity {

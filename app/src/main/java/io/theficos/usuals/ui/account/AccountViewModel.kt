@@ -55,10 +55,18 @@ class AccountViewModel(private val connection: ConnectionClient, private val ses
             complete()
         }
     }
-    fun signInInBrowser() = work { connection.begin(state.value.origin.trim()); reload() }
+    fun signInInBrowser() {
+        val link = typedServer(state.value.origin)
+        if (link == null) mutable.update { it.copy(problem = AccountProblem.ADDRESS) }
+        else work { connection.begin(link); reload() }
+    }
     /** Polled while a sign-in is waiting; quiet when nothing changed. */
     fun check() = work(quiet = true) { complete() }
-    fun cancel() { connection.cancel(); work { reload() } }
+    /** Also while another action runs: it may be the one the person wants to stop. */
+    fun cancel() {
+        mutable.update { it.copy(problem = null) }
+        attempt { connection.cancel(); reload() }
+    }
 
     fun prepareSignOut() = work {
         mutable.update { it.copy(receiptPhotos = session.receiptPhotos(), signOutReview = true) }
@@ -75,16 +83,28 @@ class AccountViewModel(private val connection: ConnectionClient, private val ses
     fun keepSignedIn() = mutable.update { it.copy(unsent = null, signOutReview = false) }
 
     fun loadAi() = work(quiet = true) { mutable.update { it.copy(ai = connection.request<AiSettings>("GET", "/v1/ai/settings")) } }
-    fun enableAi(enabled: Boolean) { connection.enableAi(enabled, state.value.ai?.revision); work { reload() } }
+    /** Also while another action runs, so switching the AI off is never ignored. */
+    fun enableAi(enabled: Boolean) {
+        val revision = state.value.ai?.revision
+        attempt { connection.enableAi(enabled, revision); reload() }
+    }
 
     private suspend fun complete() {
-        if (connection.pending() == null) return
-        connection.finish()
+        val pending = connection.pending() ?: return
+        if (!connection.expired(pending)) try { connection.finish() } catch (refused: RelayProblem) {
+            // The server no longer knows this code. An answer that is not the server's own reads as unavailable.
+            if (refused.status !in setOf(401, 404) || refused.code == "unavailable") throw refused
+            giveUp(pending)
+        }
         // The persisted grant stays inactive until this phone approves its initial upload.
         reload()
     }
+    private fun giveUp(pending: PendingConnection) {
+        if (connection.cancel(pending)) mutable.update { it.copy(problem = AccountProblem.EXPIRED_CODE) }
+    }
     private suspend fun reload() {
         identityRefresh?.cancel()
+        connection.pending()?.takeIf(connection::expired)?.let(::giveUp)
         publish()
         if (connection.current() != null) identityRefresh = viewModelScope.launch(worker) {
             try { session.refresh(); publish() }
@@ -105,6 +125,9 @@ class AccountViewModel(private val connection: ConnectionClient, private val ses
     private fun work(quiet: Boolean = false, block: suspend () -> Unit) {
         if (state.value.busy) return
         if (!quiet) mutable.update { it.copy(busy = true, problem = null) }
+        attempt(quiet) { try { block() } finally { if (!quiet) mutable.update { it.copy(busy = false) } } }
+    }
+    private fun attempt(quiet: Boolean = false, block: suspend () -> Unit) {
         viewModelScope.launch(worker) {
             try { block() }
             catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
@@ -116,9 +139,19 @@ class AccountViewModel(private val connection: ConnectionClient, private val ses
             }) } }
             catch (_: IllegalArgumentException) { if (!quiet) mutable.update { it.copy(problem = AccountProblem.NOT_USUALS) } }
             catch (_: Exception) { if (!quiet) mutable.update { it.copy(problem = AccountProblem.REFUSED) } }
-            finally { mutable.update { it.copy(busy = false) } }
         }
     }
+}
+
+/**
+ * A server address as people type it: the scheme can be left out, and a keyboard may capitalise it. A pasted
+ * connect code keeps everything after the server's name. Null when no server can have this address.
+ */
+internal fun typedServer(value: String): String? {
+    val text = value.trim().let { if ("://" in it) it else "https://$it" }
+    val end = text.indexOfAny(charArrayOf('/', '?', '#'), text.indexOf("://") + 3).takeIf { it >= 0 } ?: text.length
+    val link = text.substring(0, end).lowercase(java.util.Locale.ROOT) + text.substring(end)
+    return link.takeIf { ConnectCode.matches(it) || runCatching { serverOrigin(it) }.isSuccess }
 }
 
 /**
@@ -132,7 +165,7 @@ data class AccountState(val origin: String = "", val connection: ServerConnectio
     val ai: AiSettings? = null, val busy: Boolean = false, val problem: AccountProblem? = null) {
     override fun toString() = "AccountState([redacted])"
 }
-enum class AccountProblem { NOT_USUALS, OUTDATED, ALREADY, OFFLINE, EXPIRED_CODE, UPGRADE, REFUSED }
+enum class AccountProblem { NOT_USUALS, ADDRESS, OUTDATED, ALREADY, OFFLINE, EXPIRED_CODE, UPGRADE, REFUSED }
 
 data class UploadSummary(val lists: Int, val archived: Int)
 data class FailedChange(val list: String, val id: String, val listName: String, val name: String, val editable: Boolean)

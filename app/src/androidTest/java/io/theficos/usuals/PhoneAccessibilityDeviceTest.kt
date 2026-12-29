@@ -35,7 +35,8 @@ class PhoneAccessibilityDeviceTest {
         compose.setContent { UsualsTheme {
             io.theficos.usuals.ui.settings.WhatsNewScreen(onBack = {}, onFindListDensity = {})
         } }
-        for (id in listOf(R.string.whats_new_latest, R.string.whats_new_shortcut_title,
+        for (id in listOf(R.string.whats_new_latest, R.string.whats_new_measures_title, R.string.whats_new_unsaved_title,
+            R.string.whats_new_shortcut_title,
             R.string.whats_new_resume_title, R.string.whats_new_amount_title,
             R.string.whats_new_earlier, R.string.whats_new_aegean_title)) {
             compose.onNodeWithText(text(id)).performScrollTo().assertIsDisplayed()

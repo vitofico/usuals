@@ -29,6 +29,7 @@
     <string name="account_sign_out_anyway">Sign out anyway</string>
     <string name="account_privacy">When you sign in, your lists, their history and the people you share them with are stored on your server, and whoever runs it can read them. Recipes and product lookups still come directly from your phone.</string>
     <string name="account_problem_not_usuals">That is not a Usuals code.</string>
+    <string name="account_problem_address">Enter a valid server address, such as https://usuals.example.org.</string>
     <string name="account_problem_outdated">This code comes from an older version. In the web app, choose Connect a phone again and scan the new code.</string>
     <string name="account_problem_already">This phone is already signed in. Sign out first to use another account.</string>
     <string name="account_problem_offline">Could not reach the server. Check the connection and try again.</string>

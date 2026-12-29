@@ -14,6 +14,7 @@
     <string name="scan_name_enable">Activer les noms de produits</string>
     <string name="scan_name_not_found">Open Food Facts n’a pas de nom pour ce code-barres. Nommez-le une fois et %1$s le retiendra.</string>
     <string name="scan_name_unavailable">La recherche du nom n’a pas pu aboutir. Vérifiez votre connexion et réessayez, ou nommez l’article vous-même.</string>
+    <string name="scan_name_rate_limited">Open Food Facts est occupé. Nommez l’article vous-même ou réessayez dans une minute.</string>
     <string name="scan_name_restricted">Ce code-barres est propre à un magasin. Son nom ne peut pas être recherché dans Open Food Facts.</string>
     <string name="scan_name_retry">Réessayer la recherche du nom</string>
     <string name="scan_saved_name">%1$s ajouté. La caméra est en pause.</string>
@@ -23,6 +24,8 @@
     <string name="scan_done">Terminer le scan</string>
     <string name="edit_store">Étiquette de magasin (facultative)</string>
     <string name="edit_note">Note (facultative)</string>
+    <string name="edit_note_limit">Une note peut contenir jusqu’à %1$d caractères.</string>
     <string name="store_all">Tous les magasins</string>
+    <string name="store_filter_hides">Ajouté : %1$s. Le filtre de magasin le masque.</string>
     <string name="store_empty">Aucun article pour ce magasin. Choisissez Tous les magasins pour voir les autres.</string>
 </resources>

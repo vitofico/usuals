@@ -81,6 +81,17 @@ class ShoppingToolsTest {
         assertThat(restored.state.value.emojiQuantities).isTrue()
         assertThat(restored.state.value.portable.categoryOrder("market").first()).isEqualTo(Category.OTHER)
         assertThat(restored.state.value.portable.categoryOrder("other")).isEqualTo(Category.entries)
+        assertThat(restored.state.value.portable.categoryOrder("Market ").first()).isEqualTo(Category.OTHER)
+    }
+    @Test fun `two quick taps move an aisle two places`() {
+        val store = ShoppingToolsStore()
+        val moved = Category.entries[2]
+        repeat(2) { store.moveCategory("market", moved, up = true) }
+        assertThat(store.state.value.portable.categoryOrder("market").take(3)).containsExactly(moved, Category.entries[0], Category.entries[1]).inOrder()
+        store.moveCategory("market", moved, up = true)
+        assertThat(store.state.value.portable.categoryOrder("market").first()).isEqualTo(moved)
+        store.moveCategory("Market ", moved, up = false)
+        assertThat(store.state.value.portable.categoryOrder("market")[1]).isEqualTo(moved)
     }
     @Test fun `deferrals survive restart are scoped and expire only on a new trip`() {
         var disk: String? = null
@@ -176,4 +187,27 @@ class ShoppingToolsTest {
         assertThat(store.state.value.portable.packs).hasSize(100)
     }
 
+    @Test fun `starting over keeps the unreadable text aside and the packs with the account in use`() {
+        var stored = "{damaged"
+        var aside: String? = null
+        val store = ShoppingToolsStore(read = { stored }, write = { stored = it }, setAside = { aside = it })
+        store.bindPacks("server:alice")
+        store.startOver()
+        assertThat(aside).isEqualTo("{damaged")
+        assertThat(store.state.value.unavailable).isFalse()
+        store.savePack(OccasionPack("picnic", "Picnic"))
+        store.startOver()
+        val restarted = ShoppingToolsStore(read = { stored }).apply { bindPacks("server:alice") }
+        assertThat(restarted.state.value.portable.packs.single().name).isEqualTo("Picnic")
+    }
+
+    @Test fun `a pack is measured against every account on the device and not against itself`() {
+        val pack = OccasionPack("a", "A", List(200) { SavedShoppingItem("row$it", "Bread") })
+        val others = List(9) { pack.copy(id = "b$it") }
+        val full = ShoppingPreferences(portable = PortableShoppingPreferences(packs = listOf(pack)), otherPacks = mapOf("other" to others))
+        assertThat(full.limitFor(pack.copy(name = "Renamed"))).isNull()
+        assertThat(full.limitFor(OccasionPack("c", "C", listOf(SavedShoppingItem("row", "Bread"))))).isEqualTo(PackLimit.ITEMS)
+        val many = ShoppingPreferences(otherPacks = mapOf("other" to List(100) { OccasionPack("p$it", "P") }))
+        assertThat(many.limitFor(OccasionPack("c", "C"))).isEqualTo(PackLimit.PACKS)
+    }
 }

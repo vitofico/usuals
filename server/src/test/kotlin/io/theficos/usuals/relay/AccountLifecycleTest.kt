@@ -6,6 +6,7 @@ import io.ktor.client.statement.*
 import io.ktor.http.*
 import io.ktor.server.testing.*
 import io.theficos.usuals.sync.*
+import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 import org.junit.After
 import org.junit.Assert.assertThrows
@@ -100,16 +101,53 @@ class AccountLifecycleTest {
         assertThat(status.state).isEqualTo("purged"); assertThat(status.issuer).isNull(); assertThat(status.subject).isNull()
     }
 
+    @Test fun closingAnAccountAnswersTheMembersWaitingOnItsLists() = testApplication {
+        val operations = RelayMetrics(db)
+        application { relayModule(f.relay, operations, webIdentity = f.web, accountLifecycle = lifecycle) }
+        val list = create(alice)
+        Lists(f.relay, f.web.config).add(access(alice), list, AddMember(bob.id))
+        suspend fun changes(query: String) = Wire.json.decodeFromString(ListChanges.serializer(),
+            client.get("/api/lists/changes$query") { bearerAuth(bob.bearer) }.bodyAsText())
+        val cursor = changes("").cursor
+        val request = request(true)
+        lifecycle.authorize(f.web.reader(alice.cookie), request)
+        coroutineScope {
+            val waiting = async { changes("?cursor=$cursor&wait=25") }
+            withTimeout(10000) { while (operations.waiting.get() < 1) delay(10) }
+            val path = "/api/service/accounts/${alice.id}/closure/${request.id}"
+            assertThat(client.post(path) { bearerAuth(Wire.encode(key)) }.status).isEqualTo(HttpStatusCode.OK)
+            assertThat(withTimeout(10000) { waiting.await() }.removed.single().id).isEqualTo(list)
+        }
+    }
+
     @Test fun exportUsesTheSameAccountAclAndNeverIncludesCredentials() = testApplication {
-        application { relayModule(f.relay, webIdentity = f.web) }
+        val metrics = RelayMetrics(db)
+        application { relayModule(f.relay, metrics, webIdentity = f.web) }
         val own = create(alice); val shared = create(bob); create(f.account("Unrelated"))
         Lists(f.relay, f.web.config).add(access(bob), shared, AddMember(alice.id))
         val response = client.get("/api/account/export") { header(HttpHeaders.Cookie, "__Host-usuals-session=${alice.cookie}") }
         assertThat(response.status).isEqualTo(HttpStatusCode.OK)
+        assertThat(metrics.render()).contains("usuals_list_queue_wait_seconds_count 1")
         val body = response.bodyAsText(); val json = Wire.json.parseToJsonElement(body).jsonObject
         assertThat(json.getValue("account").jsonObject.getValue("id").jsonPrimitive.content).isEqualTo(alice.id)
         assertThat(json.getValue("lists").jsonObject.getValue("lists").jsonArray.map { it.jsonObject.getValue("id").jsonPrimitive.content }).containsExactly(own, shared)
         for (secret in listOf(password, alice.cookie, alice.bearer, "password_hash", "salt")) assertThat(body).doesNotContain(secret)
+    }
+
+    @Test fun aLargeExportIsCompressed() = testApplication {
+        application { relayModule(f.relay, webIdentity = f.web) }
+        repeat(20) { create(alice) }
+        val response = client.get("/api/account/export") {
+            header(HttpHeaders.Cookie, "__Host-usuals-session=${alice.cookie}"); header(HttpHeaders.AcceptEncoding, "gzip")
+        }
+        assertThat(response.headers[HttpHeaders.ContentEncoding]).isEqualTo("gzip")
+        assertThat(response.headers[HttpHeaders.ContentDisposition]).contains("usuals-account.json")
+    }
+
+    @Test fun closingAnAccountNeedsOnlyOneConnection() {
+        val taken = List(3) { database.pool.connection }
+        try { assertThat(lifecycle.authorize(f.web.reader(alice.cookie), request()).state).isEqualTo("authorized") }
+        finally { taken.forEach { it.close() } }
     }
 
     @Test fun sharingAddedAfterAuthorizationStillBlocksUntilFreshExplicitChoice() {

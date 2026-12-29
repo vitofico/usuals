@@ -25,6 +25,17 @@ export function preferenceKey(p, key) {
 export function purchases(p) {
   return Object.entries(p.purchases ?? {}).map(([id, value]) => ({ ...value, id }));
 }
+/** What people called the products behind these keys: the newest purchase or row, else a written alias, else the key. */
+export function suggestionNames(p, keys) {
+  const aliases = p?.aliases ?? {}, names = new Map(keys.map(key => [canonical(key, aliases), null]));
+  for (const [item, at] of [...Object.values(p?.purchases ?? {}).map(item => [item, item.boughtAt]),
+    ...Object.values(p?.rows ?? {}).map(row => [row.facts, row.facts.createdAt ?? 0])]) {
+    const key = itemKey(item, aliases);
+    if (names.has(key) && !(names.get(key)?.at >= at)) names.set(key, { name: item.name, at });
+  }
+  const written = key => Object.keys(aliases).find(alias => !alias.startsWith("gtin:") && canonical(alias, aliases) === key);
+  return new Map([...names].map(([key, found]) => [key, found?.name ?? (key.startsWith("gtin:") && written(key) || key)]));
+}
 export function historyTrips(p, query = "") {
   const needle = normalize(query);
   const grouped = new Map();

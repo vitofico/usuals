@@ -90,6 +90,9 @@ class RoomQualityCache(
         dao.upsert(entry)
     }
 
+    /** Forgets every answer. They can all be asked for again. */
+    suspend fun clear() { dao.clear() }
+
     /** Records [outcome] as learned now. Same rules, including the one about failures. */
     suspend fun put(outcome: QualityLookup) = put(outcome, clock())
 

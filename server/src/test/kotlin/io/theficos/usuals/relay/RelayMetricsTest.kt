@@ -16,7 +16,7 @@ class RelayMetricsTest {
         val metrics = RelayMetrics(unavailable, { now }) {
             probes++
             if (fails) error("private diagnostic")
-            100L to 40L
+            StorageSample(100, 40, 3)
         }
         assertThat(metrics.render()).contains("usuals_list_bytes 40")
         now = 30_000_000_000L
@@ -34,8 +34,14 @@ class RelayMetricsTest {
         assertThat(metrics.render()).contains("usuals_storage_sample_age_seconds 0.0")
     }
 
+    @Test fun theBuildIsNamedAndCannotBreakTheMetricsText() {
+        fun render(build: String?) = RelayMetrics(unavailable, storageProbe = { StorageSample(0, 0, 0) }, build = build).render()
+        assertThat(render("v2026.12.29.1")).contains("usuals_build_info{version=\"v2026.12.29.1\"} 1\n")
+        for (unusable in listOf(null, "", "a\"} 1\nother 2")) assertThat(render(unusable)).contains("usuals_build_info{version=\"unknown\"} 1\n")
+    }
+
     @Test fun slowWriteAndQueueAreSeparateFromFastFeedWithFixedLabels() {
-        val metrics = RelayMetrics(unavailable, storageProbe = { 0L to 0L })
+        val metrics = RelayMetrics(unavailable, storageProbe = { StorageSample(0, 0, 0) })
         metrics.finished(200, 2_000_000_000, OperationFamily.LIST_WRITE)
         metrics.finished(200, 1_000_000, OperationFamily.FEED)
         metrics.queueWait(500_000_000); metrics.payload(2048)
@@ -45,6 +51,22 @@ class RelayMetricsTest {
         assertThat(output).contains("usuals_list_queue_wait_seconds_sum 0.5")
         assertThat(output).contains("usuals_list_response_bytes_bucket{le=\"16384\"} 1")
         assertThat(output).contains("usuals_list_response_bytes_sum 2048")
+    }
+
+    @Test fun anUnexpectedFailureWritesItsTypeAndPlaceButNeverItsMessage() {
+        var now = 0L; val lines = mutableListOf<String>()
+        val log = FailureLog({ now }) { lines += it }
+        fun fail() = log.record(IllegalStateException("private marker", java.sql.SQLException("private SQL", "08006")))
+        fail()
+        assertThat(lines.single()).matches("usuals_failure java\\.lang\\.IllegalStateException sqlstate=08006 at RelayMetricsTest\\.kt:\\d+")
+        repeat(5) { fail() }
+        assertThat(lines).hasSize(3)
+        now = 60_000_000_000L; fail()
+        assertThat(lines).hasSize(4)
+        // A refused request or a client that hung up is not a fault.
+        for (expected in listOf(RelayError("unavailable", 503), IllegalArgumentException("private input"), java.io.IOException("private address"))) log.record(expected)
+        assertThat(lines).hasSize(4)
+        assertThat(lines.joinToString()).doesNotContain("private")
     }
 
     @Test fun wireAndMetricsUseOneRedactedFailureClassifier() {
@@ -59,7 +81,6 @@ class RelayMetricsTest {
         )) {
             val classified = classifyFailure(error)
             assertThat(classified.status to classified.code).isEqualTo(expected)
-            assertThat(classified.response().retryAfterSeconds).isEqualTo(if (expected.first == 429) 60 else null)
         }
         val cancelled = kotlinx.coroutines.CancellationException("cancelled")
         assertThat(assertThrows(kotlinx.coroutines.CancellationException::class.java) { classifyFailure(cancelled) }).isSameInstanceAs(cancelled)

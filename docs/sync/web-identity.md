@@ -60,7 +60,11 @@ always returns to `/`. Identity responses set `Cache-Control: no-store` and
 `Referrer-Policy: no-referrer`. Production cookies use the `__Host-` prefix,
 `Secure`, `HttpOnly`, `SameSite=Lax`, path `/` and no Domain attribute. Explicit
 local-only HTTP development uses unprefixed cookies. Error bodies contain codes,
-not provider diagnostics or user-facing sentences.
+not provider diagnostics or user-facing sentences. `/auth/login`, `/auth/register`
+and `/auth/callback` are page navigations, so their failures redirect to
+`/?signin=<code>` instead, and the web app explains the code: `cancelled`, `expired`,
+`unavailable`, `forbidden`, `invitation_required`, `email_verification_required` or
+`reauthentication_required`. The callback ignores response parameters it does not know.
 
 | Method and path | Result |
 |---|---|
@@ -141,10 +145,9 @@ fragment. All metadata capabilities and token issuer, audience, authorized
 party, issue time, expiry, nonce and optional groups are verified.
 
 The HTTP transport bounds response bytes, timeouts and redirects. Login,
-password hashing and callback network calls have their own single-worker, fail-fast
-admission budget, so an unavailable IdP cannot consume the list request slots.
-Pending
-transactions are capped, hashed state and cookie bindings expire after five
+password hashing (also when closing an account) and callback network calls have their
+own single-worker, fail-fast admission budget, so an unavailable IdP cannot consume
+the list request slots. Pending transactions are capped, hashed state and cookie bindings expire after five
 minutes, and consumption commits before exchange. Session cookies rotate on
 every sign-in. Only session-token hashes persist. Per-account session and total
 user/session limits bound storage. SQL migrations 002 and 003 are append-only; applied
@@ -169,6 +172,8 @@ message delivery. Secrets stay out of URLs, browser history and query strings.
 Each replacement invalidates the previous setup secret, old password and all
 account sessions. Activation consumes the new secret atomically with setting
 the password and issuing a fresh session. Disabled accounts remain disabled.
+The last enabled administrator cannot disable their own account (409
+`last_administrator`).
 Changing a password requires the current password and signs out all sessions,
 including the initiating browser.
 

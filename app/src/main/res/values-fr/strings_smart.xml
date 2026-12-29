@@ -13,6 +13,8 @@
     <string name="category_personal_care">Hygiène et soins</string>
     <string name="category_other">Autres</string>
     <string name="item_edit">Modifier l’article</string>
+    <string name="edit_item_changed">Cet article a été modifié ailleurs. Votre saisie est toujours là : vérifiez-la et enregistrez à nouveau.</string>
+    <string name="edit_item_gone">Cet article n’est plus sur la liste. Vos modifications n’ont pas été enregistrées.</string>
     <string name="item_edit_action">Modifier %1$s</string>
     <string name="edit_name">Nom</string>
     <string name="edit_quantity">Quantité</string>

@@ -36,6 +36,7 @@ class RepositoryScanStore(
             nonFood != null && accepted?.productName == null -> ScanNameProblem.NOT_FOOD
             result is QualityLookup.Missing || (accepted != null && accepted.productName == null) -> ScanNameProblem.NOT_FOUND
             accepted?.productName != null -> null
+            result is QualityLookup.Failed && result.reason == FailureReason.RATE_LIMITED -> ScanNameProblem.RATE_LIMITED
             else -> ScanNameProblem.UNAVAILABLE
         }
         // The database a non-food barcode lives in already says which aisle it

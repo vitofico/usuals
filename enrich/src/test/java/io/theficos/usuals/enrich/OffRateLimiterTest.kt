@@ -211,4 +211,30 @@ class OffRateLimiterTest {
 
         assertThat(waits).containsExactly(60_000L)
     }
+
+    @Test
+    fun `a caller with little patience is answered at once unless its turn is near`() = runTest {
+        val limiter = paced(permits = 1, window = 60_000)
+        limiter.withPermit { }
+
+        assertThat(limiter.withPermit(3_000) { "asked" }).isNull()
+        assertThat(waits).isEmpty()
+
+        now = 58_000
+        assertThat(limiter.withPermit(3_000) { "asked" }).isEqualTo("asked")
+        assertThat(waits).containsExactly(2_000L)
+    }
+
+    @Test
+    fun `a server backoff ends within five minutes, even across a backward clock step`() = runTest {
+        val limiter = paced()
+        now = 10_000_000L
+        limiter.noteRetryAfter(3_600_000)
+        assertThat(limiter.withPermit(3_000) { "asked" }).isNull()
+
+        now -= 3_600_000L
+        limiter.withPermit { }
+
+        assertThat(waits).containsExactly(OffRateLimiter.MAX_BACKOFF_MILLIS)
+    }
 }

@@ -16,10 +16,16 @@ internal fun accountRead(c: Connection) { c.query("SELECT pg_advisory_xact_lock_
 /** Generic account exit. The separate operator key can execute only a request freshly authorized by its account. */
 class AccountLifecycle(private val relay: Relay, private val web: WebIdentity, key: ByteArray?, private val clock: () -> Long = System::currentTimeMillis) {
     private val authorization = key?.let { require(it.size == 32); ("Bearer " + Wire.encode(it)).toByteArray() }
-    private val lists = Lists(relay, web.config)
+    /** The lists the server answers from: closing an account wakes the requests waiting on these. */
+    internal val lists = Lists(relay, web.config)
     val serviceEnabled get() = authorization != null
     fun authenticate(header: String?) { expect(authorization != null && header != null && header.length <= 128 && MessageDigest.isEqual(authorization, header.toByteArray()), "unauthenticated", 401) }
-    internal fun authorize(caller: WebCaller, request: ClosureRequest): ClosureStatus = relay.db.transaction { c ->
+    internal fun authorize(caller: WebCaller, request: ClosureRequest): ClosureStatus {
+        // Counted before the transaction: inside it, this would wait for a second connection while holding the first.
+        relay.auth.limit("account-closure:${caller.user.id}", 5)
+        return relay.db.transaction { c -> authorize(c, caller, request) }
+    }
+    private fun authorize(c: Connection, caller: WebCaller, request: ClosureRequest): ClosureStatus {
         web.current(c, caller); web.requireFresh(c, caller, request.password)
         id(request.id)
         expect(request.confirm == "DELETE", "deletion_confirmation_required")
@@ -31,7 +37,7 @@ class AccountLifecycle(private val relay: Relay, private val web: WebIdentity, k
             c.execute("UPDATE account_closure SET delete_owned_lists=? WHERE id=? AND closed_at IS NULL", request.deleteOwnedLists, id(request.id))
         }
         else c.execute("INSERT INTO account_closure(id,user_id,delete_owned_lists,issuer,subject,created_at) VALUES (?,?,?,?,?,?)", id(request.id), id(caller.user.id), request.deleteOwnedLists, caller.user.issuer, caller.user.subject, clock())
-        status(c, caller.user.id, request.id)
+        return status(c, caller.user.id, request.id)
     }
     fun status(user: String, request: String): ClosureStatus = relay.db.transaction { status(it, user, request) }
     private fun status(c: Connection, user: String, request: String): ClosureStatus = c.query("SELECT closed_at,purged_at,issuer,subject FROM account_closure WHERE id=? AND user_id=?", id(request), id(user)) {
@@ -65,6 +71,6 @@ class AccountLifecycle(private val relay: Relay, private val web: WebIdentity, k
     }
     companion object {
         fun fromEnvironment(relay: Relay, web: WebIdentity, environment: Map<String, String> = System.getenv()) = AccountLifecycle(relay, web,
-            environment["USUALS_ACCOUNT_LIFECYCLE_KEY_FILE"]?.let { AiConfiguration.readKey(Path.of(it)) })
+            environment["USUALS_ACCOUNT_LIFECYCLE_KEY_FILE"]?.let { setting("USUALS_ACCOUNT_LIFECYCLE_KEY_FILE") { AiConfiguration.readKey(Path.of(it)) } })
     }
 }

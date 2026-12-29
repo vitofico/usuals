@@ -451,7 +451,7 @@ class OpenFoodFactsEnricherTest {
         MockWebServer().use { server ->
             server.start()
             var enabled = true
-            val limiter = OffRateLimiter(1, 60_000, { testScheduler.currentTime })
+            val limiter = OffRateLimiter(1, 2_000, { testScheduler.currentTime })
             val client = OpenFoodFactsEnricher("Usuals test", limiter, baseUrl = server.url("/").toString(),
                 isRestricted = { false }, allowRequest = { enabled })
             server.enqueue(MockResponse().setBody("""{"product":{"product_name":"Milk","categories_tags":["en:milks"]}}"""))
@@ -462,10 +462,20 @@ class OpenFoodFactsEnricherTest {
             runCurrent()
             assertThat(queued.isCompleted).isFalse()
             enabled = false
-            advanceTimeBy(60_000); runCurrent()
+            advanceTimeBy(2_000); runCurrent()
             assertThat(queued.await()).isEqualTo(QualityLookup.Skipped(next, SkipReason.OPTED_OUT))
             assertThat(server.requestCount).isEqualTo(1)
         }
+    }
+
+    @Test fun `a lookup far from its turn says so instead of waiting`() = runTest {
+        val limiter = OffRateLimiter(1, 60_000, { testScheduler.currentTime })
+        val client = OpenFoodFactsEnricher(USER_AGENT, limiter, baseUrl = server.url("/").toString(), isRestricted = { false })
+        limiter.withPermit { }
+
+        assertThat(client.lookup(spread)).isEqualTo(QualityLookup.Failed(spread, FailureReason.RATE_LIMITED))
+        assertThat(testScheduler.currentTime).isEqualTo(0)
+        assertThat(server.requestCount).isEqualTo(0)
     }
 
     // ---- how we ask --------------------------------------------------------

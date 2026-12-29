@@ -3,7 +3,6 @@
 package io.theficos.usuals.ui.scan
 
 import android.Manifest
-import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -17,6 +16,9 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import io.theficos.usuals.ui.components.SectionCard
+import io.theficos.usuals.ui.components.CameraRefused
+import io.theficos.usuals.ui.components.announced
+import io.theficos.usuals.ui.components.rememberCameraAllowed
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -28,6 +30,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -50,13 +53,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import io.theficos.usuals.R
 import io.theficos.usuals.model.Gtin
 
@@ -66,7 +69,8 @@ import io.theficos.usuals.model.Gtin
  * [DENIED] is terminal on purpose: once a person has said no, asking again is
  * the behaviour that makes people uninstall things. Design section 12 spells it
  * out, "fall back to typed entry, do not re-prompt", and the typed field below
- * is not a consolation prize, it is a first-class way in.
+ * is not a consolation prize, it is a first-class way in. The one way back is
+ * the person's own: allowing it in Android settings, which is read on return.
  *
  * Terminal has to mean longer than this screen, though, which is why the
  * refusal is also reported to the caller through `onCameraRefused` and read
@@ -108,25 +112,13 @@ fun ScanScreen(
     pendingCodes: Set<String> = emptySet(),
     lastScan: ScanResult? = null,
 ) {
-    val context = LocalContext.current
     val camera = LocalBarcodeCamera.current
-    var asked by rememberSaveable {
-        mutableStateOf(
-            if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
-                PackageManager.PERMISSION_GRANTED
-            ) {
-                CameraPermission.GRANTED
-            } else {
-                CameraPermission.UNASKED
-            },
-        )
-    }
-    // A refusal from an earlier visit outranks the seed, which can only ever
-    // say "granted" or "not asked yet".
-    val permission = if (cameraRefused && asked != CameraPermission.GRANTED) {
-        CameraPermission.DENIED
-    } else {
-        asked
+    var allowed by rememberCameraAllowed()
+    var refused by rememberSaveable { mutableStateOf(false) }
+    val permission = when {
+        allowed -> CameraPermission.GRANTED
+        refused || cameraRefused -> CameraPermission.DENIED
+        else -> CameraPermission.UNASKED
     }
     var typed by rememberSaveable { mutableStateOf("") }
     var invalid by remember { mutableStateOf(false) }
@@ -134,8 +126,8 @@ fun ScanScreen(
     var cameraGeneration by rememberSaveable { mutableStateOf(0) }
 
     val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        asked = if (granted) CameraPermission.GRANTED else CameraPermission.DENIED
-        if (!granted) onCameraRefused()
+        allowed = granted
+        if (!granted) { refused = true; onCameraRefused() }
     }
 
     fun submit(raw: String) {
@@ -157,7 +149,7 @@ fun ScanScreen(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.scan_title)) },
+                title = { Text(stringResource(R.string.scan_title), Modifier.semantics { heading() }) },
                 actions = { TextButton(onClick = onBack) { Text(stringResource(R.string.scan_done)) } },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -180,7 +172,7 @@ fun ScanScreen(
         ) {
             Spacer(Modifier.height(4.dp))
             if (capturedCode == null) {
-                Text(stringResource(R.string.scan_intro), style = MaterialTheme.typography.headlineLarge,
+                Text(stringResource(R.string.scan_intro), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineLarge,
                     color = MaterialTheme.colorScheme.primary)
                 Text(stringResource(R.string.scan_guidance), style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -203,7 +195,7 @@ fun ScanScreen(
                         pending -> stringResource(R.string.scan_checking, code)
                         addedName != null -> stringResource(R.string.scan_saved_name, addedName)
                         else -> stringResource(R.string.scan_not_added, code)
-                    }, style = MaterialTheme.typography.titleMedium)
+                    }, Modifier.announced(), style = MaterialTheme.typography.titleMedium)
                 }
                 Button(onClick = {
                     cameraGeneration++
@@ -233,11 +225,14 @@ fun ScanScreen(
 
                     // No second ask, on this visit or on the next one. The
                     // field below already does the job.
-                    CameraPermission.DENIED -> Text(
-                        stringResource(R.string.scan_permission_denied),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.secondary,
-                    )
+                    CameraPermission.DENIED -> {
+                        Text(
+                            stringResource(R.string.scan_permission_denied),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.secondary,
+                        )
+                        CameraRefused()
+                    }
                 }
             }
 
@@ -253,6 +248,7 @@ fun ScanScreen(
             }
             Text(
                 stringResource(R.string.scan_manual_title),
+                Modifier.semantics { heading() },
                 style = MaterialTheme.typography.titleSmall,
             )
             Row(verticalAlignment = Alignment.Top) {
@@ -274,7 +270,12 @@ fun ScanScreen(
                             },
                         )
                     },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = {
+                        if (typed.isNotBlank()) submit(typed)
+                        // A refused code keeps the keyboard open for the correction.
+                        if (!invalid) defaultKeyboardAction(ImeAction.Done)
+                    }),
                     modifier = Modifier.weight(1f),
                 )
                 Spacer(Modifier.width(8.dp))

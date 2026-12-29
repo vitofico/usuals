@@ -17,8 +17,8 @@ interface SyncDao {
         (SELECT COUNT(*) FROM list_scope WHERE synced=1 AND (created=0 OR (archived=1 AND seq=0))) AS uncreated""")
     suspend fun pendingCounts(): PendingCounts
 
-    /** Everything the server has yet to receive: lists to create, with how much a local list holds, and pending intents. */
-    @Query("SELECT l.id || ':' || (SELECT COUNT(*) FROM sync_outbox o WHERE o.listId = l.id) FROM list_scope l WHERE l.synced = 0 OR l.created = 0 OR (l.archived = 1 AND l.seq = 0) UNION ALL SELECT o.listId || ':' || o.intentId FROM sync_outbox o JOIN list_scope l ON l.id=o.listId WHERE l.synced=1 AND o.acknowledged=0 AND NOT EXISTS (SELECT 1 FROM conflict_dismissal d WHERE d.listId=o.listId AND d.intentId=o.intentId)")
+    /** Everything the server has yet to receive: lists to create, with the last change made to a local list, and pending intents. */
+    @Query("SELECT l.id || ':' || COALESCE((SELECT MAX(ordinal) FROM sync_outbox o WHERE o.listId = l.id), 0) FROM list_scope l WHERE l.synced = 0 OR l.created = 0 OR (l.archived = 1 AND l.seq = 0) UNION ALL SELECT o.listId || ':' || o.intentId FROM sync_outbox o JOIN list_scope l ON l.id=o.listId WHERE l.synced=1 AND o.acknowledged=0 AND NOT EXISTS (SELECT 1 FROM conflict_dismissal d WHERE d.listId=o.listId AND d.intentId=o.intentId)")
     fun observeOutgoing(): Flow<List<String>>
     @Query("SELECT DISTINCT o.listId FROM sync_outbox o WHERE o.acknowledged=0 AND NOT EXISTS (SELECT 1 FROM conflict_dismissal d WHERE d.listId=o.listId AND d.intentId=o.intentId)")
     suspend fun pendingLists(): List<String>

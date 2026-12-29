@@ -176,11 +176,11 @@ class RepositoryRecipeStoreTest {
         try {
             db.listDao().insert(ListEntity(LOCAL_LIST_ID, ""))
             val items = ItemRepository(db); val history = HistoryRepository(db, items)
-            var configured: LlmClient? = null; var vision = false; var reachable = true; var probes = 0; var photos = 0
+            var configured: LlmClient? = null; var vision = false; var reachable = true; var refusal: ModelProblem? = null; var probes = 0; var photos = 0
             val model = object : LlmClient {
                 override suspend fun probe() = ModelCapabilities(true, true, "fake")
                 override suspend fun parseUtterance(utterance: String) = emptyList<ParsedItem>()
-                override suspend fun probeImages(): ModelCapabilities { probes++; return ModelCapabilities(reachable, vision, "fake", supportsImages = vision) }
+                override suspend fun probeImages(): ModelCapabilities { probes++; return ModelCapabilities(reachable, vision, "fake", refusal, supportsImages = vision) }
                 override suspend fun parseImage(image: ModelImage): List<ParsedItem> { photos++; return listOf(ParsedItem("tomatoes")) }
             }
             val budget = ModelBudget(3, clock = { 1000 })
@@ -208,6 +208,8 @@ class RepositoryRecipeStoreTest {
             assertThat(photos).isEqualTo(2)
             budget.changeCeiling(6); reachable = false; capabilityAt = 300001
             assertThat(store.photo(image)).isEqualTo(RecipeLoad.Failed(modelProblem = RecipeModelProblem.NOT_CONNECTED))
+            budget.changeCeiling(9); refusal = ModelProblem(ModelProblem.Kind.TIMEOUT)
+            assertThat(store.photo(image)).isEqualTo(RecipeLoad.Failed(callProblem = refusal))
             assertThat(photos).isEqualTo(2)
             store.add(review.rows, items.currentListId())
             assertThat(items.items().single().name).isEqualTo("tomatoes")
@@ -347,5 +349,20 @@ class RepositoryRecipeStoreTest {
             }
             assertThat(expected.getValue("lifecycle").jsonPrimitive.contentOrNull).isEqualTo(version.lifecycle)
         } finally { db.close() }
+    }
+
+    @Test fun `a recipe site sees which release asked for the page`() = runTest {
+        val context: android.content.Context = ApplicationProvider.getApplicationContext()
+        ServiceLocator.reset()
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse().setHeader("Content-Type", "text/html").setBody("<p>Soup</p>"))
+            try {
+                ServiceLocator.init(context)
+                ServiceLocator.recipeFetcher.fetch(server.url("/").toString())
+            } finally { ServiceLocator.reset() }
+            val version = requireNotNull(context.packageManager.getPackageInfo(context.packageName, 0).versionName)
+            assertThat(server.takeRequest().getHeader("User-Agent")).contains("Usuals/$version ")
+        }
     }
 }

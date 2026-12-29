@@ -11,6 +11,7 @@ const packs = readdirSync(packFolder).filter(name => name.endsWith(".properties"
     .map(line => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)])));
 const t = (key, values = {}) => dictionary[key]?.replace(/\{([a-z]+)\}/g, (_, name) => values[name]) ?? key;
 
+const page = { activeElement: null, body: {} };
 // A small element fixture exercises the real dialog callbacks without a browser or transport.
 function el(tag, attributes = {}, ...children) {
   return {
@@ -23,7 +24,8 @@ function el(tag, attributes = {}, ...children) {
     removeAttribute(name) { delete this[name]; },
     addEventListener(name, callback) { this.listeners.set(name, callback); },
     removeEventListener(name) { this.listeners.delete(name); },
-    focus() {},
+    ownerDocument: page, isConnected: true,
+    focus() { page.activeElement = this; },
     querySelectorAll(selector) {
       const selectors = selector.split(", ");
       return descendants(this).filter(node => selectors.some(part => part === node.tag ||
@@ -123,15 +125,19 @@ test("mixed import outcomes retain only unresolved selections and corrections fo
   const batches = [];
   const ui = fixture(null, { capture: async (items, progress) => {
     batches.push(items);
+    page.activeElement = page.body;
     const results = items.map((_, index) => ({ index, outcome: batches.length === 1 && index === 1 ? "rejected" : "applied" }));
     progress(results);
     return { results };
   } });
   ui.find(node => node.id === "import-markdown").value = "Carrots\nApples";
   await ui.click(t("importReview"));
-  await ui.click(t("importAdd", { count: 2 }));
+  const add = ui.find(node => node.textContent === t("importAdd", { count: 2 }));
+  add.focus();
+  await add.onclick();
   assert.equal(ui.isClosed(), false);
   assert.equal(ui.find(node => node.class === "dialog-error").textContent, t("importFailed"));
+  assert.equal(page.activeElement, add);
   await ui.click(t("importAdd", { count: 1 }));
   assert.equal(ui.isClosed(), true);
   assert.deepEqual(batches.map(items => items.map(item => item.name)), [["Carrots", "Apples"], ["Apples"]]);
@@ -259,4 +265,59 @@ test("only selected rows reserve identities and submit resolves the latest alias
   projection.aliases.leche = "cream";
   await ui.click(t("importAdd", { count: 1 }));
   assert.deepEqual(ui.sent[0].map(item => item.key), ["cream"]);
+});
+
+const settle = () => new Promise(resolve => setImmediate(resolve));
+async function serverText(answer, check, overrides = {}) {
+  const previous = globalThis.fetch;
+  globalThis.fetch = async path => path === "/v1/ai/settings" ?
+    Response.json({ selected: "synthetic", revision: "synthetic-revision", dailyLimit: 10, used: 0, profiles: [] }) : answer();
+  let ui;
+  try {
+    ui = fixture({ csrf: "synthetic-csrf" }, overrides);
+    await settle();
+    ui.source(t("importRecipeText"));
+    const input = ui.find(node => node.tag === "textarea" && node["aria-label"] === t("importRecipeText"));
+    input.value = "2 carrots"; input.listeners.get("input")();
+    const read = descendants(ui.find(node => node.tag === "section" && node.children.includes(input))).find(node => node.tag === "button");
+    await check(ui, () => read.onclick());
+  } finally { ui?.close(); globalThis.fetch = previous; }
+}
+const alert = ui => ui.find(node => node.class === "dialog-error").textContent;
+
+test("an import explains a busy server, a large source and a timeout, and passes on an ended sign-in", async () => {
+  for (const [status, code, key] of [[429, "rate_limited", "rate_limited"], [503, "unavailable", "unavailable"], [413, "too_large", "importTooLarge"], [400, "invalid", "importFailed"]])
+    await serverText(() => Response.json({ code }, { status }), async (ui, read) => {
+      await read(); assert.equal(alert(ui), t(key));
+    });
+  let ended = 0;
+  await serverText(() => new Response(null, { status: 401 }), async (ui, read) => {
+    await read(); assert.equal(ended, 1); assert.equal(alert(ui), "");
+  }, { signedOut: () => { ended++; } });
+});
+
+test("reading says so until it succeeds or fails", async () => {
+  for (const status of [200, 503]) {
+    let answer;
+    await serverText(() => new Promise(resolve => { answer = resolve; }), async (ui, read) => {
+      const shown = () => ui.find(node => node.role === "status" && node.textContent === t("importReading"));
+      const reading = read(); await settle();
+      assert.ok(shown());
+      assert.equal(ui.find(node => node.textContent === t("cancel")).disabled, false);
+      answer(Response.json(status === 200 ? { items: [{ name: "Carrots" }] } : { code: "unavailable" }, { status }));
+      await reading;
+      assert.equal(shown(), undefined);
+    });
+  }
+});
+
+test("the same text file can be read again after it was corrected", async () => {
+  const ui = fixture(), input = ui.find(node => node.id === "import-markdown-file");
+  for (const text of ["Carrots", "Apples"]) {
+    input.value = "list.md"; input.files = [new File([text], "list.md")];
+    await input.listeners.get("change")();
+    assert.equal(input.value, "");
+    assert.match(ui.review().textContent, new RegExp(text));
+    await ui.click(t("importBack"));
+  }
 });

@@ -96,12 +96,12 @@ class OpenFoodFactsEnricher(
 
         // Single flight outside the limiter, so that ten simultaneous lookups of
         // the same barcode cost one permit rather than ten.
-        return singleFlight.run(gtin) { rateLimiter.withPermit {
+        return singleFlight.run(gtin) { rateLimiter.withPermit(MAX_PERMIT_WAIT_MILLIS) {
             if (!allowRequest()) QualityLookup.Skipped(gtin, SkipReason.OPTED_OUT) else {
                 val result = fetch(gtin)
                 if (allowRequest()) result else QualityLookup.Skipped(gtin, SkipReason.OPTED_OUT)
             }
-        } }
+        } ?: QualityLookup.Failed(gtin, FailureReason.RATE_LIMITED) }
     }
 
     override fun toString(): String = "OpenFoodFactsEnricher(endpoint=$endpoint)"
@@ -496,3 +496,6 @@ private const val MAX_RETRY_AFTER_SECONDS = 600L
 
 private fun JsonObject.stringOrNull(key: String): String? =
     (this[key] as? JsonPrimitive)?.takeIf { it !is JsonNull && it.isString }?.content
+
+/** The longest a scan or a product sheet waits for its turn before saying so. */
+private const val MAX_PERMIT_WAIT_MILLIS = 3_000L

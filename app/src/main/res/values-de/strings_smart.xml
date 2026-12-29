@@ -13,6 +13,8 @@
     <string name="category_personal_care">Körperpflege</string>
     <string name="category_other">Sonstiges</string>
     <string name="item_edit">Artikel bearbeiten</string>
+    <string name="edit_item_changed">Dieser Artikel wurde an anderer Stelle geändert. Deine Eingaben sind noch da: Prüfe sie und speichere erneut.</string>
+    <string name="edit_item_gone">Dieser Artikel ist nicht mehr auf der Liste. Deine Änderungen wurden nicht gespeichert.</string>
     <string name="item_edit_action">%1$s bearbeiten</string>
     <string name="edit_name">Name</string>
     <string name="edit_quantity">Menge</string>

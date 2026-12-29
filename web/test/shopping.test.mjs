@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { DAY, preferenceKey, reviewCandidates, historyTrips, addAgain, unchangedRow, guardedRemoval, ShoppingChoices } from "../src/shopping.mjs";
+import { DAY, preferenceKey, reviewCandidates, historyTrips, addAgain, unchangedRow, guardedRemoval, suggestionNames, ShoppingChoices } from "../src/shopping.mjs";
 
 const now = 100 * DAY;
 const projection = (extra = {}) => ({ rows: {}, tombstones: {}, aliases: {}, trips: {}, purchases: {}, preferences: {}, ...extra });
@@ -90,4 +90,20 @@ test("preference lookup favors the canonical row and otherwise resolves aliases 
   assert.equal(preferenceKey(p, "milk"), "lait");
   p.preferences.milk = { category: "DAIRY" };
   assert.equal(preferenceKey(p, "milk"), "milk");
+});
+
+test("hidden suggestions carry the newest name people used, then an alias, then the key", () => {
+  const projection = {
+    aliases: { "gtin:222": "oat drink", "gtin:333": "gtin:444", "rye loaf": "gtin:444" },
+    purchases: {
+      old: { name: "Oat beverage", key: "gtin:111", gtin: "111", boughtAt: 5 },
+      older: { name: "111", key: "gtin:111", gtin: "111", boughtAt: 1 },
+      newest: { name: "Aceite de oliva", key: "aceite oliva", boughtAt: 9 },
+    },
+    rows: { row: { facts: { name: "Oat Drink", key: "oat drink", gtin: "222", createdAt: 7 } } },
+  };
+  assert.deepEqual([...suggestionNames(projection, ["gtin:111", "gtin:222", "aceite oliva", "gtin:333", "plain key"])], [
+    ["gtin:111", "Oat beverage"], ["oat drink", "Oat Drink"], ["aceite oliva", "Aceite de oliva"], ["gtin:444", "rye loaf"], ["plain key", "plain key"],
+  ]);
+  assert.deepEqual([...suggestionNames(undefined, ["gtin:111"])], [["gtin:111", "gtin:111"]]);
 });

@@ -1,15 +1,19 @@
 package io.theficos.usuals.di
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import androidx.work.*
 import io.theficos.usuals.ui.list.SyncStatus
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.*
 import java.util.concurrent.TimeUnit
 
 /**
  * When [ListSync] runs while signed in: 2 s after a local change, in a waiting loop while the app is
- * visible, and every 15 minutes in the background. Failures back off and keep the outbox.
+ * visible, and every 15 minutes in the background. Failures back off, until the connection comes back, and keep the outbox.
  */
 class ListSyncScheduler(private val context: Context, private val sync: ListSync, private val outgoing: Flow<List<String>>) : AutoCloseable {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -42,14 +46,11 @@ class ListSyncScheduler(private val context: Context, private val sync: ListSync
         foreground = scope.launch {
             sync.account.map { it?.token }.distinctUntilChanged().collectLatest { token ->
                 if (token == null) return@collectLatest
-                sync.push()
-                var wait = 1000L
-                while (isActive) {
-                    when (sync.pull(wait = 25)) {
-                        SyncStatus.SYNCED, SyncStatus.CAPACITY -> wait = 1000
-                        SyncStatus.SIGN_IN, SyncStatus.UPGRADE -> return@collectLatest
-                        SyncStatus.OFFLINE -> { delay(wait + kotlin.random.Random.nextLong(wait / 4 + 1)); wait = (wait * 2).coerceAtMost(60_000) }
-                    }
+                coroutineScope {
+                    val connections = networkConnections(context).stateIn(this, SharingStarted.Eagerly, 0)
+                    sync.push()
+                    pullWhileVisible(connections) { sync.pull(wait = 25) }
+                    coroutineContext.cancelChildren()
                 }
             }
         }
@@ -65,8 +66,47 @@ class ListSyncScheduler(private val context: Context, private val sync: ListSync
 class ListSyncWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result {
         ServiceLocator.init(applicationContext)
-        return if (ServiceLocator.listSync.sync() == SyncStatus.OFFLINE) Result.retry() else Result.success()
+        if (ServiceLocator.listSync.sync() == SyncStatus.OFFLINE) return Result.retry()
+        // Nothing else redraws the widget in a process that WorkManager started.
+        try { ServiceLocator.widgetUpdater.refresh() }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { }
+        return Result.success()
     }
+}
+
+/** Repeats [pull] until the server wants the person to act. A failure waits longer each time, or until [connections] changes. */
+internal suspend fun pullWhileVisible(connections: StateFlow<Int>, pull: suspend () -> SyncStatus) {
+    var wait = 1000L
+    while (true) {
+        // Read before the attempt, so a connection that returns while it fails is not missed.
+        val seen = connections.value
+        when (pull()) {
+            SyncStatus.SYNCED, SyncStatus.CAPACITY -> wait = 1000
+            SyncStatus.SIGN_IN, SyncStatus.UPGRADE -> return
+            SyncStatus.OFFLINE -> {
+                val connected = withTimeoutOrNull(wait + kotlin.random.Random.nextLong(wait / 4 + 1)) { connections.first { it != seen } }
+                wait = if (connected != null) 1000 else (wait * 2).coerceAtMost(60_000)
+            }
+        }
+    }
+}
+
+/** Counts how often the phone got a working default network; the one it already has counts once. */
+internal fun networkConnections(context: Context): Flow<Int> = callbackFlow {
+    val manager = context.getSystemService(ConnectivityManager::class.java)
+    val callback = object : ConnectivityManager.NetworkCallback() {
+        private var working: Network? = null
+        private var count = 0
+        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+            if (!capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) onLost(network)
+            else if (network != working) { working = network; trySend(++count) }
+        }
+        override fun onLost(network: Network) { if (network == working) working = null }
+    }
+    // Android refuses callbacks past a limit per app; the timed attempts still run then.
+    val registered = runCatching { manager.registerDefaultNetworkCallback(callback) }.isSuccess
+    awaitClose { if (registered) manager.unregisterNetworkCallback(callback) }
 }
 
 /** Acknowledgements remove queue entries; only newly queued identities schedule another drain. */

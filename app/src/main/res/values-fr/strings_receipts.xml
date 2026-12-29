@@ -14,6 +14,7 @@
     <string name="receipt_save_purchases">Enregistrer achats et photo</string>
     <string name="receipt_save_photo">Enregistrer la photo</string>
     <string name="receipt_export">Enregistrer la photo dans un fichier</string>
+    <string name="receipt_exported">Photo enregistrée dans un fichier.</string>
     <string name="receipt_remove">Supprimer la photo</string>
     <string name="receipt_empty">Aucun produit trouvé. Saisissez-les ou essayez une autre photo.</string>
     <string name="receipt_scope_changed">La liste ou les courses sélectionnées ont changé. Rouvrez le ticket depuis l’Historique.</string>

@@ -5,6 +5,10 @@
     <string name="whats_new_latest">Aktuell</string>
     <string name="whats_new_earlier">Früher</string>
     <string name="whats_new_badge">Neu</string>
+    <string name="whats_new_measures_title">Mengen so, wie du sie nennst</string>
+    <string name="whats_new_measures_body">Sag oder tippe „1/2 kg Mehl“ oder „2x Milch“, und Usuals übernimmt die Menge.</string>
+    <string name="whats_new_unsaved_title">Angefangene Änderungen behalten</string>
+    <string name="whats_new_unsaved_body">Schließt du eine Bearbeitung aus Versehen, fragt Usuals vor dem Verwerfen nach. Felder, die du nicht geändert hast, behalten die Änderungen der anderen.</string>
     <string name="whats_new_shortcut_title">Artikel vom Startbildschirm aus hinzufügen</string>
     <string name="whats_new_shortcut_body">Halte das Usuals-Symbol gedrückt und wähle „Hinzufügen“, um direkt zu tippen.</string>
     <string name="whats_new_resume_title">Mach da weiter, wo du aufgehört hast</string>

@@ -13,13 +13,25 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.isSelected
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.SemanticsActions
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import com.google.common.truth.Truth.assertThat
@@ -45,7 +57,9 @@ import org.robolectric.annotation.GraphicsMode
 class ListScreenTest {
 
     @get:Rule
-    val compose = createComposeRule()
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private fun groceries(count: Int, list: String = "Grocery") = List(count) { row("$list-$it", "$list $it") }
 
     private fun row(id: String, name: String, quantity: Quantity? = null, checked: Boolean = false) =
         ListRow(id = ItemId(id), name = name, quantity = quantity, checked = checked)
@@ -145,9 +159,9 @@ class ListScreenTest {
     }
 
     @Test
-    fun what_is_being_said_grows_at_the_end_of_the_list() {
+    fun what_is_being_said_shows_beside_the_button_on_a_long_list() {
         val state = ListUiState(
-            pending = listOf(row("a", "Leche entera")),
+            pending = groceries(40),
             capture = CaptureState.Listening("dos litros de"),
         )
 
@@ -155,6 +169,117 @@ class ListScreenTest {
 
         compose.onNodeWithText("dos litros de").assertIsDisplayed()
         compose.onNodeWithTag(CaptureBandTag).assertIsDisplayed().assertContentDescriptionEquals("Listening").assertHasClickAction()
+    }
+
+    /** The window drawn in software, because captureToImage waits for a frame Robolectric never delivers. */
+    private fun voiceButtonPixels(): List<Int> {
+        val bounds = compose.onNodeWithTag(CaptureBandTag).fetchSemanticsNode().boundsInWindow
+        val view = compose.activity.window.decorView
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        compose.runOnUiThread { view.draw(Canvas(bitmap)) }
+        val middle = ((bounds.left + bounds.right) / 2).toInt()
+        return (bounds.top.toInt() until bounds.bottom.toInt()).map { bitmap.getPixel(middle, it) }
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test
+    fun the_voice_button_shows_focus_and_a_live_microphone() {
+        var capture by mutableStateOf<CaptureState>(CaptureState.Idle)
+        lateinit var focus: FocusManager
+        compose.setContent {
+            focus = LocalFocusManager.current
+            UsualsTheme { ListContent(ListUiState(capture = capture), ListActions()) }
+        }
+        val idle = voiceButtonPixels()
+        compose.runOnIdle { capture = CaptureState.Listening() }
+        val listening = voiceButtonPixels()
+        assertThat(listening[8]).isNotEqualTo(idle[8])
+        compose.runOnIdle { capture = CaptureState.Idle }
+        assertThat(voiceButtonPixels()).isEqualTo(idle)
+        // The scan button is last, the voice button before it.
+        compose.runOnIdle { repeat(2) { focus.moveFocus(FocusDirection.Previous) } }
+        val focused = voiceButtonPixels()
+        assertThat(focused[0]).isNotEqualTo(idle[0])
+        assertThat(focused[0]).isNotEqualTo(focused[3])
+        assertThat(focused[8]).isEqualTo(idle[8])
+    }
+
+    @Test
+    fun a_postponed_row_keeps_its_amount_and_note() {
+        compose.setContent { UsualsTheme { ListContent(ListUiState(
+            deferred = listOf(row("a", "Milk", Quantity(6.0, MeasureUnit.LITRE)).copy(note = "lactose free"))), ListActions()) } }
+        compose.onNodeWithText("6 l · lactose free").assertIsDisplayed()
+    }
+
+    @Test
+    fun suggested_corrections_scroll_into_view() {
+        var state by mutableStateOf(ListUiState(pending = groceries(40)))
+        compose.setContent { UsualsTheme { ListContent(state, ListActions()) } }
+        compose.onNodeWithTag(ShoppingListTag).performScrollToIndex(39)
+        val review = CaptureMatchReview(item("banana", "bananna"), listOf(io.theficos.usuals.smart.NameMatch(
+            io.theficos.usuals.smart.ItemMemory("banana", "banana", 3, 0), true)))
+        compose.runOnIdle { state = state.copy(captureMatches = listOf(review)) }
+        compose.onNodeWithTag(CaptureMatchesTag).assertIsDisplayed()
+    }
+
+    @Test
+    fun another_list_opens_at_its_top() {
+        var state by mutableStateOf(ListUiState(directory = ListDirectory("home"), pending = groceries(40)))
+        compose.setContent { UsualsTheme { ListContent(state, ListActions()) } }
+        compose.onNodeWithTag(ShoppingListTag).performScrollToIndex(39)
+        compose.runOnIdle { state = state.copy(directory = ListDirectory("other"), pending = groceries(40, "Tool")) }
+        compose.onNodeWithText("Tool 0").assertIsDisplayed()
+    }
+
+    @Test
+    fun the_store_menu_ticks_the_store_in_use() {
+        compose.setContent { UsualsTheme { ListContent(ListUiState(pending = groceries(1), stores = listOf("Bakery", "Lidl"), selectedStore = "lidl"), ListActions()) } }
+        compose.onNodeWithContentDescription("Store: lidl").performClick()
+        compose.onNode(isSelected()).assertTextEquals("Lidl")
+    }
+
+    @Test
+    fun the_reminder_to_finish_covers_rows_another_store_hides() {
+        var finished: Set<ItemId>? = null
+        val ids = setOf(ItemId("a"), ItemId("b"))
+        compose.setContent { UsualsTheme { ListContent(
+            ListUiState(checked = listOf(row("a", "Milk", checked = true)), selectedStore = "Market", prompt = ListPrompt(ids)),
+            ListActions(onFinishShop = { finished = it }, onFinishRows = { _, _ -> error("limited to the visible rows") })) } }
+        compose.onNodeWithText("Finish shop").performClick()
+        assertThat(finished).isEqualTo(ids)
+    }
+
+    @Test
+    fun a_row_offers_removal_and_postponing_without_a_gesture() {
+        var removed: ItemId? = null
+        var deferred: ItemId? = null
+        compose.setContent { UsualsTheme { ListContent(
+            ListUiState(pending = listOf(row("a", "Milk")), checked = listOf(row("b", "Bread", checked = true)), checkedExpanded = true),
+            ListActions(onSwipeRemoveRow = { removed = it.id }, onDefer = { deferred = it.id })) } }
+        fun actions(name: String) = compose.onNodeWithText(name).fetchSemanticsNode().config[SemanticsActions.CustomActions]
+        val open = actions("Milk")
+        assertThat(open.map { it.label }).containsExactly("Remove", "Buy next time").inOrder()
+        compose.runOnIdle { open.forEach { it.action() } }
+        compose.onNodeWithTag(ShoppingListTag).performScrollToNode(hasText("Bread"))
+        assertThat(actions("Bread").map { it.label }).containsExactly("Remove")
+        assertThat(removed).isEqualTo(ItemId("a"))
+        assertThat(deferred).isEqualTo(ItemId("a"))
+    }
+
+    @Test
+    fun a_swipe_that_is_refused_puts_the_row_back() {
+        var busy by mutableStateOf(true)
+        var asked = 0
+        compose.setContent { UsualsTheme { ListContent(ListUiState(pending = listOf(row("a", "Milk")), busy = busy),
+            ListActions(onSwipeRemoveRow = { asked++ })) } }
+        compose.onNodeWithText("Milk").performTouchInput { swipeLeft() }
+        compose.onNodeWithText("Milk").assertIsDisplayed()
+        assertThat(asked).isEqualTo(0)
+        // Accepted by the screen but refused by the view model, which leaves the row in the list.
+        compose.runOnIdle { busy = false }
+        compose.onNodeWithText("Milk").performTouchInput { swipeLeft() }
+        compose.onNodeWithText("Milk").assertIsDisplayed()
+        assertThat(asked).isAtLeast(1)
     }
 
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -245,6 +370,17 @@ class ListScreenTest {
             .assertIsDisplayed()
         // The band is still the band: no modal took the screen over.
         compose.onNodeWithTag(CaptureBandTag).assertDoesNotExist()
+    }
+
+    @Test
+    fun a_refused_microphone_is_named_and_leads_to_the_app_settings() {
+        compose.setContent { UsualsTheme { ListContent(ListUiState(
+            capture = CaptureState.Typing(becauseSpeechIsUnavailable = true, microphoneRefused = true)), ListActions()) } }
+        compose.onNodeWithText("Dictation is not available on this phone, type what you need.").assertDoesNotExist()
+        compose.onNodeWithText("Microphone access is off.", substring = true).assertExists()
+        compose.onNodeWithText("Open app settings").performClick()
+        assertThat(org.robolectric.Shadows.shadowOf(compose.activity).nextStartedActivity.action)
+            .isEqualTo(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
     }
     @Test fun capture_matches_are_inline_and_apply_multiple_choices_together() {
         val first = item("banana", "bananna", Quantity.pieces(3))

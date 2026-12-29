@@ -16,6 +16,7 @@
     <string name="history_dismiss">Cerrar</string>
     <string name="history_past_title">Añadir una compra anterior</string>
     <string name="history_date_label">Fecha de compra (AAAA-MM-DD)</string>
+    <string name="history_choose_date">Elegir fecha</string>
     <string name="history_paste_label">Pega los artículos que compraste</string>
     <string name="history_import_past">Guardar compra anterior</string>
     <string name="history_empty">Termina una compra para empezar tu historial.</string>
@@ -43,6 +44,9 @@
     <string name="share_list">Enviar como texto</string>
     <string name="share_open_item">☐ %1$s %2$s</string>
     <string name="share_checked_item">☑ %1$s %2$s</string>
+    <string name="share_scope_remaining">Pendientes aquí (%1$d)</string>
+    <string name="share_scope_entire">Lista completa (%1$d)</string>
+    <string name="share_include_details">Incluir tiendas y notas</string>
     <string name="history_delete">Eliminar compra</string>
     <string name="history_delete_title">¿Eliminar la compra del %1$s?</string>
     <string name="history_delete_help">Se eliminarán la compra, sus artículos y la foto del recibo guardada. En las listas compartidas, la compra se elimina para todos. Tu lista actual no cambia. Esta acción no se puede deshacer.</string>
@@ -57,6 +61,7 @@
     <string name="history_trip_contents">Compra completa · %1$d artículos, entre ellos %2$s</string>
     <string name="history_one_purchase">Compra completa · %1$s</string>
     <string name="undo_not_available">No se pudo deshacer esta compra. Revisa el historial y la lista antes de volver a añadir artículos.</string>
+    <string name="finish_shop_nothing">Estos artículos han cambiado. No se ha registrado ninguna compra.</string>
     <string name="first_shop_hint">Vuelve a añadir estos artículos desde el historial. Después de un día, tus compras pueden aparecer entre tus habituales.</string>
     <string name="first_shop_view">Ver compra guardada</string>
     <string name="finish_retention">Hay artículos fuera de las últimas 5000 compras que no aparecen en el historial (%1$d). Puedes deshacer esta compra.</string>

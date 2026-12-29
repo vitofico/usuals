@@ -28,12 +28,13 @@ class ProviderSettingsStoreTest {
         val subject = store()
         assertThat(subject.load()).isNull()
         val cases = listOf(
-            ProviderSettings.ollama(),
-            ProviderSettings.openAiCompatible("https://gateway.example.com/v1", "llama3.1"),
+            ProviderSettings.ollama(isLocal = true),
+            ProviderSettings.openAiCompatible("https://gateway.example.com/v1", "llama3.1", isLocal = false),
             ProviderSettings.openAiCompatible(
                 baseUrl = "http://192.168.1.20:8080/v1",
                 model = "qwen2.5:7b",
                 label = "La caja del estudio",
+                isLocal = true,
             ),
             ProviderSettings.anthropic(),
         )

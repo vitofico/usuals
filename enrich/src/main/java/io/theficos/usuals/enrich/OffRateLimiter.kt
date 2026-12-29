@@ -86,11 +86,13 @@ class OffRateLimiter(
      * The permit is spent even when [block] throws, because the budget counts
      * requests made and a request that failed was still made. Handing it back
      * on failure would let an outage turn into the burst that follows it.
+     *
+     * Returns null, at once and without spending anything, when the permit is
+     * more than [maxWaitMillis] away: somebody holding a product would rather
+     * hear "not now" than watch a spinner for a minute.
      */
-    suspend fun <T> withPermit(block: suspend () -> T): T {
-        acquire()
-        return block()
-    }
+    suspend fun <T : Any> withPermit(maxWaitMillis: Long = Long.MAX_VALUE, block: suspend () -> T): T? =
+        if (acquire(maxWaitMillis)) block() else null
 
     /**
      * Records a server-imposed backoff that holds every permit until it passes,
@@ -106,19 +108,23 @@ class OffRateLimiter(
      * Deliberately not suspending, so the HTTP failure path can record the
      * backoff wherever it happens to be rather than waiting for a mutex it does
      * not otherwise need. Concurrent 429s keep the longest deadline rather than
-     * the last one written, which is the conservative direction.
+     * the last one written, which is the conservative direction, up to
+     * [MAX_BACKOFF_MILLIS].
      */
     fun noteRetryAfter(millisFromNow: Long) {
         if (millisFromNow <= 0) return
-        val until = clock() + millisFromNow
+        val until = clock() + minOf(millisFromNow, MAX_BACKOFF_MILLIS)
         blockedUntil.updateAndGet { current -> maxOf(current, until) }
     }
 
-    private suspend fun acquire() {
+    private suspend fun acquire(maxWaitMillis: Long): Boolean {
+        var left = maxWaitMillis
         while (true) {
             val wait = gate.withLock { takePermitOrWait() }
-            if (wait <= 0) return
+            if (wait <= 0) return true
+            if (wait > left) return false
             sleep(wait)
+            left -= wait
         }
     }
 
@@ -155,8 +161,10 @@ class OffRateLimiter(
 
         while (granted.isNotEmpty() && now - granted.first() >= windowMillis) granted.removeFirst()
 
-        val backoff = blockedUntil.get() - now
-        if (backoff > 0) return minOf(backoff, MAX_BACKOFF_MILLIS)
+        // The same backward step would stretch a backoff by the size of the
+        // jump, so the deadline is never further off than a backoff may be.
+        val backoff = blockedUntil.updateAndGet { minOf(it, now + MAX_BACKOFF_MILLIS) } - now
+        if (backoff > 0) return backoff
 
         if (granted.size < permitsPerWindow) {
             granted.addLast(now)
@@ -181,11 +189,10 @@ class OffRateLimiter(
         const val ONE_MINUTE_MILLIS: Long = 60_000
 
         /**
-         * A ceiling on any single wait, because a `Retry-After` is a number
-         * from someone else's server and a malformed or hostile one should cost
-         * us five minutes at worst, not an afternoon. The wait is re-checked
-         * after it elapses, so a genuinely longer backoff is still honoured,
-         * just in instalments.
+         * A ceiling on any backoff, because a `Retry-After` is a number from
+         * someone else's server and a malformed or hostile one should cost us
+         * five minutes at worst, not an afternoon. A server that still wants us
+         * to wait says so again on the next request.
          */
         const val MAX_BACKOFF_MILLIS: Long = 5L * ONE_MINUTE_MILLIS
     }

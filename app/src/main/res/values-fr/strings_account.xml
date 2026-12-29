@@ -30,6 +30,7 @@
     <string name="account_sign_out_anyway">Se déconnecter quand même</string>
     <string name="account_privacy">Une fois connecté, vos listes, leur historique et les personnes avec qui vous les partagez sont enregistrés sur votre serveur, et la personne qui l’administre peut les lire. Les recettes et les recherches de produits partent toujours directement de votre téléphone.</string>
     <string name="account_problem_not_usuals">Ce n’est pas un code Usuals.</string>
+    <string name="account_problem_address">Saisissez une adresse de serveur valide, comme https://usuals.example.org.</string>
     <string name="account_problem_outdated">Ce code provient d’une ancienne version. Dans l’application web, choisissez de nouveau Connecter un téléphone et scannez le nouveau code.</string>
     <string name="account_problem_already">Ce téléphone est déjà connecté. Déconnectez-vous d’abord pour utiliser un autre compte.</string>
     <string name="account_problem_offline">Impossible de joindre le serveur. Vérifiez la connexion et réessayez.</string>

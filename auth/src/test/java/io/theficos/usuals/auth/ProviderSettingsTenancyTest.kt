@@ -51,6 +51,7 @@ class ProviderSettingsTenancyTest {
                 baseUrl = "http://192.168.1.20:8080/v1",
                 model = "qwen2.5:7b",
                 label = "La caja del estudio",
+                isLocal = true,
             ),
         )
 

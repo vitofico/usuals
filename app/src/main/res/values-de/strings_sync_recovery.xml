@@ -9,6 +9,7 @@
     <string name="account_failed_edit">Bearbeiten und erneut senden</string>
     <string name="account_failed_retry">Erneut versuchen</string>
     <string name="account_failed_discard">Änderung verwerfen</string>
+    <string name="account_failed_discard_help">Die Änderung wird von diesem Telefon entfernt. Das lässt sich nicht rückgängig machen.</string>
     <string name="account_failed_name">Artikelname</string>
     <plurals name="account_receipts_removed">
         <item quantity="one">%d Belegfoto wird von diesem Telefon entfernt. Fotos werden nicht synchronisiert und sind nach der nächsten Anmeldung nicht wieder da. Exportiere deine Daten vorher, um es zu behalten.</item>

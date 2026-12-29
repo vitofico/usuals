@@ -424,8 +424,10 @@ class Reducer(private val normalizer: Int = 1) {
             }
             val aliases = state.aliases + delta
             aliases.keys.forEach { canonical(it, aliases) }
-            val identities = state.rows.values.filter { alive(it) && !it.facts.bool("checked") }.groupBy { canonical(it.facts.text("key"), aliases) }
-            if (identities.any { it.value.size > 1 }) return conflict(code = "identity")
+            // Only a pair this alias would join is refused. Rows that already share a key are duplicates it did not cause.
+            val moves = state.rows.values.filter { alive(it) && !it.facts.bool("checked") }.map { it.facts.text("key") }
+                .map { key -> canonical(key) to canonical(key, aliases) }.distinct()
+            if (moves.distinctBy { it.second }.size < moves.size) return conflict(code = "identity")
             state = state.copy(aliases = aliases, aliasRevision = id)
             return Outcome.APPLIED
         }

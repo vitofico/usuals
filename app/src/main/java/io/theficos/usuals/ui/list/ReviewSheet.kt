@@ -106,6 +106,10 @@ internal fun ReviewSheet(session: ReviewSession, onClose: () -> Unit, onAdd: () 
                     Text(stringResource(R.string.review_more))
                 }
             }
+            session.skipped?.let { skipped ->
+                Text(stringResource(if (skipped.alreadyOnList) R.string.review_already_on_list else R.string.review_unavailable, skipped.name),
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            }
             session.problem?.let { problem ->
                 Text(stringResource(if (problem == ReviewProblem.SAVE) R.string.review_failed else R.string.review_undo_changed),
                     color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })

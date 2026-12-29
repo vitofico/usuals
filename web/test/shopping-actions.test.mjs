@@ -19,15 +19,15 @@ test("capture retries the lost batch with its original identities and retains ea
     },
   });
   const first = draft.send(api, groceries, text, items, 123);
-  assert.equal(draft.pending(groceries.id), undefined);
+  assert.deepEqual(draft.pending(groceries.id), []);
   await assert.rejects(first, /reply lost/);
-  assert.equal(draft.pending(groceries.id), text);
-  assert.equal(draft.pending("other"), undefined);
+  assert.deepEqual(draft.pending(groceries.id), [text]);
+  assert.deepEqual(draft.pending("other"), []);
   const retry = await draft.send(api, groceries, text, items, 789);
   assert.deepEqual(calls.map(batch => batch.length), [100, 1, 1]);
   assert.deepEqual(calls[2], calls[1]);
   assert.deepEqual(retry.results.map(r => r.id), [...calls[0], ...calls[1]].map(row => row.id));
-  assert.equal(draft.pending(groceries.id), undefined);
+  assert.deepEqual(draft.pending(groceries.id), []);
 });
 
 test("capture refuses to replay after the retained intent window has moved past it", async () => {
@@ -41,10 +41,10 @@ test("capture refuses to replay after the retained intent window has moved past 
   a.projection.seen = Object.fromEntries(Array.from({ length: 1000 }, (_, i) => ["new-" + i, {}]));
   await assert.rejects(submit(a), { code: "captureExpired" });
   assert.equal(sends, 2);
-  assert.equal(draft.pending(a.id), undefined);
-  assert.equal(draft.pending(b.id), "Milk");
+  assert.deepEqual(draft.pending(a.id), []);
+  assert.deepEqual(draft.pending(b.id), ["Milk"]);
   draft.clear();
-  assert.equal(draft.pending(b.id), undefined);
+  assert.deepEqual(draft.pending(b.id), []);
 });
 
 test("rapid taps serialize per list, skip duplicate taps and keep failed checks unsettled", async () => {
@@ -93,4 +93,28 @@ test("Finish uses the supplied close, retains conflicts and limits fallback coun
   assert.deepEqual(run({ closes, conflicts: { finish: {} } }), { count: 2, partial: true, remaining: [] });
   assert.deepEqual(run({ purchases: { milk: { tripId: "trip" }, old: { tripId: "other" } } }),
     { count: 1, partial: true, remaining: ["tea"] });
+});
+
+test("adding something else keeps an unconfirmed addition with its original identity", async () => {
+  const draft = new CaptureRequests(), a = list("a"), sent = [];
+  let online = false;
+  const api = { async send(id, commands, { onBatch }) {
+    sent.push(commands.map(command => command.id));
+    if (!online) throw new Error("reply lost");
+    const results = commands.map(({ id }) => ({ id, outcome: "applied" }));
+    onBatch(results);
+    return { list: a, results };
+  } };
+  await assert.rejects(draft.send(api, a, "Milk", [{ name: "Milk" }], 10));
+  await assert.rejects(draft.send(api, a, "Tea", [{ name: "Tea" }], 11));
+  online = true;
+  const { added } = await draft.send(api, a, "Eggs", [{ name: "Eggs" }], 12);
+  assert.deepEqual(added.map(item => item.name), ["Eggs"]);
+  assert.deepEqual(draft.pending("a"), ["Milk", "Tea"]);
+  await draft.send(api, a, "Milk", [{ name: "Milk" }], 13);
+  assert.deepEqual(sent.at(-1), sent[0]);
+  assert.equal(draft.unsettled(id => id === "a"), true);
+  assert.equal(draft.unsettled(id => id === "b"), false);
+  draft.discard("a", "Tea");
+  assert.equal(draft.unsettled(() => true), false);
 });

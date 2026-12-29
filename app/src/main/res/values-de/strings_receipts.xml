@@ -14,6 +14,7 @@
     <string name="receipt_save_purchases">Käufe und Foto speichern</string>
     <string name="receipt_save_photo">Foto speichern</string>
     <string name="receipt_export">Foto in einer Datei speichern</string>
+    <string name="receipt_exported">Foto in einer Datei gespeichert.</string>
     <string name="receipt_remove">Foto entfernen</string>
     <string name="receipt_empty">Keine gekauften Artikel gefunden. Gib sie selbst ein oder versuche ein anderes Foto.</string>
     <string name="receipt_scope_changed">Die gewählte Liste oder der Einkauf hat sich geändert. Öffne den Kassenbon erneut im Verlauf.</string>
