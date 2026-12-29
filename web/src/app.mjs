@@ -1,4 +1,4 @@
-import { aisleOrder, downloadPurchases, ShoppingBaseline } from "./shopping-tools.mjs";
+import { aisleOrder, downloadPurchases, ShoppingSession } from "./shopping-tools.mjs";
 import { CaptureRequests, CheckQueue, checkoutScope, completion } from "./shopping-actions.mjs";
 import { collectVariants, saveVariant } from "./capture-variants.mjs";
 import { units } from "./units.mjs";
@@ -16,6 +16,7 @@ import { deleteShopDialog } from "./history-delete.mjs";
 import { shoppingStatsSection } from "./shopping-stats.mjs";
 import { palettes, readPalette, writePalette, backgroundStyles, readBackgroundStyle, writeBackgroundStyle, readCompactMode, writeCompactMode } from "./appearance.mjs";
 import { BrowserActivity, NotificationChoices } from "./notifications.mjs";
+import { ScreenAwake, readKeepAwake, writeKeepAwake } from "./keep-awake.mjs";
 import { tutorialCompleted, completeTutorial } from "./tutorial.mjs";
 import { WhatsNewStatus, compactModeUpdate, latestUpdate } from "./whats-new.mjs";
 import { qrMatrix } from "./qr.mjs";
@@ -56,9 +57,14 @@ const $ = (id) => document.getElementById(id);
 function localStore() {
   try { return localStorage; } catch { return null; }
 }
+function tabStore() {
+  try { return sessionStorage; } catch { return null; }
+}
 let palette = readPalette(localStore());
 let backgroundStyle = readBackgroundStyle(localStore());
 let compactMode = readCompactMode(localStore());
+let keepAwake = readKeepAwake(localStore());
+const screenAwake = new ScreenAwake(navigator.wakeLock);
 const whatsNewStatus = new WhatsNewStatus(localStore());
 let whatsNewReturnView = "list";
 document.documentElement.dataset.compactList = String(compactMode);
@@ -75,10 +81,10 @@ let uiScope = new RunScope();
 const api = (path, options = {}) => request(path, { ...options, scope: uiScope });
 let importResources = null, instanceRequest = null;
 function instanceInfo() {
-  return instanceRequest ??= api("/v1/instance").catch(() => { instanceRequest = null; return { ai: false }; });
+  return instanceRequest ??= api("/v1/instance").catch(error => { instanceRequest = null; throw error; });
 }
 function loadImportResources() {
-  if (!importResources) importResources = Promise.all([languagePacks(), api("/model-origins.json"), instanceInfo()])
+  if (!importResources) importResources = Promise.all([languagePacks(), api("/model-origins.json")])
     .catch(error => { importResources = null; throw error; });
   return importResources;
 }
@@ -225,6 +231,18 @@ function setSync(state) {
     node.dataset.syncState = state;
   }
   for (const node of document.querySelectorAll("[data-sync-details]")) node.textContent = syncText();
+  const again = $("sync-retry");
+  if (again) {
+    const held = again === document.activeElement;
+    again.hidden = state !== "offline";
+    if (held && again.hidden) again.nextElementSibling.focus();
+  }
+}
+/** Reads at once instead of waiting out the pause after a failed read. */
+function retrySync() {
+  setSync("syncing");
+  feed.nudge();
+  if (screen === "lists" && listsMissing()) renderLists();
 }
 // Until the first list has been read there is nothing to call up to date.
 const syncText = () => t(syncState || "syncing");
@@ -232,6 +250,7 @@ const syncIcon = (state) => icon(state === "synced" ? "check" : state === "offli
 function startLists() {
   notificationChoices = new NotificationChoices(localStore(), account.user.id);
   activity = new BrowserActivity(notificationChoices);
+  session = new ShoppingSession(tabStore(), account.user.id);
   store = new ListStore();
   lists = new ListsApi({ store, csrf: () => account.csrfToken, transport: api });
   feed = new ListFeed({
@@ -245,7 +264,12 @@ function startLists() {
       const summary = activity.consume(page, { lists: store.lists, live, selected: screen === "lists" ? selected : null, visible: !document.hidden });
       if (summary.items || summary.shops) showActivity(summary);
     },
-    onStatus: (state) => { setSync(state); if (state === "synced") connectionWorks(); },
+    onStatus: (state) => {
+      const changed = state !== syncState;
+      setSync(state);
+      if (state === "synced") connectionWorks();
+      if (changed && screen === "lists" && listsMissing()) renderLists();
+    },
     onDisplayError: (error) => { console.error(error); notice("displayError", true); },
     onSignedOut: () => signedOut(),
   });
@@ -258,11 +282,13 @@ async function leaveAccount(message = null) {
   feed?.stop();
   uiScope.stop();
   uiScope = new RunScope();
-  store = lists = feed = selected = notificationChoices = activity = null;
+  store = lists = feed = selected = notificationChoices = activity = session = null;
+  ShoppingSession.forget(tabStore());
   clearActivity();
   lastFinish = null; checks = new CheckQueue(); captureRequests.clear(); variants.clear();
+  additions = 0; guardUnload();
   captureInput.value = ""; captureScope = null; pickedOpen.clear();
-  shoppingModes.clear(); storeFilters.clear(); reviewProgress = null;
+  reviewProgress = null;
   account = null;
   if (invitation && invitation.state !== "none") invitation = { state: "signin" };
   busy = false; waiting.length = 0;
@@ -575,6 +601,7 @@ async function loadAccount() {
       else throw error;
     }
   }
+  if (!account) ShoppingSession.forget(tabStore());
   if (account && !feed) startLists();
   await render();
 }
@@ -595,6 +622,7 @@ async function render() {
   const own = generation;
   screen = null;
   if (view !== "admin") people = null;
+  holdScreen();
   setSync(syncState);
   pageTitle();
   $("main").dataset.view = view;
@@ -711,7 +739,16 @@ const captureRequests = new CaptureRequests();
 const variants = new Map();
 let captureScope = null, lastFinish = null, checks = new CheckQueue();
 let reviewProgress = null;
-const shoppingModes = new Map(), storeFilters = new Map();
+let session = null;
+// Additions from the moment they leave the field, including those that wait for an earlier action.
+let additions = 0;
+const keepPage = (event) => { event.preventDefault(); event.returnValue = true; };
+/** Unsent ticks and additions live in this page only. The listener is there only while some exist, as it slows down navigation. */
+function guardUnload() {
+  const unsent = additions > 0 || checks.sending || captureRequests.unsettled;
+  window[unsent ? "addEventListener" : "removeEventListener"]("beforeunload", keepPage);
+}
+const holdScreen = () => screenAwake.want(keepAwake && !!account && view === "list" && !!session?.baseline(selected));
 const choices = (id) => new ShoppingChoices(localStore(), `${account.user.id}:${id}`);
 function pausedKeys(id) {
   const aliases = store.lists.get(id)?.projection.aliases ?? {};
@@ -719,8 +756,9 @@ function pausedKeys(id) {
 }
 function toggleShopping(id) {
   clearNotice();
-  if (shoppingModes.has(id)) shoppingModes.delete(id); else shoppingModes.set(id, new ShoppingBaseline(listRows(store.lists.get(id).projection)));
-  closeDialog(); render().catch(failure);
+  if (session.baseline(id)) session.stop(id); else session.start(id, listRows(store.lists.get(id).projection));
+  if ($("dialog").open) closeDialog();
+  render().catch(failure);
 }
 function archivedRow(list) {
   const values = { name: listName(list) };
@@ -729,36 +767,52 @@ function archivedRow(list) {
       archivedAction(list) === "leave" ? el("div", { class: "item-meta" }, t("archivedByOwner")) : null),
     archivedAction(list) === "leave"
       ? button(t("leaveList"), () => messageDialog("leaveListTitle", "leaveListText", () => lists.leave(list.id, account.user.id), values),
-        "danger", { "aria-label": t("leaveListName", values) })
+        "danger", { id: "archived-" + list.id, "aria-label": t("leaveListName", values) })
       : button(t("restoreList"), () => act(async () => { await lists.archive(list.id, false); selected = list.id; if ($("dialog").open) closeDialog(); }),
-        "secondary", { "aria-label": t("restoreListName", values) }));
+        "secondary", { id: "archived-" + list.id, "aria-label": t("restoreListName", values) }));
 }
 function archivedArea(archived) {
   if (!archived.length) return null;
   return el("section", { class: "paper archived" },
     el("details", { open: archivedOpen || null, ontoggle: (event) => { archivedOpen = event.target.open; } },
-      el("summary", {}, t("archivedLists", { count: archived.length })),
+      el("summary", { id: "archived-summary" }, t("archivedLists", { count: archived.length })),
       el("ul", { class: "items" }, archived.map(archivedRow))));
 }
 function syncDetails() {
   openDialog(el("div", {}, el("h2", {}, t("syncDetails")),
     el("p", { "data-sync-details": "", role: "status" }, syncText()), paragraph("serverHeld", "helper"),
-    el("div", { class: "button-row" }, button(t("close"), closeDialog))));
+    el("div", { class: "button-row" },
+      button(t("retry"), retrySync, "secondary", { id: "sync-retry", hidden: syncState === "offline" ? null : "" }),
+      button(t("close"), closeDialog))));
 }
 $("sync-status").addEventListener("click", syncDetails);
 function listSyncLabel() {
-  return el("button", { type: "button", class: "sync-status list-sync", "data-sync-status": "", "data-sync-state": syncState,
+  return el("button", { type: "button", class: "sync-status list-sync", id: "list-sync", "data-sync-status": "", "data-sync-state": syncState,
     "aria-haspopup": "dialog", "aria-label": `${t("syncDetails")}: ${syncText()}`, onclick: syncDetails }, el("span", { class: "sync-glyph", "aria-hidden": "true" }, syncIcon(syncState)));
 }
+const listsMissing = () => !store.cursor || (store.hasMore && selected && !store.lists.has(selected));
+/** Draws the lists again and keeps the focus on the same control, or near it when that control is gone. */
 function renderLists() {
-  const focusId = document.activeElement?.id;
-  const priorChecks = [...document.querySelectorAll("button.check")].map(node => node.id);
-  if (!store.cursor || (store.hasMore && selected && !store.lists.has(selected))) {
-    $("content").replaceChildren(title("listTitle", "listSubtitle"), listSyncLabel(), loadingAppearance());
+  const held = document.activeElement, inside = $("content").contains(held);
+  const previousIndex = [...document.querySelectorAll("button.check")].indexOf(held);
+  drawLists();
+  if (!inside || $("content").contains(document.activeElement)) return;
+  const usable = node => node && !node.disabled && !node.hidden &&
+    !(node.localName === "summary" ? node.parentElement.parentElement : node).closest("details:not([open])");
+  const boxes = previousIndex < 0 ? [] : [...document.querySelectorAll("button.check")].filter(usable);
+  const same = held.id ? $(held.id) : null;
+  const next = usable(same) ? same : boxes[Math.min(previousIndex, boxes.length - 1)] ?? $("list-switcher") ?? $("content").querySelector("h1");
+  next?.focus({ preventScroll: true });
+}
+function drawLists() {
+  if (listsMissing()) {
+    $("content").replaceChildren(title("listTitle", "listSubtitle"), listSyncLabel(), syncState !== "offline" ? loadingAppearance() :
+      el("section", { class: "paper empty" }, el("p", { role: "alert" }, t("serverUnavailable")), button(t("retry"), retrySync, "primary")));
     return;
   }
   const { active, archived, selected: shown } = arrange(store.lists.values(), selected, listName, locale);
   selected = shown;
+  holdScreen();
   if (reviewProgress?.listId !== shown) reviewProgress = null;
   if (new URL(location.href).searchParams.get("list") !== selected) saveNavigation(true);
   if (!active.length) {
@@ -767,33 +821,33 @@ function renderLists() {
       el("section", { class: "paper empty" },
         brandCollage("empty-collage"),
         ...(archived.length ? [paragraph("allListsArchived")] : [el("h2", {}, t("firstListTitle")), paragraph("firstListText")]),
-        button(t("newList"), newListDialog, "primary")),
+        button(t("newList"), newListDialog, "primary", { id: "new-list" })),
       archivedArea(archived)));
     return;
   }
-  const list = store.lists.get(selected), id = list.id, allItems = listRows(list.projection),
-    items = allItems.filter((row) => !storeFilters.get(id) || row.facts.store === storeFilters.get(id)),
+  const list = store.lists.get(selected), id = list.id, allItems = listRows(list.projection), filter = session.store(id),
+    items = allItems.filter((row) => !filter || row.facts.store === filter),
     needed = items.filter((r) => !isChecked(r)), picked = items.filter(isChecked);
   pageTitle(listName(list));
-  const shopping = shoppingModes.has(id);
-  const baseline = shoppingModes.get(id);
-  for (const row of picked) baseline?.mark(row);
+  session.mark(id, picked);
+  const baseline = session.baseline(id), shopping = !!baseline;
   const late = baseline?.additions(needed) ?? [];
-  const order = storeFilters.get(id) ? aisleOrder(choices(id).read().routes, storeFilters.get(id)) : categories;
+  const order = filter ? aisleOrder(choices(id).read().routes, filter) : categories;
   $("main").dataset.shopping = String(shopping);
+  const uncertain = captureRequests.pending(id);
   if (captureScope !== id) {
     captureScope = id;
-    captureInput.value = captureRequests.pending(id) ?? "";
+    captureInput.value = uncertain.at(-1) ?? "";
   }
   captureInput.placeholder = captureLabel.textContent = t("addPlaceholder");
   captureInput.setAttribute("aria-label", t("addPlaceholder"));
-  const uncertain = captureRequests.pending(id);
-  const retry = button(t("retryCapture"), () => addText(captureRequests.pending(id)));
+  const retries = uncertain.map((text, index) => button(t("retryCapture"), () => addText(text), "secondary",
+    { id: "capture-retry-" + index, ...actionLabel(t("retryCapture"), text) }));
   const updateSubmit = () => {
-    const same = !!uncertain && captureInput.value.trim() === uncertain;
+    const same = uncertain.includes(captureInput.value.trim());
     captureSubmit.setAttribute("aria-label", t(same ? "retryCapture" : "add"));
     captureSubmit.textContent = t(same ? "retryCapture" : "quietAdd");
-    retry.hidden = same;
+    retries.forEach((retry, index) => { retry.hidden = captureInput.value.trim() === uncertain[index]; });
   };
   captureInput.oninput = updateSubmit;
   updateSubmit();
@@ -824,20 +878,23 @@ function renderLists() {
     const remainder = rejected.join(", ");
     const own = generation;
     if (editing) captureInput.value = remainder;
-    if (uncertain) {
-      retry.disabled = true;
-      listPaper.querySelector(".capture-request-retry")?.setAttribute("hidden", "");
-    }
+    $("announcement").textContent = "";
+    additions++;
+    guardUnload();
     act(async () => {
       try {
         const current = store.lists.get(id);
         requireThat(current, "not_found");
-        const reply = await captureRequests.send(lists, current, text, items, Date.now());
+        const retried = captureRequests.pending(id).includes(text);
+        const sent = captureRequests.send(lists, current, text, items, Date.now());
+        if (retried && selected === id && screen === "lists") renderLists();
+        const reply = await sent;
         if (generation !== own) return;
         const ordinary = collectVariants(variants, reply);
         if (selected === id) {
           report(ordinary);
           if (remainder && !problem(ordinary)) notice("captureIncomplete", true);
+          if (reply.added.length) reportAdded(id, reply, !remainder && !problem(ordinary));
         }
       } catch (error) {
         if (generation === own && selected === id) {
@@ -845,6 +902,8 @@ function renderLists() {
           if (screen === "lists") renderLists();
         }
         throw error;
+      } finally {
+        if (generation === own) { additions--; guardUnload(); }
       }
     }, { queue: editing });
   }
@@ -871,31 +930,37 @@ function renderLists() {
   const totalPicked = allItems.filter(isChecked).length;
   const pickedSection = totalPicked ? el("section", { class: "picked-section" },
     !picked.length ? null : el("details", { open: pickedOpen.get(id) || null, ontoggle: (event) => { pickedOpen.set(id, event.target.open); } },
-      el("summary", {}, t("quietPicked", { count: picked.length })),
+      el("summary", { id: "picked-summary" }, t("quietPicked", { count: picked.length })),
       el("ul", { class: "items" }, picked.map((r) => itemNode(id, r)))),
     finishControl(id, false).group) : null;
+  const clearFilter = () => button(t("clearFilter"), () => { session.filter(id, null); renderLists(); }, "secondary", { id: "clear-filter" });
+  const elsewhere = filter ? allItems.filter((row) => !isChecked(row)).length : 0;
+  const shopDone = shopping && !needed.length && picked.length ? el("div", { class: "empty", id: "shop-done" },
+    paragraph(elsewhere ? "storeDone" : "emptyShopping", "lede", { store: filter, count: elsewhere }), elsewhere ? clearFilter() : null) : null;
   const pendingVariants = [...variants.values()].filter(entry => entry.listId === id);
   listPaper.setAttribute("aria-label", listName(list));
   const paper = [
     pendingVariants.length ? el("div", { class: "capture-retry", role: "status" },
       paragraph("conflict_variant", "helper"),
-      button(t("variantReview", { count: pendingVariants.length }), () => { if (!busy) variantDialog(id); })) : null,
-    !shopping && uncertain ? el("div", { class: "capture-retry capture-request-retry" },
-      paragraph("captureUncertain", "helper"), el("p", {}, uncertain), retry,
-      button(t("dismissRetry"), () => { captureRequests.discard(id); renderLists(); }, "text-button")) : null,
+      button(t("variantReview", { count: pendingVariants.length }), () => { if (!busy) variantDialog(id); }, "secondary", { id: "variant-review" })) : null,
+    !shopping && uncertain.length ? el("div", { class: "capture-retry capture-request-retry" },
+      paragraph("captureUncertain", "helper"), ...uncertain.map((text, index) => el("div", {}, el("p", {}, text), retries[index],
+        button(t("dismissRetry"), () => { captureRequests.discard(id, text); guardUnload(); renderLists(); }, "text-button",
+          { id: "capture-dismiss-" + index, ...actionLabel(t("dismissRetry"), text) })))) : null,
     late.length ? button(t("lateItems", { count: late.length }), () => {
       const row = late[0];
-      baseline.mark(row);
+      session.mark(id, [row]);
       renderLists();
       $("check-" + row.id)?.focus();
-    }, "secondary late-additions") : null,
+    }, "secondary late-additions", { id: "late-additions" }) : null,
     ...neededSections,
+    shopDone,
     pickedSection,
     finishFeedback(id),
     ...(!items.length ? [el("div", { class: "empty" },
       brandCollage("empty-collage"),
-      el("h2", {}, t(storeFilters.get(id) ? "filterEmpty" : "emptyTitle", { store: storeFilters.get(id) })),
-      storeFilters.get(id) ? el("div", {}, paragraph("filterElsewhere", "helper", { count: allItems.length }), button(t("clearFilter"), () => { storeFilters.delete(id); renderLists(); })) : paragraph(shopping ? "emptyShopping" : "emptyText"))] : []),
+      el("h2", {}, t(filter ? "filterEmpty" : "emptyTitle", { store: filter })),
+      filter ? el("div", {}, paragraph("filterElsewhere", "helper", { count: allItems.length }), clearFilter()) : paragraph(shopping ? "emptyShopping" : "emptyText"))] : []),
     el("progress", { class: "visually-hidden", value: picked.length, max: Math.max(items.length, 1), "aria-label": t("pickedUp") })];
   if (shopping) replace(listPaper, ...paper); else replaceAround(listPaper, captureForm, [], paper);
   replaceAround(listColumn, listPaper, [], [archivedArea(archived)]);
@@ -912,21 +977,27 @@ function renderLists() {
           button(icon("history"), () => historyDialog(id), "list-shortcut", { "aria-label": t("historyTitle"), title: t("historyTitle"), id: "history-shortcut" }),
           button(icon("more"), () => listMenu(id), "list-shortcut", { id: "list-menu-button", "aria-haspopup": "dialog",
             "aria-label": t("quietListOptionsFor", { name: listName(list) }), title: t("quietListOptions") }))),
-      el("p", { class: "list-summary" }, el("span", {}, t("itemCount", { count: (shopping ? needed : allItems.filter((row) => !isChecked(row))).length }) + (shopping && storeFilters.get(id) ? " · " + storeFilters.get(id) : "")),
+      el("p", { class: "list-summary" }, el("span", {}, t("itemCount", { count: (shopping ? needed : allItems.filter((row) => !isChecked(row))).length }) + (shopping && filter ? " · " + filter : "")),
         el("span", {}, t(people.length > 1 ? "sharedTitle" : "justYou")))),
-    shopping ? el("div", { class: "shopping-banner" }, el("span", {}, t("shoppingMode")), button(t("shoppingStop"), () => toggleShopping(id), "text-button")) : null,
+    shopping ? el("div", { class: "shopping-banner" }, el("span", {}, t("shoppingMode")), button(t("shoppingStop"), () => toggleShopping(id), "text-button", { id: "stop-shopping" })) : null,
     storeFilter(id, allItems)], []);
   if (lastFinish?.listId === id && lastFinish.reveal) {
     lastFinish.reveal = false;
     $("finish-undo")?.scrollIntoView({ block: "nearest" });
   }
-  if (focusId) {
-    const usable = node => node && !node.disabled && !node.closest("details:not([open])");
-    const previousIndex = priorChecks.indexOf(focusId);
-    const candidates = [...document.querySelectorAll("button.check")].filter(usable);
-    const next = usable($(focusId)) ? $(focusId) : previousIndex >= 0 ? candidates[Math.min(previousIndex, candidates.length - 1)] ?? $("list-switcher") : null;
-    next?.focus({ preventScroll: true });
-  }
+}
+/** Says which names reached the list. With `visibly`, one that the store filter hides gets a notice with the way to see it. */
+function reportAdded(listId, { added, list: { projection } }, visibly) {
+  const names = (values) => values.length > 3 ? t("captureMore", { names: values.slice(0, 3).join(", "), count: values.length - 3 }) : values.join(", ");
+  const filter = session.store(listId), keys = new Set(added.map((item) => canonical(item.key, projection.aliases)));
+  const hidden = !visibly || !filter ? [] : listRows(projection).filter((row) => !isChecked(row) && row.facts.store !== filter &&
+    keys.has(canonical(row.facts.key, projection.aliases)));
+  if (!hidden.length) { $("announcement").textContent = t("captureAdded", { names: names(added.map((item) => item.name)) }); return; }
+  notice("captureHidden", false, { store: filter, names: names(hidden.map((row) => row.facts.name)) }, [t("clearFilter"), () => {
+    session.filter(listId, null);
+    clearNotice(); renderLists();
+    $("check-" + hidden[0].id)?.focus();
+  }]);
 }
 function listPickerDialog() {
   const { active, archived } = arrange(store.lists.values(), selected, listName, locale);
@@ -955,32 +1026,36 @@ function report(reply, line = null) {
 const change = async (listId, kind, payload, line = null) => report(await lists.apply(listId, kind, payload), line);
 function storeFilter(listId, items) {
   const stores = [...new Set(items.map((row) => row.facts.store).filter(Boolean))].sort((a, b) => a.localeCompare(b, locale));
-  if (!stores.length && !storeFilters.get(listId)) return null;
+  const filter = session.store(listId);
+  if (!stores.length && !filter) return null;
   const selector = el("select", { id: "store-filter", class: "field", onchange: (event) => {
-    storeFilters.set(listId, event.target.value || null); render().catch(failure);
+    session.filter(listId, event.target.value || null); render().catch(failure);
   } }, el("option", { value: "" }, t("allStores")),
-  ...[...new Set([...stores, storeFilters.get(listId)].filter(Boolean))].map((name) => el("option", { value: name }, name)));
-  selector.value = storeFilters.get(listId) ?? "";
+  ...[...new Set([...stores, filter].filter(Boolean))].map((name) => el("option", { value: name }, name)));
+  selector.value = filter ?? "";
   return el("div", { class: "store-filter" }, el("label", { for: "store-filter" }, t("store")), selector,
-    selector.value ? button(t("aisles"), () => aisleDialog(listId, selector.value), "text-button") : null);
+    selector.value ? button(t("aisles"), () => aisleDialog(listId, selector.value), "text-button", { id: "aisle-order" }) : null);
 }
 function aisleDialog(listId, shop) {
   const saved = choices(listId);
   let order = aisleOrder(saved.read().routes, shop);
-  const body = el("div");
-  function draw(focus) {
+  const body = el("div"), status = el("p", { class: "visually-hidden", role: "status" });
+  function draw() {
+    status.textContent = "";
     body.replaceChildren(...order.map((category, index) => {
       const name = t("category" + category);
       const move = (offset, action, label) => button(label, () => {
         order.splice(index + offset, 0, ...order.splice(index, 1));
-        draw(category);
-      }, "text-button", { disabled: !order[index + offset] || null, "aria-label": t(action, { name }) });
-      return el("div", { class: "favorite-row", id: "aisle-" + category, tabindex: "-1" },
+        draw();
+        // The same arrow again, or the other one once the category is first or last.
+        [action, offset < 0 ? "aisleDown" : "aisleUp"].map((id) => $(id + category)).find((node) => !node.disabled).focus();
+        status.textContent = t("aislePosition", { name, position: index + offset + 1, count: order.length });
+      }, "text-button", { id: action + category, disabled: !order[index + offset] || null, "aria-label": t(action, { name }) });
+      return el("div", { class: "favorite-row" },
         el("span", { class: "item-name" }, name), move(-1, "aisleUp", "↑"), move(1, "aisleDown", "↓"));
     }));
-    if (focus) $("aisle-" + focus)?.focus();
   }
-  openDialog(el("div", {}, el("h2", {}, t("aisles") + " · " + shop), paragraph("localOnly", "helper"), body,
+  openDialog(el("div", {}, el("h2", {}, t("aisles") + " · " + shop), paragraph("localOnly", "helper"), body, status,
     el("div", { class: "button-row" },
       button(t("aisleReset"), () => { order = [...categories]; draw(); }, "text-button"),
       button(t("cancel"), closeDialog),
@@ -1083,7 +1158,7 @@ function historyDialog(listId, query = "", target = null) {
   openDialog(el("div", {}, el("h2", {}, t("historyTitle")), stats.element,
     el("label", { for: search.id, class: "label" }, t("historySearch")), search, results,
     el("div", { class: "button-row" }, status, button(t("exportCsv"), () => {
-      if (current()) downloadPurchases(current().projection);
+      if (current()) downloadPurchases(current().projection, listName(current()));
     }, "text-button"), button(t("close"), closeDialog))), null, draw);
   draw();
   if (target) $("trip-" + target)?.focus();
@@ -1164,7 +1239,7 @@ function reviewDialog(listId, resume = null) {
     session.busy = true; session.problem = null; draw();
     await act(async () => {
       try {
-        const supportsPack = (action === "add" || action === "amount") && (await instanceInfo()).occasionPacks === true;
+        const supportsPack = (action === "add" || action === "amount") && (await instanceInfo().catch(() => ({}))).occasionPacks === true;
         const current = store.lists.get(listId);
         requireThat(current, "not_found");
         if (action === "undo") {
@@ -1287,28 +1362,31 @@ function favoritesDialog(listId) {
       }), "text-button")));
   }
   const content = el("div", {}, el("h2", {}, t("favoritesTitle")));
-  function draw() {
+  /** `target` finds the control to focus after an action. Otherwise the focus stays on the same control, or goes to the heading. */
+  function draw(target = null) {
     const saved = choices(listId).read(), list = store.lists.get(listId);
-    const editing = document.activeElement === input;
+    const held = document.activeElement, inside = content.contains(held);
     aliases = list?.projection.aliases ?? {};
     suggestions = new Map([...suggestionNames(list?.projection, saved.muted)]
       .map(([key, name]) => [key, { name, terms: [normalize(key), normalize(name)] }]));
     if (suggestions.size) for (const alias of Object.keys(aliases))
       suggestions.get(canonical(alias, aliases))?.terms.push(normalize(alias));
     const present = new Set(list ? listRows(list.projection).filter((row) => !isChecked(row)).map((row) => itemKey(row.facts, list.projection.aliases)) : []);
-    replace(content, el("h2", { id: "dialog-heading" }, t("favoritesTitle")), paragraph("favoritesHelp", "helper"),
-      ...(saved.favorites.length ? saved.favorites.map((item) => {
+    replace(content, el("h2", { id: "dialog-heading", tabindex: -1 }, t("favoritesTitle")), paragraph("favoritesHelp", "helper"),
+      ...(saved.favorites.length ? saved.favorites.map((item, index) => {
         const onList = present.has(itemKey(item, list?.projection.aliases));
         return el("div", { class: "favorite-row" }, el("span", { class: "item-name" }, favoriteText(item)),
-          button(t(onList ? "alreadyOnList" : "quietAdd"), () => act(async () => { await reuseItems(listId, [item], status); if (content.isConnected && $("dialog").open) draw(); }), "secondary", { disabled: onList || !list || null, "aria-label": t("addNamed", { name: item.name }) }),
+          button(t(onList ? "alreadyOnList" : "quietAdd"), () => act(async () => { await reuseItems(listId, [item], status); if (content.isConnected && $("dialog").open) draw((controls) => controls.slice(index * 2).find((node) => !node.disabled && node.id.startsWith("favorite-add"))); }), "secondary", { id: "favorite-add-" + index, disabled: onList || !list || null, "aria-label": t("addNamed", { name: item.name }) }),
           button(t("favoriteRemove"), () => {
-            act(() => { choices(listId).write((value) => ({ ...value, favorites: value.favorites.filter((entry) => entry.key !== item.key) })); draw(); });
-          }, "text-button", { "aria-label": t("favoriteRemoveNamed", { name: item.name }) }));
+            act(() => { choices(listId).write((value) => ({ ...value, favorites: value.favorites.filter((entry) => entry.key !== item.key) })); draw(() => $("favorite-remove-" + index)); });
+          }, "text-button", { id: "favorite-remove-" + index, "aria-label": t("favoriteRemoveNamed", { name: item.name }) }));
       }) : [paragraph("favoritesEmpty", "helper")]),
       saved.muted.length ? hidden : null,
-      el("div", { class: "button-row dialog-actions" }, status, button(t("close"), closeDialog)));
+      el("div", { class: "button-row dialog-actions" }, status, button(t("close"), closeDialog, "secondary", { id: "favorites-close" })));
     filter();
-    if (editing && input.isConnected) input.focus({ preventScroll: true });
+    if (!target && !inside) return;
+    const next = target ? target([...content.querySelectorAll(".favorite-row button")]) : held.isConnected ? held : $(held.id);
+    (next && !next.disabled ? next : $("dialog-heading")).focus({ preventScroll: true });
   }
   openDialog(content, null, draw); draw();
 }
@@ -1321,7 +1399,7 @@ function clearListDialog(listId) {
 function shareTextDialog(listId) {
   const list = store.lists.get(listId);
   if (!list) return;
-  const all = listRows(list.projection), filter = storeFilters.get(listId);
+  const all = listRows(list.projection), filter = session.store(listId);
   const remaining = all.filter(row => !isChecked(row) && (!filter || row.facts.store === filter));
   const scope = remaining.length === all.length ? null : el("select", { class: "field", onchange: draw, "aria-label": t("shareText") },
     el("option", { value: "remaining" }, t("shareRemaining", { count: remaining.length })),
@@ -1419,6 +1497,7 @@ function queueCheck(listId, row, checked) {
     }
   }, () => {
     if (own !== generation) return;
+    guardUnload();
     if (screen === "lists" && selected === listId) renderLists();
     dialogRefresh?.();
     // The row is drawn again, and in shopping mode it is one labelled button, so its own text is never announced.
@@ -1437,7 +1516,7 @@ function itemNode(listId, row) {
     metadata.length ? el("span", { class: "item-meta", id: description }, metadata.join(" · ")) : null,
     failed ? el("span", { class: "dialog-error", id: failed }, t("checkFailed")) : null);
   const badge = amount ? el("span", { class: "quantity-badge", id: "amount-" + row.id }, amount) : null;
-  const shopping = shoppingModes.has(listId);
+  const shopping = !!session.baseline(listId);
   const toggle = el("button", { type: "button", class: shopping ? "check row-check" : "check", role: "checkbox",
     id: "check-" + row.id, "aria-checked": checked, "aria-label": label,
     "aria-describedby": [failed, badge?.id, metadata.length && description].filter(Boolean).join(" ") || null,
@@ -1580,15 +1659,15 @@ function finishControl(listId, menu) {
     if (checks.unsettled(listId)) return;
     if (menu) closeDialog();
     act(() => finishShopping(listId), { queue: menu });
-  }, "secondary", { "aria-describedby": description.id });
+  }, "secondary", { id: menu ? "menu-finish" : "list-finish", "aria-describedby": description.id });
   const acknowledge = button(t("checksReviewed"), () => {
     checks.acknowledge(listId); renderLists(); refresh();
-  }, "text-button");
+  }, "text-button", { id: menu ? "menu-acknowledge" : "list-acknowledge" });
   group.append(description, submit, acknowledge);
   function refresh() {
     const current = store?.lists.get(listId);
     if (!current) { group.hidden = true; return; }
-    const scope = checkoutScope(current.projection, storeFilters.get(listId));
+    const scope = checkoutScope(current.projection, session.store(listId));
     group.hidden = !scope.total;
     submit.disabled = checks.unsettled(listId);
     acknowledge.hidden = !checks.anyFailed(listId);
@@ -1611,10 +1690,10 @@ function finishFeedback(listId) {
         notice("undoUnavailable", true);
       }
       if (lastFinish === saved) lastFinish = null;
-    }), "text-button"),
+    }), "text-button", { id: "undo-finish" }),
     saved.first && store.lists.get(listId).projection.trips?.[saved.first] ?
-      button(t("firstShop"), () => historyDialog(listId, "", saved.first), "text-button") : null,
-    button(t("close"), () => { lastFinish = null; renderLists(); }, "text-button"));
+      button(t("firstShop"), () => historyDialog(listId, "", saved.first), "text-button", { id: "first-shop" }) : null,
+    button(t("close"), () => { lastFinish = null; renderLists(); }, "text-button", { id: "close-finish" }));
 }
 async function finishShopping(listId) {
   if (checks.unsettled(listId)) return;
@@ -1677,12 +1756,18 @@ function listMenu(listId, { focusCompact = false } = {}) {
   }, "secondary", { "aria-pressed": compactMode });
   openDialog(el("div", {}, el("h2", {}, listName(list)),
     el("div", { class: "menu-actions" },
-      shoppingModes.has(listId) ? null : button(t("reviewTitle"), () => reviewDialog(listId)),
+      session.baseline(listId) ? null : button(t("reviewTitle"), () => reviewDialog(listId)),
       button(t("historyTitle"), () => historyDialog(listId)),
       button(t("favoritesTitle"), () => favoritesDialog(listId)),
       choices(listId).read().damaged ? button(t("recoverChoices"), () => messageDialog("recoverChoices", "recoverChoicesHelp", () => { choices(listId).recover(); notice("choicesRecovered"); })) : null,
       button(t("pack_title"), () => packsDialog(listId)),
-      button(t(shoppingModes.has(listId) ? "shoppingStop" : "shoppingStart"), () => toggleShopping(listId)),
+      button(t(session.baseline(listId) ? "shoppingStop" : "shoppingStart"), () => toggleShopping(listId)),
+      session.baseline(listId) && screenAwake.supported ? button([t("keepAwake"), keepAwake ? el("span", { "aria-hidden": "true" }, "✓") : null], () => {
+        keepAwake = !keepAwake;
+        writeKeepAwake(keepAwake, localStore());
+        holdScreen();
+        closeDialog();
+      }, "secondary", { "aria-pressed": keepAwake }) : null,
       checkout.group,
       compactToggle,
       button(t("share"), () => shareDialog(listId)),
@@ -1723,14 +1808,14 @@ function listColorDialog(listId) {
 function openImport(listId) {
   act(async () => {
     const own = generation;
-    const [packs, modelConfig, instance] = await loadImportResources();
+    const [[packs, modelConfig], instance] = await Promise.all([loadImportResources(), instanceInfo()]);
     if (own !== generation || !store?.lists.has(listId)) return;
     const projection = () => (own === generation ? store.lists.get(listId)?.projection ?? null : null);
     const sendImport = importSender({ lists, listId, projection, occasionPacks: instance.occasionPacks === true });
     importDialog({ el, button, t, quantityText, paused: () => pausedKeys(listId), openDialog, closeDialog, dialog: $("dialog"), packs, origins: modelConfig.origins,
       server: instance.ai ? { csrf: account.csrfToken } : null, projection,
       capture: sendImport,
-      setTotal: async payload => !problem(await lists.apply(listId, "edit", payload)),
+      signedOut, setTotal: async payload => !problem(await lists.apply(listId, "edit", payload)),
       valid: () => projection() !== null, finished: () => { clearNotice(); return render(); } });
   }, { rerender: false, queue: true });
 }
@@ -2186,7 +2271,7 @@ $("navigation").addEventListener("click", (event) => {
 });
 // Following the link would add a history entry, and going to it renders the previous view again.
 document.querySelector(".skip-link").addEventListener("click", (event) => { event.preventDefault(); $("main").focus(); });
-document.addEventListener("visibilitychange", () => { clearActivity(); feed?.nudge(); });
+document.addEventListener("visibilitychange", () => { clearActivity(); feed?.nudge(); if (!document.hidden) holdScreen(); });
 window.addEventListener("storage", (event) => { if (event.key === null || event.key === notificationChoices?.key) clearActivity(); });
 window.addEventListener("online", () => feed?.nudge());
 $("dialog").addEventListener("cancel", (event) => {
@@ -2217,7 +2302,7 @@ async function bootstrap() {
     if (availableLocales.includes(saved)) preferred = saved;
   } catch {}
   await localeLoad(preferred);
-  loadImportResources().catch(() => {});
+  Promise.all([loadImportResources(), instanceInfo()]).catch(() => {});
   if (location.hash) history.replaceState(null, "", location.pathname + location.search);
   await loadAccount();
   if (signInFailure) { notice(signInFailure, true); signInFailure = null; }

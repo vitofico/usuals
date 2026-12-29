@@ -122,6 +122,8 @@ muted or paused suggestions, occasion packs and recovery copies. Signing out
 leaves those choices on this browser. Before signing out on a shared computer,
 open **Preferences > Forget shopping choices on this browser** to clear this
 account’s choices and recovery copies. Lists on the server stay intact.
+Shopping mode, the chosen store and which items were already shown are
+remembered only until you sign out or close the tab.
 
 Browsers trust code delivered by their server. A server that changes that code
 can see whatever the page shows. The browser asks for the

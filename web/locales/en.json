@@ -608,5 +608,15 @@
   "removePersonText": "{list} disappears from this person’s browser and phone. You can share it with them again at any time.",
   "actionFor": "{action}: {name}",
   "listNameMissing": "Enter a name for the list.",
-  "startupFailed": "Unable to start. Check your connection and try again."
+  "startupFailed": "Unable to start. Check your connection and try again.",
+  "captureAdded": "Added: {names}",
+  "captureMore": "{names} and {count} more",
+  "captureHidden": "Added, but hidden while the list shows only {store}: {names}",
+  "storeDone": "Nothing left to pick up at {store}. Items left elsewhere: {count}.",
+  "aislePosition": "{name}: position {position} of {count}",
+  "keepAwake": "Keep screen awake while shopping",
+  "importChecking": "Checking image support…",
+  "importReading": "Reading…",
+  "pack_delete_text": "Items in this pack: {count}. It is removed from this browser and cannot be restored.",
+  "pack_discard": "Discard your changes to this pack?"
 }

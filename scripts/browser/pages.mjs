@@ -5,7 +5,7 @@ const phoneId = "00000000-0000-4000-8000-00000000abcd";
 export async function pageJourney(browser, origin) {
   const checks = [], contexts = [];
   async function open(path = "/", { storage = {}, before = () => {}, config = {}, admin = true } = {}) {
-    const state = { seq: 1, fail: new Map(), held: new Map(), sent: [], disabled: new Set(), rows: { milk: "Milk", bread: "Bread" }, name: "Weekly shop",
+    const state = { seq: 1, reads: 0, fail: new Map(), held: new Map(), sent: [], disabled: new Set(), rows: { milk: "Milk", bread: "Bread" }, facts: {}, ai: false, name: "Weekly shop",
       members: [{ id: "me", name: "Me", role: "owner" }, { id: "bob", name: "Bob", role: "editor" }], role: "owner", errors: [], logged: [] };
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
     contexts.push(context);
@@ -20,11 +20,12 @@ export async function pageJourney(browser, origin) {
     const person = (id, name, more = {}) => ({ id, displayName: name, username: id, admin: false, issuer: "urn:usuals:local", disabled: state.disabled.has(id), ...more });
     const list = () => ({ id: "list", seq: state.seq, role: state.role, owner: state.members[0], members: state.members, archived: false, projection: {
       name: state.name, nameRevision: null, tombstones: {}, aliases: {}, preferences: {}, conflicts: {}, rejected: {}, purchases: {}, trips: {},
-      rows: Object.fromEntries(Object.entries(state.rows).map(([id, name], position) => [id, { id, lifecycle: id, revisions: {}, facts: { key: name.toLowerCase(), name, checked: false, position, createdAt: 1 } }])) } });
+      rows: Object.fromEntries(Object.entries(state.rows).map(([id, name], position) => [id, { id, lifecycle: id, revisions: {}, facts: { key: name.toLowerCase(), name, checked: false, position, createdAt: 1, ...state.facts[id] } }])) } });
     await page.route("**/*", async route => {
       const request = route.request(), url = new URL(request.url()), path = url.pathname;
       const json = (body, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
       if (request.method() !== "GET") state.sent.push({ path, body: request.postDataJSON() });
+      if (path === "/api/lists/changes") state.reads++;
       await state.held.get(path);
       const failure = state.fail.get(path);
       if (failure === "network") return route.abort("failed");
@@ -33,7 +34,8 @@ export async function pageJourney(browser, origin) {
       if (path === "/auth/config") return json({ enabled: true, localEnabled: true, oidcEnabled: false, directoryVisibility: "all", ...config });
       if (path === "/api/me") return json({ user: person("me", "Me", { admin }), csrfToken: "synthetic" });
       if (path === "/model-origins.json") return json({ origins: [] });
-      if (path === "/v1/instance") return json({ ai: false, occasionPacks: true });
+      if (path === "/v1/instance") return json({ ai: state.ai, occasionPacks: true });
+      if (path === "/auth/logout") return route.fulfill({ status: 204 });
       if (path === "/api/connections") return json({ connections: ["1111", "2222"].map(end => ({ id: phoneId.slice(0, -4) + end, expiresAt: 1900000000000 })) });
       if (path === "/api/sessions") return json({ sessions: [{ id: "s1", createdAt: 1, expiresAt: 1900000000000, current: true }, { id: "s2", createdAt: 86400000, expiresAt: 1900000000000 }] });
       if (path === "/api/connect/offers") return json({ id: phoneId });
@@ -60,6 +62,7 @@ export async function pageJourney(browser, origin) {
         for (const { kind, payload } of operations) {
           if (kind === "capture") state.rows[payload.proposedId] = payload.name;
           if (kind === "list_name") state.name = payload.name;
+          if (kind === "check") state.facts[payload.target] = { ...state.facts[payload.target], checked: payload.checked };
         }
         state.seq++;
         return json({ list: list(), results: operations.map(({ id }) => ({ id, outcome: "applied" })) });
@@ -76,6 +79,149 @@ export async function pageJourney(browser, origin) {
   const clean = ({ state }) => assert.deepEqual(state.errors, []);
   const done = async (ui, check) => { clean(ui); await ui.page.context().close(); checks.push(check); };
   try {
+    {
+      // Lists that cannot be read, and a feature check that fails once.
+      const ui = await open("/", { before: state => { state.fail.set("/api/lists/changes", "network"); state.fail.set("/v1/instance", "network"); } }), { page, state } = ui;
+      const again = page.locator("#content").getByRole("button", { name: "Try again" });
+      await waitText(page.locator("#content").getByRole("alert"), "The server is unavailable");
+      const release = state.hold("/api/lists/changes");
+      await again.focus(); await page.keyboard.press("Enter");
+      await page.locator("#content .loading-appearance").waitFor();
+      assert.equal(await ui.focused(), await page.locator("#content h1").textContent());
+      state.fail.delete("/api/lists/changes"); release();
+      await page.locator("#check-milk").waitFor();
+      assert.equal(await ui.focused(), "list-switcher");
+      state.fail.set("/api/lists/changes", "network");
+      const reads = state.reads;
+      await page.locator('.list-sync[data-sync-state="offline"]').waitFor();
+      await page.locator("#list-sync").click(); await waitText(ui.dialog, "Offline, retrying");
+      // The pause after three failures lasts at least four seconds, so an answer within two is the button's doing.
+      while (state.reads < reads + 4) await page.waitForTimeout(50);
+      await page.locator("#sync-retry").waitFor();
+      state.fail.delete("/api/lists/changes");
+      await page.locator("#sync-retry").focus(); await page.keyboard.press("Enter");
+      await ui.dialog.filter({ hasText: "Up to date" }).waitFor({ timeout: 2000 });
+      assert.equal(await page.locator("#sync-retry").isVisible(), false);
+      assert.equal(await ui.focused(), "Close");
+      await page.keyboard.press("Escape");
+      checks.push("lists that cannot be read say so, and Try again reads at once");
+      const openImport = async () => { await page.locator("#list-menu-button").click(); await ui.button("Import list or recipe").click(); };
+      await openImport(); await waitText(page.locator("#notice"), "The server is unavailable");
+      state.fail.clear(); state.ai = true;
+      await openImport(); await ui.button("Recipe text").first().waitFor();
+      await done(ui, "a failed feature check is repeated when import opens");
+    }
+    {
+      const favorites = ["Rice", "Salt", "Oil"].map(name => ({ key: name.toLowerCase(), name, quantity: null, unit: null, gtin: null, store: null }));
+      const ui = await open("/", { storage: { "usuals-shopping-v1:me:list": JSON.stringify({ favorites, muted: [] }) },
+        before: state => { state.facts.bread = { store: "Market" }; } }), { page, state } = ui, field = page.locator("#capture-name");
+      const intents = "/api/lists/list/intents", said = page.locator("#announcement");
+      const guarded = () => page.evaluate(() => !dispatchEvent(new Event("beforeunload", { cancelable: true })));
+      const update = async () => { const id = "live" + state.seq; state.rows[id] = id; state.facts[id] = { store: "Market" }; state.seq++; await page.locator("#check-" + id).waitFor(); return id; };
+      await page.evaluate(() => { window.locks = []; navigator.wakeLock.request = async () => { const lock = { released: false, release: async () => { lock.released = true; } }; window.locks.push(lock); return lock; }; });
+      const held = () => page.evaluate(() => window.locks.filter(lock => !lock.released).length);
+
+      // Leaving the page while a tick is on its way.
+      let release = state.hold(intents);
+      await page.locator("#check-milk").click();
+      const question = page.waitForEvent("dialog");
+      await page.close({ runBeforeUnload: true });
+      const dialog = await question;
+      assert.equal(dialog.type(), "beforeunload"); await dialog.dismiss();
+      release();
+      await page.locator('#check-milk[aria-checked="true"]').waitFor({ state: "attached" });
+      assert.equal(await guarded(), false);
+      checks.push("closing the page asks while a tick is on its way, and not after");
+
+      // An unconfirmed addition stays while something else is added.
+      state.fail.set(intents, "network");
+      await field.fill("tea"); await field.press("Enter");
+      await page.locator("#capture-retry-0").waitFor({ state: "attached" });
+      assert.equal(await guarded(), true);
+      state.fail.clear();
+      await field.fill("eggs and jam"); await field.press("Enter");
+      await said.filter({ hasText: /^Added: eggs, jam$/i }).waitFor({ state: "attached" });
+      await ui.button("Retry this addition: tea").focus(); await page.keyboard.press("Enter");
+      await said.filter({ hasText: /^Added: tea$/i }).waitFor({ state: "attached" });
+      const teas = state.sent.flatMap(({ body }) => body?.intents ?? []).filter(({ payload }) => /tea/i.test(payload.name));
+      assert.equal(teas.length, 2); assert.equal(teas[0].id, teas[1].id);
+      assert.equal(await page.locator(".capture-request-retry").count(), 0);
+      assert.equal(await ui.focused(), "list-switcher");
+      assert.equal(await guarded(), false);
+      checks.push("an unconfirmed addition outlives the next one, and additions are announced");
+
+      // The store filter hides what was just added.
+      await page.locator("#store-filter").selectOption("Market");
+      await field.fill("pears"); await field.press("Enter");
+      await waitText(page.locator("#notice"), /hidden while the list shows only Market: pears/i);
+      await page.locator("#notice").getByRole("button", { name: "Clear filter" }).click();
+      const pears = Object.keys(state.rows).find(id => /pears/i.test(state.rows[id]));
+      assert.equal(await ui.focused(), "check-" + pears);
+      checks.push("an item hidden by the store filter is mentioned and can be shown");
+
+      // Focus on every kind of control while someone else changes the list.
+      await page.locator("#store-filter").selectOption("Market");
+      const keepsFocus = async ids => { for (const id of ids) { await page.locator("#" + id).focus(); await update(); assert.equal(await ui.focused(), id); } };
+      await keepsFocus(["list-sync", "store-filter", "aisle-order"]);
+      await page.locator("#aisle-order").click();
+      const rows = () => ui.dialog.locator(".favorite-row .item-name").allTextContents(), before = await rows();
+      await ui.dialog.locator(".favorite-row").first().getByRole("button").last().focus();
+      await page.keyboard.press("Enter"); await page.keyboard.press("Enter");
+      assert.deepEqual((await rows()).slice(0, 3), [before[1], before[2], before[0]]);
+      await waitText(ui.dialog.getByRole("status"), `${before[0]}: position 3 of ${before.length}`);
+      await page.keyboard.press("Shift+Tab"); await page.keyboard.press("Enter"); await page.keyboard.press("Enter");
+      assert.match(await ui.focused(), /^aisleDown/);
+      assert.deepEqual(await rows(), before);
+      await page.keyboard.press("Escape");
+      checks.push("an aisle moves with repeated presses and says where it is");
+
+      // Shopping mode comes back after the phone discards the page.
+      await page.locator("#list-menu-button").click(); await ui.button("Start shopping").click();
+      await page.locator("#list-menu-button").click(); await ui.button("Keep screen awake while shopping").click();
+      assert.equal(await held(), 1);
+      await page.evaluate(() => { window.locks[0].released = true; document.dispatchEvent(new Event("visibilitychange")); });
+      assert.equal(await held(), 1);
+      await keepsFocus(["stop-shopping", "late-additions"]);
+      const late = await page.locator("#late-additions").textContent();
+      assert.match(late, /· 2\./);
+      await page.reload();
+      await page.locator("#late-additions").waitFor();
+      assert.equal(await page.locator("#late-additions").textContent(), late);
+      assert.equal(await page.locator("#store-filter").inputValue(), "Market");
+      assert.equal(await page.locator("#stop-shopping").isVisible(), true);
+      checks.push("shopping mode, the store filter and new items survive a reload");
+      for (const id of Object.keys(state.rows)) if (state.facts[id]?.store === "Market") await page.locator("#check-" + id).click();
+      await waitText(page.locator("#shop-done"), "Nothing left to pick up at Market. Items left elsewhere: 4.");
+      await page.locator("#clear-filter").focus(); await page.keyboard.press("Enter");
+      assert.equal(await ui.focused(), "list-switcher");
+      for (const id of Object.keys(state.rows)) if (!state.facts[id]?.checked) await page.locator("#check-" + id).click();
+      await waitText(page.locator("#shop-done"), "Nothing left to pick up. Leave shopping mode");
+      await keepsFocus(["picked-summary", "list-finish"]);
+      assert.equal(await page.locator("#shop-done").count(), 0);
+      await page.locator("#stop-shopping").focus(); await page.keyboard.press("Enter");
+      await page.locator("#capture-name").waitFor();
+      assert.equal(await ui.focused(), "list-switcher");
+      assert.equal(await page.evaluate(() => sessionStorage.length), 0);
+      checks.push("a finished store and a finished list say so, and controls keep the focus through live updates");
+
+      // Favourites.
+      await page.locator("#list-menu-button").click(); await ui.button("Favourites").click();
+      await page.locator("#favorite-remove-0").focus(); await page.keyboard.press("Enter");
+      await ui.button("Remove Rice from favourites").waitFor({ state: "detached" });
+      assert.equal(await ui.focused(), "favorite-remove-0");
+      state.rows.other = "Other"; state.seq++;
+      await page.locator("#check-other").waitFor({ state: "attached" });
+      assert.equal(await ui.focused(), "favorite-remove-0");
+      await page.keyboard.press("Escape");
+
+      await page.locator("#store-filter").selectOption("Market");
+      assert.equal(await page.evaluate(() => sessionStorage.length), 1);
+      await page.locator('[data-view="account"]').click();
+      await page.locator("#account-security summary").click(); await ui.button("Sign out").click();
+      await page.locator(".welcome").waitFor();
+      assert.equal(await page.evaluate(() => sessionStorage.length), 0);
+      await done(ui, "favourites keep the focus, and signing out forgets the shopping session");
+    }
     {
       // The start screen, a stalled start and its language.
       let release;

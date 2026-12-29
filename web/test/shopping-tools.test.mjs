@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { categories } from "../src/categories.mjs";
 import { DAY, reviewCandidates, ShoppingChoices, localShoppingRecords } from "../src/shopping.mjs";
-import { aisleOrder, ShoppingBaseline, purchaseTable } from "../src/shopping-tools.mjs";
+import { aisleOrder, ShoppingBaseline, ShoppingSession, purchaseFile, purchaseFileName, purchaseTable } from "../src/shopping-tools.mjs";
 
 test("forgetting an account removes inaccessible lists and recovery copies but preserves other accounts", () => {
   const values = new Map([["usuals-language", "it"]]);
@@ -96,4 +96,33 @@ test("purchase export preserves Unicode, quotes, empty cells and UTC dates indep
     '"1970-01-01T00:00:02.000Z","1970-01-01T00:00:01.500Z","Orange","","",""',
     "",
   ].join("\r\n"));
+});
+
+test("the purchase file opens with accents in Excel and is named after its list and day", async () => {
+  const projection = { trips: { first: { closedAt: 2000 } }, purchases: { a: { ...bought("first", 1000, "1.0"), name: "Caffè" } } };
+  const bytes = new Uint8Array(await purchaseFile(projection).arrayBuffer());
+  assert.deepEqual([...bytes.subarray(0, 3)], [0xef, 0xbb, 0xbf]);
+  assert.equal(new TextDecoder().decode(bytes), purchaseTable(projection));
+  const day = new Date(2026, 0, 5, 23, 59);
+  assert.equal(purchaseFileName("Müsli & Co", day), "Müsli & Co 2026-01-05.csv");
+  assert.equal(purchaseFileName("../a:b\n?", day), "a b 2026-01-05.csv");
+  assert.equal(purchaseFileName("***", day), "usuals 2026-01-05.csv");
+});
+
+test("shopping mode, its baseline and the store filter survive a reload for the same account until they end", () => {
+  const values = new Map(), storage = { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: key => values.delete(key) };
+  const before = new ShoppingSession(storage, "alice");
+  before.start("list", [{ id: "milk" }]); before.filter("list", "Market"); before.mark("list", [{ id: "tea" }]); before.filter("other", "Chemist");
+  const after = new ShoppingSession(storage, "alice");
+  assert.deepEqual(after.baseline("list").additions([{ id: "milk" }, { id: "tea" }, { id: "eggs" }]), [{ id: "eggs" }]);
+  assert.deepEqual([after.store("list"), after.store("other"), after.baseline("other")], ["Market", "Chemist", undefined]);
+  assert.equal(new ShoppingSession(storage, "bob").baseline("list"), undefined);
+  after.stop("list"); after.filter("list", null); after.filter("other", null);
+  assert.equal(values.size, 0);
+  for (const damaged of ["{bad", "{\"userId\":\"alice\",\"lists\":{\"list\":null}}"]) {
+    storage.setItem("usuals-shopping-session", damaged);
+    assert.equal(new ShoppingSession(storage, "alice").baseline("list"), undefined);
+  }
+  const blocked = new ShoppingSession(null, "alice");
+  blocked.start("list", []); assert.ok(blocked.baseline("list"));
 });

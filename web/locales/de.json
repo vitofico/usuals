@@ -608,5 +608,15 @@
   "removePersonText": "{list} verschwindet aus dem Browser und vom Telefon dieser Person. Du kannst die Liste jederzeit wieder teilen.",
   "actionFor": "{action}: {name}",
   "listNameMissing": "Gib einen Namen für die Liste ein.",
-  "startupFailed": "Usuals konnte nicht gestartet werden. Prüfe deine Verbindung und versuche es erneut."
+  "startupFailed": "Usuals konnte nicht gestartet werden. Prüfe deine Verbindung und versuche es erneut.",
+  "captureAdded": "Hinzugefügt: {names}",
+  "captureMore": "{names} und {count} weitere",
+  "captureHidden": "Hinzugefügt, aber ausgeblendet, solange die Liste nur {store} zeigt: {names}",
+  "storeDone": "Bei {store} ist alles erledigt. Noch offen in anderen Geschäften: {count}.",
+  "aislePosition": "{name}: Position {position} von {count}",
+  "keepAwake": "Bildschirm beim Einkaufen eingeschaltet lassen",
+  "importChecking": "Bildunterstützung wird geprüft…",
+  "importReading": "Wird gelesen…",
+  "pack_delete_text": "Artikel in diesem Paket: {count}. Es wird aus diesem Browser entfernt und lässt sich nicht wiederherstellen.",
+  "pack_discard": "Änderungen an diesem Paket verwerfen?"
 }

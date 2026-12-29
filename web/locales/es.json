@@ -608,5 +608,15 @@
   "removePersonText": "{list} desaparece del navegador y del teléfono de esta persona. Puedes volver a compartirla cuando quieras.",
   "actionFor": "{action}: {name}",
   "listNameMissing": "Introduce un nombre para la lista.",
-  "startupFailed": "No se pudo iniciar Usuals. Comprueba tu conexión y vuelve a intentarlo."
+  "startupFailed": "No se pudo iniciar Usuals. Comprueba tu conexión y vuelve a intentarlo.",
+  "captureAdded": "Añadido: {names}",
+  "captureMore": "{names} y {count} más",
+  "captureHidden": "Añadido, pero oculto mientras la lista muestra solo {store}: {names}",
+  "storeDone": "No queda nada por recoger en {store}. Artículos pendientes en otros sitios: {count}.",
+  "aislePosition": "{name}: posición {position} de {count}",
+  "keepAwake": "Mantener pantalla encendida al comprar",
+  "importChecking": "Comprobando la compatibilidad con imágenes…",
+  "importReading": "Leyendo…",
+  "pack_delete_text": "Artículos en este pack: {count}. Se elimina de este navegador y no se puede recuperar.",
+  "pack_discard": "¿Descartar los cambios de este pack?"
 }

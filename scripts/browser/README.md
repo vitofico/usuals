@@ -34,7 +34,8 @@ offer, light list and German dark list screens. Nonzero findings fail the run. S
 
 `pages.mjs` runs first, in Chromium's desktop size. It holds back or refuses single
 answers to cover the start screen, page titles and history, typing during live
-updates, queued and failed saves, and focus in Account, People and sharing.
+updates, queued and failed saves, leaving with unsent ticks, a reload in shopping
+mode, and focus in lists, aisles, favourites, Account, People and sharing.
 
 These bounded synthetic journeys do not establish production latency, screen
 reader behavior, camera support, contrast of every theme or all browser versions.

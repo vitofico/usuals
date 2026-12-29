@@ -608,5 +608,15 @@
   "removePersonText": "{list} disparaît du navigateur et du téléphone de cette personne. Vous pouvez la partager de nouveau à tout moment.",
   "actionFor": "{action} : {name}",
   "listNameMissing": "Saisissez un nom pour la liste.",
-  "startupFailed": "Impossible de démarrer Usuals. Vérifiez votre connexion et réessayez."
+  "startupFailed": "Impossible de démarrer Usuals. Vérifiez votre connexion et réessayez.",
+  "captureAdded": "Ajouté : {names}",
+  "captureMore": "{names} et {count} de plus",
+  "captureHidden": "Ajouté, mais masqué tant que la liste n’affiche que {store} : {names}",
+  "storeDone": "Il ne reste rien à prendre chez {store}. Articles restants ailleurs : {count}.",
+  "aislePosition": "{name} : position {position} sur {count}",
+  "keepAwake": "Garder l’écran allumé pendant les courses",
+  "importChecking": "Vérification de la prise en charge des images…",
+  "importReading": "Lecture…",
+  "pack_delete_text": "Articles dans ce lot : {count}. Il est supprimé de ce navigateur et ne peut pas être restauré.",
+  "pack_discard": "Abandonner les modifications de ce lot ?"
 }

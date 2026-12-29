@@ -15,8 +15,15 @@ passphrase, device key, outbox or IndexedDB database. Local storage holds only
 preferences: language, palette, background style, guided-tour completion and
 personal favourites/hidden Replay keys scoped to the account and list. Favourites
 include their chosen name, quantity, barcode and store so they can be added again;
-they do not replace the server's current rows or sync with the phone. Clearing
+they do not replace the server's current rows or sync with the phone. The choice
+to keep the screen awake while shopping is stored for the whole browser. Clearing
 storage discards these choices without changing any server-held list or purchase.
+
+Session storage holds `usuals-shopping-session` while a list is in shopping mode or
+filtered by store: the account id, and for each such list the store and the ids of
+the rows already seen. A phone that discards the page in the background can then
+return to the same place. Ending the mode, clearing the filter, signing out or
+closing the tab removes it.
 
 Earlier versions kept an encrypted vault in IndexedDB (`usuals-private-vault`) and
 two storage keys (`usuals-join-invite` in session storage, `usuals-tutorial-v1` in
