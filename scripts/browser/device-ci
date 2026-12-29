@@ -99,7 +99,7 @@ for mode in light dark; do
   echo "Android semantics and restoration ($mode)"
   device shell am instrument -w -e class io.theficos.usuals.PhoneAccessibilityDeviceTest -e phoneQa synthetic \
     io.theficos.usuals.debug.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/$mode.log"
-  if ! grep -q 'OK (5 tests)' "$RUNNER_TEMP/$mode.log"; then
+  if ! grep -q 'OK (6 tests)' "$RUNNER_TEMP/$mode.log"; then
     status=1
     stage "$mode-fail"
     device shell dumpsys power | grep -E 'mWakefulness=|mIsPowered=' || true
