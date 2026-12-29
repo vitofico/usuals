@@ -43,6 +43,13 @@ test("bounds and quantities reject invalid imports without guessing units or con
     assert.throws(() => validatePacks([{ ...pack, items: [item] }]));
   }
   assert.throws(() => validatePacks([pack, pack]));
+  const many = (count, size) => Array.from({ length: count }, (_, p) => ({ id: "p" + p, name: "Pack", items: Array.from({ length: size }, (_, i) => ({ id: "i" + i, name: "Milk" })) }));
+  for (const [count, size] of [[101, 1], [11, 190]]) {
+    assert.throws(() => validatePacks(many(count, size)));
+    // A saved pack over a limit is left out, and one that is not usable counts for nothing.
+    const saved = new ShoppingChoices({ getItem: () => JSON.stringify({ packs: [{ ...pack, name: "" }, ...many(count, size), { ...pack, id: "p0" }] }) }, "limit").read();
+    assert.equal(saved.packs.length, count - 1); assert.equal(saved.damaged, true);
+  }
   assert.throws(() => validatePacks([{ ...pack, items: Array.from({ length: 201 }, (_, i) => ({ ...pack.items[0], id: String(i) })) }]));
 });
 

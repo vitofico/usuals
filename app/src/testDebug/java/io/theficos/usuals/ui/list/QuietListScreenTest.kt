@@ -53,7 +53,7 @@ class QuietListScreenTest {
         compose.setContent { UsualsTheme {
             ListContent(ListUiState(pending = listOf(row.copy(note = "Whole milk")),
                 personal = ShoppingPreferences(listDensity = density.value)), ListActions(
-                onCheckedChange = { _, value -> checked = value }))
+                onCheckedRow = { _, value -> checked = value }))
         } }
         val milk = compose.onNodeWithText("Milk")
         fun rowHeight() = milk.getUnclippedBoundsInRoot().let { it.bottom - it.top }
@@ -73,7 +73,7 @@ class QuietListScreenTest {
         val rows = List(25) { ListRow(ItemId("row-$it"), "Grocery $it") }
         compose.setContent { UsualsTheme {
             ListContent(ListUiState(pending = rows, checked = checked.value), ListActions(
-                onCheckedChange = { _, _ -> checked.value = listOf(row.copy(checked = true)) }))
+                onCheckedRow = { _, _ -> checked.value = listOf(row.copy(checked = true)) }))
         } }
         val finish = compose.onNodeWithTag("shopping_finish")
         finish.assertDoesNotExist()

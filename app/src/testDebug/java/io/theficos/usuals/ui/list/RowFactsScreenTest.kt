@@ -38,7 +38,7 @@ class RowFactsScreenTest {
         compose.setContent {
             UsualsTheme {
                 ListContent(ListUiState(pending = listOf(graded, ListRow(ItemId("b"), "Bread"))),
-                    ListActions(onProductInfo = { opened += it }, onCheckedChange = { _, _ -> checks++ }))
+                    ListActions(onProductInfo = { opened += it }, onCheckedRow = { _, _ -> checks++ }))
             }
         }
         compose.onNodeWithContentDescription("Nutri-Score B").performClick()

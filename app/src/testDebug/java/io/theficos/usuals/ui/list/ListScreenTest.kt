@@ -329,7 +329,7 @@ class ListScreenTest {
         val state = ListUiState(header = ListHeader(itemCount = 1), pending = listOf(row("a", "Milk")),
             capture = CaptureState.Typing(draft = "eg"))
         compose.setContent {
-            UsualsTheme { ListContent(state, ListActions(onDraftDismiss = { dismissed++ }, onCheckedChange = { _, _ -> checked++ })) }
+            UsualsTheme { ListContent(state, ListActions(onDraftDismiss = { dismissed++ }, onCheckedRow = { _, _ -> checked++ })) }
         }
         compose.onNodeWithText("Milk").performClick()
         compose.runOnIdle {

@@ -114,7 +114,12 @@ private class LimitedOidcBody(private val limit: Int) : HttpResponse.BodySubscri
 }
 
 internal class OidcClient(private val config: OidcConfig, private val transport: OidcTransport = JdkOidcTransport(), private val clock: () -> Long = System::currentTimeMillis) {
-    fun metadata(): OidcMetadata {
+    private class Discovery(val metadata: OidcMetadata, val at: Long)
+    @Volatile private var discovery: Discovery? = null
+    /** A sign-in needs the provider's addresses twice. Only a document that passed every check is kept, and the signing keys never are. */
+    fun metadata(): OidcMetadata = discovery?.takeIf { clock() - it.at in 0 until DISCOVERY_MILLIS }?.metadata
+        ?: discover().also { discovery = Discovery(it, clock()) }
+    private fun discover(): OidcMetadata {
         // Only the discovery URL drops the trailing slash. Account and token issuers remain exact.
         val document = transport.json(config.endpoint(config.issuer.trimEnd('/') + "/.well-known/openid-configuration"), null, null)
         expect(document.text("issuer") == config.issuer, "identity_unavailable", 503)
@@ -130,6 +135,7 @@ internal class OidcClient(private val config: OidcConfig, private val transport:
         return OidcMetadata(endpoint("authorization_endpoint"), endpoint("token_endpoint"), endpoint("jwks_uri"),
             if (document["end_session_endpoint"] != null) endpoint("end_session_endpoint") else null)
     }
+    private companion object { const val DISCOVERY_MILLIS = 600_000L }
     fun switchAccount(metadata: OidcMetadata): String = (metadata.logout ?: reject("account_switch_unavailable", 409)) + "?" +
         mapOf("client_id" to config.clientId, "post_logout_redirect_uri" to config.origin + "/auth/login?fresh=true").entries.joinToString("&") { "${encodeForm(it.key)}=${encodeForm(it.value)}" }
     fun authorization(metadata: OidcMetadata, state: String, nonce: String, verifier: String, register: Boolean = false, fresh: Boolean = false): String = metadata.authorization + "?" + (linkedMapOf(

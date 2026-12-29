@@ -60,11 +60,16 @@ export function completion(reply, payload) {
   return { count: accepted.size, partial: !!remaining.length || !!projection.conflicts?.[reply.intent.id], remaining };
 }
 
+/** The most intents the server takes in one request. */
+const BATCH = 100;
 // Queue taps independently per list. A completion on another list must never drain this one.
+// Ticks made while a request is on its way leave together in the next one. `send` gets them in the order they were made
+// and says for each whether it was saved. A request that fails marks its own ticks only.
 export class CheckQueue {
-  #queues = new Map();
+  #last = new Map();
   #pending = new Map();
   #failed = new Map();
+  constructor(send, refresh) { Object.assign(this, { send, refresh }); }
   /** Whether any tick still waits for its answer. */
   get sending() { return this.#pending.size > 0; }
   pending(listId, id) { return this.#pending.get(listId)?.has(id) ?? false; }
@@ -72,24 +77,36 @@ export class CheckQueue {
   unsettled(listId) { return !!this.#pending.get(listId)?.size || !!this.#failed.get(listId)?.size; }
   anyFailed(listId) { return !!this.#failed.get(listId)?.size; }
   acknowledge(listId) { this.#failed.delete(listId); }
-  enqueue(listId, id, write, refresh) {
-    if (this.pending(listId, id)) return;
+  enqueue(listId, tick) {
+    if (this.pending(listId, tick.id)) return;
     if (!this.#pending.has(listId)) this.#pending.set(listId, new Set());
-    this.#pending.get(listId).add(id);
-    this.#failed.get(listId)?.delete(id);
-    const task = (this.#queues.get(listId) ?? Promise.resolve()).catch(() => {}).then(write)
-      .catch(() => false).then(ok => {
-        if (!ok) {
-          if (!this.#failed.has(listId)) this.#failed.set(listId, new Set());
-          this.#failed.get(listId).add(id);
-        }
-        this.#pending.get(listId).delete(id);
-        if (!this.#pending.get(listId).size) this.#pending.delete(listId);
-        if (this.#queues.get(listId) === task) this.#queues.delete(listId);
-        refresh();
-      });
-    this.#queues.set(listId, task);
-    refresh();
-    return task;
+    this.#pending.get(listId).add(tick.id);
+    this.#failed.get(listId)?.delete(tick.id);
+    let batch = this.#last.get(listId);
+    if (!batch || batch.sent || batch.ticks.length === BATCH) {
+      const previous = batch?.task ?? Promise.resolve();
+      batch = { ticks: [], sent: false };
+      batch.task = previous.catch(() => {}).then(() => this.#send(listId, batch));
+      this.#last.set(listId, batch);
+    }
+    batch.ticks.push(tick);
+    this.refresh(listId, [tick]);
+    return batch.task;
+  }
+  async #send(listId, batch) {
+    batch.sent = true;
+    let saved = [];
+    try { saved = await this.send(listId, batch.ticks); } catch { /* None of them is known to be saved. */ }
+    const pending = this.#pending.get(listId);
+    batch.ticks.forEach(({ id }, index) => {
+      if (!saved[index]) {
+        if (!this.#failed.has(listId)) this.#failed.set(listId, new Set());
+        this.#failed.get(listId).add(id);
+      }
+      pending.delete(id);
+    });
+    if (!pending.size) this.#pending.delete(listId);
+    if (this.#last.get(listId) === batch) this.#last.delete(listId);
+    this.refresh(listId, batch.ticks);
   }
 }

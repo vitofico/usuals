@@ -42,6 +42,7 @@ test("history shows actual purchase groups, searches translated names and respec
   const p = tripHistory();
   assert.deepEqual(historyTrips(p).map((trip) => [trip.id, trip.items.length]), [["recent", 2], ["old", 1]]);
   assert.deepEqual(historyTrips(p, "milk").map((trip) => trip.items.length), [1, 1]);
+  assert.deepEqual(historyTrips(p, "milk"), historyTrips(structuredClone(p), "milk"), "a repeated search finds the same");
   p.purchases = {}; p.trips = {};
   assert.deepEqual(historyTrips(p), []);
 });

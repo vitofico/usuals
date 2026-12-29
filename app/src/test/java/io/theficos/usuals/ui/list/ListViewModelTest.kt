@@ -490,7 +490,7 @@ class ListViewModelTest {
         )
         val vm = viewModel(store)
 
-        vm.onCheckedChange(ItemId("a"), checked = true)
+        vm.onCheckedRow(vm.state.value.pending.first(), true)
 
         assertThat(store.current.first { it.id == ItemId("a") }.checked).isTrue()
         assertThat(vm.state.value.pending.map { it.name }).containsExactly("Pan")
@@ -522,7 +522,8 @@ class ListViewModelTest {
         val store = FakeItemStore(listOf(item("a", "leche")))
         val vm = viewModel(store)
 
-        vm.onEditItem(ItemId("a"))
+        val row = vm.state.value.pending.single()
+        vm.onEditRow(row)
         assertThat(vm.state.value.editing?.id).isEqualTo(ItemId("a"))
         assertThat(store.removed).isEmpty()
 
@@ -530,8 +531,8 @@ class ListViewModelTest {
         assertThat(vm.state.value.editing).isNull()
         assertThat(store.removed).isEmpty()
 
-        vm.onEditItem(ItemId("a"))
-        vm.onConfirmRemove(ItemId("a"))
+        vm.onEditRow(row)
+        vm.onRemoveRow(row)
         assertThat(store.removed).containsExactly(ItemId("a"))
         assertThat(store.current).isEmpty()
         assertThat(vm.state.value.editing).isNull()
@@ -544,7 +545,7 @@ class ListViewModelTest {
             val speech = FakeSpeechSource()
             val vm = viewModel(store, speech)
 
-            vm.onEditItem(ItemId("a"))
+            vm.onEditRow(vm.state.value.pending.single())
             vm.onCaptureStart()
 
             assertThat(vm.state.value.editing).isNull()

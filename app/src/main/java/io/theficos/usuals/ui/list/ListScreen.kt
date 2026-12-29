@@ -191,13 +191,11 @@ data class ListActions(
     val onDraftChange: (String) -> Unit = {},
     val onDraftSubmit: () -> Unit = {},
     val onDraftDismiss: () -> Unit = {},
-    val onCheckedChange: (ItemId, Boolean) -> Unit = { _, _ -> },
     val onToggleCheckedSection: () -> Unit = {},
-    val onEditItem: (ItemId) -> Unit = {},
-    val onEditRow: ((ListRow) -> Unit)? = null,
-    val onCheckedRow: ((ListRow, Boolean) -> Unit)? = null,
-    val onRemoveRow: ((ListRow) -> Unit)? = null,
-    val onSwipeRemoveRow: ((ListRow) -> Unit)? = null,
+    val onEditRow: (ListRow) -> Unit = {},
+    val onCheckedRow: (ListRow, Boolean) -> Unit = { _, _ -> },
+    val onRemoveRow: (ListRow) -> Unit = {},
+    val onSwipeRemoveRow: (ListRow) -> Unit = {},
     val onUndoSwipeRemoval: (Long) -> Unit = {},
     val onCommitSwipeRemoval: (Long) -> Unit = {},
     val onHintRow: (ListRow) -> Unit = {},
@@ -256,7 +254,6 @@ data class ListActions(
     val onMuteReview: () -> Unit = {},
     val onAutocomplete: (ItemMemory) -> Unit = {},
     val onMuteAutocomplete: (ItemMemory) -> Unit = {},
-    val onConfirmRemove: (ItemId) -> Unit = {},
     val onOpenScan: () -> Unit = {},
     val onOpenSettings: () -> Unit = {},
     val onOpenAccount: () -> Unit = {},
@@ -449,9 +446,7 @@ fun ListScreen(
             onDraftChange = vm::onDraftChange,
             onDraftSubmit = vm::onDraftSubmit,
             onDraftDismiss = vm::onDraftDismiss,
-            onCheckedChange = vm::onCheckedChange,
             onToggleCheckedSection = vm::onToggleCheckedSection,
-            onEditItem = vm::onEditItem,
             onEditRow = vm::onEditRow, onCheckedRow = { row, checked ->
                 if (haptics) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                 vm.onCheckedRow(row, checked)
@@ -512,7 +507,6 @@ fun ListScreen(
             onKeepCaptureWording = vm::onKeepCaptureWording,
             onUndoCaptureMatch = vm::onUndoCaptureMatch,
             onRepeatOffer = vm::onRepeatOffer,
-            onConfirmRemove = vm::onConfirmRemove,
             onOpenScan = onOpenScan,
             onOpenSettings = onOpenSettings,
             onOpenAccount = onOpenAccount,
@@ -602,7 +596,7 @@ fun ListContent(
     }
     state.editing?.let { row ->
         EditItemSheet(row, state.busy, actions.onSaveEdit, actions.onDismissEdit,
-            onRemove = { actions.onRemoveRow?.invoke(row) ?: actions.onConfirmRemove(it) },
+            onRemove = { actions.onRemoveRow(row) },
             onPin = { actions.onPin(row) }, onDefer = { actions.onDefer(row) },
             pinned = state.personal.portable.favorites.any { it.matches(row.rawName, row.quantity, row.gtin, row.store) },
             onProductInfo = row.productGtin?.let { { actions.onProductInfo(row) } },
@@ -1108,10 +1102,7 @@ private fun RemovableItemRow(row: ListRow, busy: Boolean, actions: ListActions, 
     key(row.id, row.version ?: row) {
         val current by rememberUpdatedState(actions)
         val refused by rememberUpdatedState(busy)
-        fun remove() {
-            val remove = current.onSwipeRemoveRow ?: current.onRemoveRow
-            if (remove != null) remove(row) else current.onConfirmRemove(row.id)
-        }
+        fun remove() = current.onSwipeRemoveRow(row)
         val dismiss = rememberSwipeToDismissBoxState(confirmValueChange = { value ->
             when {
                 value == SwipeToDismissBoxValue.Settled -> true
@@ -1181,8 +1172,8 @@ private fun ItemRow(
                 role = Role.Checkbox,
                 onClickLabel = checkLabel,
                 onLongClickLabel = stringResource(R.string.item_edit_action, row.name),
-                onLongClick = { actions.onEditRow?.invoke(row) ?: actions.onEditItem(row.id) },
-                onClick = { actions.onCheckedRow?.invoke(row, !row.checked) ?: actions.onCheckedChange(row.id, !row.checked) },
+                onLongClick = { actions.onEditRow(row) },
+                onClick = { actions.onCheckedRow(row, !row.checked) },
             )
             .drawBehind {
                 if (divider) drawLine(line,

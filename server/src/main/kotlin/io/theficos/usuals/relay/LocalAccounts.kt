@@ -66,9 +66,7 @@ internal class LocalAccounts(private val config: WebIdentityConfig, private val 
             expect(!account.second && setup.first != null && setup.second > clock() && MessageDigest.isEqual(setup.first, digest(request.setupToken)), "unauthenticated", 401)
             val salt = LocalPasswords.salt(); val hash = LocalPasswords.hash(request.password, salt)
             c.execute("UPDATE local_credential SET password_hash=?,salt=?,setup_hash=NULL,setup_expires=NULL WHERE user_id=?", hash, salt, id(account.first))
-            c.execute("UPDATE web_session SET revoked=true WHERE user_id=?", id(account.first))
-            c.execute("UPDATE native_session SET revoked=true WHERE user_id=?", id(account.first))
-            c.execute("DELETE FROM connection_ticket WHERE user_id=?", id(account.first))
+            revokeSignIns(c, account.first)
             c.execute("UPDATE web_user SET last_login_at=? WHERE id=?", clock(), id(account.first))
             session(c, account.first)
         }
@@ -83,9 +81,7 @@ internal class LocalAccounts(private val config: WebIdentityConfig, private val 
             expect(LocalPasswords.matches(request.currentPassword, credential.first, credential.second), "unauthenticated", 401)
             val salt = LocalPasswords.salt(); val hash = LocalPasswords.hash(request.newPassword, salt)
             c.execute("UPDATE local_credential SET password_hash=?,salt=?,setup_hash=NULL,setup_expires=NULL WHERE user_id=?", hash, salt, id(caller.user.id))
-            c.execute("UPDATE web_session SET revoked=true WHERE user_id=?", id(caller.user.id))
-            c.execute("UPDATE native_session SET revoked=true WHERE user_id=?", id(caller.user.id))
-            c.execute("DELETE FROM connection_ticket WHERE user_id=?", id(caller.user.id))
+            revokeSignIns(c, caller.user.id)
         }
     }
     fun create(c: Connection, request: LocalCreateRequest, administrator: Boolean): LocalSetupValue {
@@ -105,9 +101,7 @@ internal class LocalAccounts(private val config: WebIdentityConfig, private val 
         expect(c.query("SELECT 1 FROM web_user WHERE id=? AND issuer=? FOR UPDATE", id(target), WebIdentityConfig.LOCAL_ISSUER) { true }.singleOrNull() == true, "invalid", 400)
         val token = randomToken(); val expires = clock() + 86400000
         c.execute("UPDATE local_credential SET password_hash=NULL,salt=NULL,setup_hash=?,setup_expires=? WHERE user_id=?", digest(token), expires, id(target))
-        c.execute("UPDATE web_session SET revoked=true WHERE user_id=?", id(target))
-        c.execute("UPDATE native_session SET revoked=true WHERE user_id=?", id(target))
-        c.execute("DELETE FROM connection_ticket WHERE user_id=?", id(target))
+        revokeSignIns(c, target)
         return LocalSetupValue(target, token, expires)
     }
     fun operator(rawUsername: String, path: Path, reset: Boolean) {

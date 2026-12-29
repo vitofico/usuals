@@ -5,7 +5,7 @@ const phoneId = "00000000-0000-4000-8000-00000000abcd";
 export async function pageJourney(browser, origin) {
   const checks = [], contexts = [];
   async function open(path = "/", { storage = {}, before = () => {}, config = {}, admin = true } = {}) {
-    const state = { seq: 1, reads: 0, fail: new Map(), held: new Map(), sent: [], disabled: new Set(), rows: { milk: "Milk", bread: "Bread" }, facts: {}, ai: false, name: "Weekly shop",
+    const state = { seq: 1, reads: 0, fail: new Map(), held: new Map(), sent: [], disabled: new Set(), others: [], refused: null, rows: { milk: "Milk", bread: "Bread" }, facts: {}, ai: false, name: "Weekly shop",
       members: [{ id: "me", name: "Me", role: "owner" }, { id: "bob", name: "Bob", role: "editor" }], role: "owner", errors: [], logged: [] };
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
     contexts.push(context);
@@ -54,18 +54,19 @@ export async function pageJourney(browser, origin) {
       if (path.startsWith("/api/lists/list/members/")) { state.members = state.members.slice(0, 1); state.seq++; return route.fulfill({ status: 204 }); }
       if (path === "/api/lists/changes") {
         await new Promise(resolve => setTimeout(resolve, 80));
-        const cursor = url.searchParams.get("cursor");
-        return json({ cursor: String(state.seq), reset: !cursor, hasMore: false, lists: cursor === String(state.seq) || state.gone ? [] : [list()], removed: state.gone ? [{ id: "list", seq: state.seq }] : [] });
+        const cursor = url.searchParams.get("cursor"), fresh = [list(), ...state.others].filter(({ seq }) => seq > Number(cursor));
+        return json({ cursor: String(Math.max(state.seq, ...state.others.map(({ seq }) => seq))), reset: !cursor, hasMore: false, lists: state.gone ? [] : fresh, removed: state.gone ? [{ id: "list", seq: state.seq }] : [] });
       }
       if (path.endsWith("/intents")) {
         const operations = request.postDataJSON().intents;
         for (const { kind, payload } of operations) {
           if (kind === "capture") state.rows[payload.proposedId] = payload.name;
           if (kind === "list_name") state.name = payload.name;
-          if (kind === "check") state.facts[payload.target] = { ...state.facts[payload.target], checked: payload.checked };
+          if (kind === "check" && payload.target !== state.refused) state.facts[payload.target] = { ...state.facts[payload.target], checked: payload.checked };
         }
         state.seq++;
-        return json({ list: list(), results: operations.map(({ id, kind }) => ({ id, outcome: kind === "delete" ? "conflict" : "applied" })) });
+        return json({ list: list(), results: operations.map(({ id, kind, payload }) => ({ id,
+          outcome: kind === "delete" ? "conflict" : kind === "check" && payload.target === state.refused ? "rejected" : "applied" })) });
       }
       return route.continue();
     });
@@ -79,6 +80,48 @@ export async function pageJourney(browser, origin) {
   const clean = ({ state }) => assert.deepEqual(state.errors, []);
   const done = async (ui, check) => { clean(ui); await ui.page.context().close(); checks.push(check); };
   try {
+    {
+      // Ticks in a row, and a change in another list.
+      const other = { id: "other", seq: 1, role: "owner", owner: { id: "me", name: "Me" }, members: [{ id: "me", name: "Me", role: "owner" }], archived: false,
+        projection: { name: "Zoo", rows: {}, tombstones: {}, aliases: {} } };
+      const ui = await open("/?list=list", { before: state => { Object.assign(state.rows, { eggs: "Eggs", tea: "Tea" }); state.others = [other]; } }), { page, state } = ui;
+      const intents = "/api/lists/list/intents", box = id => page.locator("#check-" + id);
+      await box("tea").waitFor();
+      const release = state.hold(intents);
+      for (const id of ["milk", "bread", "eggs"]) await box(id).click();
+      state.refused = "eggs";
+      release();
+      await page.locator("#failed-eggs").waitFor();
+      assert.deepEqual(state.sent.map(({ body }) => body.intents.map(({ payload }) => payload.target)), [["milk"], ["bread", "eggs"]]);
+      assert.equal(await page.locator("#picked-summary").textContent(), "Picked up (2)");
+      assert.equal(await page.locator('[id^="failed-"]').count(), 1);
+      assert.equal(await page.locator("#announcement").textContent(), "Eggs: the check could not be saved. Try again.");
+      state.refused = null; state.fail.set(intents, "network");
+      await page.evaluate(() => { for (const id of ["eggs", "tea"]) document.getElementById("check-" + id).click(); });
+      await page.locator("#failed-tea").waitFor();
+      assert.equal(await page.locator('[id^="failed-"]').count(), 2);
+      assert.equal(await box("tea").isEnabled(), true);
+      state.fail.clear();
+      for (const id of ["eggs", "tea"]) await box(id).click();
+      await waitText(page.locator("#picked-summary"), "Picked up (4)");
+      checks.push("ticks made during a request leave together, and each keeps its own result");
+
+      const settle = async () => { const reads = state.reads; while (state.reads < reads + 3) await page.waitForTimeout(20); };
+      const change = async (changes, name = "Zoo") => {
+        Object.assign(other, changes, { seq: Math.max(state.seq, other.seq) + 1 }); other.projection = { ...other.projection, name }; await settle();
+      };
+      await settle();
+      await page.evaluate(() => { window.kept = document.getElementById("check-milk"); });
+      await change({});
+      assert.equal(await page.evaluate(() => window.kept.isConnected), true);
+      await change({ archived: true });
+      await page.locator("#archived-summary").waitFor();
+      await change({}, "Aquarium"); await page.locator("#archived-summary").click();
+      await waitText(page.locator(".archived"), "Aquarium");
+      state.seq = other.seq + 1; state.rows.salt = "Salt";
+      await box("salt").waitFor();
+      await done(ui, "a change in another list leaves the shown rows in place, and one that shows here is drawn");
+    }
     {
       // Lists that cannot be read, and a feature check that fails once.
       const ui = await open("/", { before: state => { state.fail.set("/api/lists/changes", "network"); state.fail.set("/v1/instance", "network"); } }), { page, state } = ui;

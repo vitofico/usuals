@@ -247,13 +247,13 @@ class ListViewModel(
                     pausedReview = state.pausedReview?.takeIf { selected(it.first) },
                 ) }
                 if (snapshot.listId.isNotEmpty() && snapshot.listId != lists.selected) return@collect
-                refreshReview(snapshot)
                 if (snapshot.listId in shoppingTools.state.value.deferred) updateShoppingTools {
                     it.releaseAfterShop(snapshot.listId, snapshot.history.trips.map { trip -> trip.id }.toSet())
                 }
                 refreshPrompts(snapshot.items, snapshot.history)
-                refreshOffers(snapshot.items, snapshot.history)
-                maintainRepeats(snapshot.items, snapshot.history)
+                refreshReview(snapshot)
+                refreshOffers(snapshot)
+                maintainRepeats(snapshot)
             }
         }
     }
@@ -313,25 +313,19 @@ class ListViewModel(
         val available = basket?.enabled() == true
         screen.update { it.copy(basketAvailable = available, basket = it.basket.takeIf { available }, speechRoute = speech.route()) }
         refreshPrompts(shopping.value.items, shopping.value.history)
-        refreshOffers(shopping.value.items, shopping.value.history)
-        viewModelScope.launch { maintainRepeats(shopping.value.items, shopping.value.history) }
+        viewModelScope.launch {
+            refreshOffers(shopping.value)
+            maintainRepeats(shopping.value)
+        }
     }
 
-    private suspend fun maintainRepeats(rows: List<Item>, facts: HistorySnapshot) {
-        try { smartStore.maintainRepeats(clock(), rows, facts) }
+    /** What is due comes from the database again before a row is added, so an outdated [snapshot] adds nothing wrong. */
+    private suspend fun maintainRepeats(snapshot: ShoppingSnapshot) {
+        try { withContext(compute) { smartStore.maintainRepeats(clock(), snapshot.items, snapshot.history) } }
         catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { screen.update { it.copy(historyError = true) } }
     }
 
-    fun onEditItem(id: ItemId) {
-        val snapshot = shopping.value
-        val request = screen.value
-        val item = snapshot.items.firstOrNull { it.id == id } ?: return
-        viewModelScope.launch {
-            val row = presentRow(item, snapshot)
-            if (screen.value == request && shopping.value.listId == snapshot.listId && shopping.value.items.any { it.id == id && it.version == item.version }) onEditRow(row)
-        }
-    }
     private suspend fun presentRow(item: Item, snapshot: ShoppingSnapshot) = withContext(compute) {
         toRow(item, smartStore.present(listOf(item), snapshot.history)[item.id], BarcodeMemory(snapshot.history))
     }
@@ -717,10 +711,15 @@ class ListViewModel(
     private fun ScreenState.hasActiveSheet(): Boolean = editingId != null || productInfo != null || basket != null ||
         transfer != null || transferResult != null || recipe != null || review != null || scanNames.isNotEmpty()
 
-    private fun refreshOffers(rows: List<Item>, facts: HistorySnapshot) {
-        val current = screen.value
-        if (current.busy || current.capture != CaptureState.Idle || current.prompt != null || current.repeatOffer != null || current.captureMatches.isNotEmpty() || current.hasActiveSheet()) return
-        val offer = smartStore.repeatOffers(rows, facts).firstOrNull { claimPrompt("repeat_offer:${it.key}", "v1") }
+    private fun ScreenState.hasRoomForOffer(): Boolean = !busy && capture == CaptureState.Idle && prompt == null && repeatOffer == null &&
+        captureMatches.isEmpty() && !hasActiveSheet()
+
+    private suspend fun refreshOffers(snapshot: ShoppingSnapshot) {
+        if (!screen.value.hasRoomForOffer()) return
+        val offers = withContext(compute) { smartStore.repeatOffers(snapshot.items, snapshot.history) }
+        // The list or the screen may have moved on meanwhile. A changed list is looked through again.
+        if (shopping.value !== snapshot || !screen.value.hasRoomForOffer()) return
+        val offer = offers.firstOrNull { claimPrompt("repeat_offer:${it.key}", "v1") }
         if (offer != null) screen.update { it.copy(repeatOffer = offer) }
     }
 
@@ -894,14 +893,14 @@ class ListViewModel(
         val review = screen.value.review ?: return
         if (review.busy || review.awaitingResume || review.current == null) return
         screen.update { it.copy(review = review.advance()) }
-        refreshReview(shopping.value)
+        viewModelScope.launch { refreshReview(shopping.value) }
     }
 
     fun onMoreReview() {
         val review = screen.value.review ?: return
         if (review.busy || review.current != null) return
         screen.update { it.copy(review = review.more()) }
-        refreshReview(shopping.value)
+        viewModelScope.launch { refreshReview(shopping.value) }
     }
 
     fun onAddReview() = addReview(null)
@@ -949,10 +948,12 @@ class ListViewModel(
         }
     }
 
-    private fun refreshReview(snapshot: ShoppingSnapshot) {
+    private suspend fun refreshReview(snapshot: ShoppingSnapshot) {
         val review = screen.value.review ?: return
         if (review.busy || review.awaitingResume || review.scope != snapshot.listId) return
-        val eligible = smartStore.review(clock(), snapshot.history, snapshot.items).map { it.key }.toSet()
+        val eligible = withContext(compute) { smartStore.review(clock(), snapshot.history, snapshot.items).map { it.key }.toSet() }
+        // A newer list is looked through on its own, and so is a review that moved on.
+        if (shopping.value !== snapshot) return
         screen.update { if (it.review === review) it.copy(review = review.reconcile(eligible)) else it }
     }
 
@@ -1434,16 +1435,9 @@ class ListViewModel(
             catch (_: Exception) { screen.update { it.copy(historyError = true) } }
         }
     }
-    fun onCheckedChange(id: ItemId, checked: Boolean) {
-        writeRows { store.setChecked(id, checked, shopping.value.items.firstOrNull { it.id == id }?.version) }
-    }
 
     fun onToggleCheckedSection() {
         screen.update { it.copy(checkedExpanded = !it.checkedExpanded, editingId = null) }
-    }
-
-    fun onConfirmRemove(id: ItemId) {
-        writeRows { store.remove(id, shopping.value.items.firstOrNull { it.id == id }?.version) }
     }
 
     override fun onCleared() {

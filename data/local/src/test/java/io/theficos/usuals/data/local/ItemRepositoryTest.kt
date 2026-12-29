@@ -310,7 +310,7 @@ class ItemRepositoryTest {
         assertThat(visible().single().quantity).isNull()
 
         now += 1_000
-        repo.rename(id, "  Leche entera  ")
+        repo.edit(id, "  Leche entera  ", null, emptyList())
         assertThat(visible().single().name).isEqualTo("Leche entera")
         assertThat(visible().single().updatedAt).isEqualTo(now)
     }
@@ -318,7 +318,7 @@ class ItemRepositoryTest {
     @Test
     fun `rename re-stamps the dedup key`() = runTest {
         val id = repo.add(ParsedItem("Leche"))
-        repo.rename(id, "Tomates")
+        repo.edit(id, "Tomates", null, emptyList())
 
         val merged = repo.add(ParsedItem("tomate"))
 
@@ -333,7 +333,7 @@ class ItemRepositoryTest {
         val tombstoned = db.itemDao().find(id.value)
 
         repo.setChecked(id, true)
-        repo.rename(id, "Pan")
+        repo.edit(id, "Pan", null, emptyList())
 
         assertThat(db.itemDao().find(id.value)).isEqualTo(tombstoned)
     }

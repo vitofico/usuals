@@ -14,7 +14,10 @@ import org.junit.Test
 import org.junit.Assert.assertThrows
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import javax.sql.DataSource
 
 class InvitationsTest {
     private val database = TestDatabase()
@@ -142,6 +145,24 @@ class InvitationsTest {
         assertThat(restarted.deliverOne()).isFalse()
         assertThat(db.transaction { c -> c.query("SELECT mail_cipher IS NULL,delivery FROM email_invitation WHERE id=?", id(invitation.id)) { it.getBoolean(1) to it.getString(2) }.single() }).isEqualTo(true to "sent")
         restarted.close()
+    }
+    @Test fun theIdleWorkerLeavesTheDatabaseAloneAndSendsCommittedMailAtOnce() {
+        val used = AtomicInteger()
+        val source = object : DataSource by database.pool { override fun getConnection() = database.pool.connection.also { used.incrementAndGet() } }
+        val delivered = LinkedBlockingQueue<InvitationMail>()
+        val outbox = Invitations(Relay(Database(source), f.identity, f.auth, f.relay.cipher), configuration,
+            object : InvitationMailer { override fun send(message: InvitationMail) { delivered += message } }, limits) { now }
+        try {
+            val alice = login("alice@example.test"); val shared = create(alice)
+            outbox.start()
+            Thread.sleep(2500)
+            assertThat(used.get()).isAtMost(1)
+            val invitation = outbox.send(alice, shared.id, SendInvitation("bob@example.test", "it")) { web.current(it, alice) }
+            assertThat(checkNotNull(delivered.poll(1, TimeUnit.SECONDS)).to).isEqualTo("bob@example.test")
+            now += 60000
+            outbox.change(alice, shared.id, invitation.id, true) { web.current(it, alice) }
+            assertThat(delivered.poll(1, TimeUnit.SECONDS)).isNotNull()
+        } finally { outbox.close() }
     }
     private fun delivery(invitation: InvitationView) = db.transaction { c -> c.query("SELECT delivery,attempts,mail_cipher IS NULL FROM email_invitation WHERE id=?", id(invitation.id)) {
         Triple(it.getString(1), it.getInt(2), it.getBoolean(3)) }.single() }

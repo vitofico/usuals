@@ -59,4 +59,19 @@ class SyncIndicatorScreenTest {
         compose.runOnIdle { directory.value = directory.value.copy(status = null) }
         unchanged()
     }
+
+    @Test fun theTurningSyncIconDoesNotComposeTheHeaderAgainForEachFrame() {
+        var reads = 0
+        val named = listOf(NamedList("list", "Groceries", shared = false))
+        val lists = object : List<NamedList> by named { override fun isEmpty(): Boolean { reads++; return named.isEmpty() } }
+        compose.mainClock.autoAdvance = false
+        compose.setContent { UsualsTheme {
+            NamedListPicker(null, ListDirectory(selected = "list", lists = lists, status = SyncStatus.SYNCED, pending = 3), false, ListActions())
+        } }
+        repeat(3) { compose.mainClock.advanceTimeByFrame() }
+        val composed = reads
+        assertTrue(composed > 0)
+        repeat(30) { compose.mainClock.advanceTimeByFrame() }
+        assertEquals(composed, reads)
+    }
 }

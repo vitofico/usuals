@@ -58,7 +58,7 @@ class ListHistoryViewModelTest {
     @Test fun `checking every row leaves the checked batch available without a dialog`() = runTest(main.dispatcher) {
         val items = FakeItemStore(listOf(item("milk", "milk")))
         val viewModel = vm(items, FakeHistoryStore())
-        viewModel.onCheckedChange(ItemId("milk"), true)
+        viewModel.onCheckedRow(viewModel.state.value.pending.single(), true)
         assertThat(viewModel.state.value.prompt).isNull()
         assertThat(viewModel.state.value.checked.map { it.id }).containsExactly(ItemId("milk"))
     }
@@ -119,7 +119,8 @@ class ListHistoryViewModelTest {
     @Test fun `swipe removal never closes a shop`() = runTest(main.dispatcher) {
         val history = FakeHistoryStore()
         val items = FakeItemStore(listOf(item("milk", "milk")))
-        vm(items, history).onConfirmRemove(ItemId("milk"))
+        val viewModel = vm(items, history)
+        viewModel.onRemoveRow(viewModel.state.value.pending.single())
         assertThat(items.current).isEmpty()
         assertThat(history.finishCalls).isEqualTo(0)
     }

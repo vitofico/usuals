@@ -115,6 +115,24 @@ class OidcTest {
             denied { client.metadata() }
         }
     }
+    @Test fun aCheckedDiscoveryDocumentServesTenMinutesOfSignInsWhileKeysAreReadEachTime() {
+        var clock = now
+        val requested = mutableListOf<String>()
+        val client = OidcClient(config, { url, form, basic -> requested += url.path.substringAfterLast("o/").trim('/').substringAfterLast('/'); fixture.transport.json(url, form, basic) }) { clock }
+        fun signIn() = client.complete("synthetic-code", "synthetic-verifier", digest(fixture.nonce))
+        fixture.discoveryOverride = fixture.metadata().changed("issuer", JsonPrimitive("https://other.example/"))
+        repeat(2) { denied { client.metadata() } }
+        assertThat(requested).containsExactly("openid-configuration", "openid-configuration")
+        fixture.discoveryOverride = null
+        requested.clear()
+        client.metadata(); signIn(); client.metadata(); signIn()
+        assertThat(requested).containsExactly("openid-configuration", "token", "jwks", "token", "jwks").inOrder()
+        clock += 600_000; fixture.discoveryOverride = fixture.metadata().changed("issuer", JsonPrimitive("https://other.example/"))
+        denied { client.metadata() }
+        fixture.discoveryOverride = null
+        client.metadata()
+        assertThat(requested.takeLast(2)).containsExactly("openid-configuration", "openid-configuration")
+    }
     @Test fun discoverySupportsExactIssuersWithAndWithoutTrailingSlash() {
         for ((issuer, discovery) in listOf(
             "https://sso.example" to "https://sso.example/.well-known/openid-configuration",
@@ -138,7 +156,7 @@ class OidcTest {
             // Discovery URL construction must never change the identity namespace or token issuer check.
             val different = if (issuer.endsWith('/')) issuer.dropLast(1) else "$issuer/"
             metadataIssuer = different
-            assertThat(denied { client.metadata() }.code).isEqualTo("identity_unavailable")
+            assertThat(denied { OidcClient(exact, transport) { now }.metadata() }.code).isEqualTo("identity_unavailable")
             assertThat(denied { client.verify(fixture.jwt(fixture.claims().changed("iss", JsonPrimitive(different))), fixture.keys(), digest(fixture.nonce)) }.code).isEqualTo("unauthenticated")
         }
     }
@@ -189,8 +207,9 @@ class OidcTest {
         assertThat(OidcFixture.query(url)["post_logout_redirect_uri"]).isEqualTo("https://usuals.invalid/auth/login?fresh=true")
         assertThat(OidcFixture.query(url)).doesNotContainKey("id_token_hint")
         fixture.discoveryOverride = fixture.metadata().changed("end_session_endpoint", JsonPrimitive("https://foreign.example/logout/"))
-        denied { client.metadata() }
+        denied { OidcClient(config, fixture.transport) { now }.metadata() }
         fixture.discoveryOverride = fixture.metadata()
-        assertThat(denied { client.switchAccount(client.metadata()) }.code).isEqualTo("account_switch_unavailable")
+        val without = OidcClient(config, fixture.transport) { now }
+        assertThat(denied { without.switchAccount(without.metadata()) }.code).isEqualTo("account_switch_unavailable")
     }
 }

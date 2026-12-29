@@ -266,9 +266,10 @@ function startLists() {
   lists = new ListsApi({ store, csrf: () => account.csrfToken, transport: api });
   feed = new ListFeed({
     store,
-    onUpdate: () => {
+    onUpdate: (changed) => {
       dialogRefresh?.();
-      if (screen === "lists") renderLists();
+      // A change in another list shows nowhere on this page.
+      if (screen === "lists" && (changed === true || changed.has(selected))) renderLists();
       if (screen === "whats-new") updateWhatsNewCompactAction();
     },
     onPage: (page, { live }) => {
@@ -296,7 +297,7 @@ async function leaveAccount(message = null) {
   store = lists = feed = selected = notificationChoices = activity = session = null;
   ShoppingSession.forget(tabStore());
   clearActivity();
-  lastFinish = null; checks = new CheckQueue(); captureRequests.clear(); variants.clear();
+  lastFinish = null; checks = checkQueue(); captureRequests.clear(); variants.clear();
   additions = 0; guardUnload();
   captureInput.value = ""; captureScope = null; pickedOpen.clear();
   reviewProgress = null;
@@ -405,8 +406,9 @@ function messageDialog(head, description, confirm, values = {}, cancel = closeDi
 // Without a limit a stalled connection would leave the start screen waiting for good, with no way to try again.
 const startupFetch = (path, cache) =>
   fetch(path, { credentials: "same-origin", cache, redirect: "error", signal: AbortSignal.timeout(15000) });
-async function localeLoad(language, active = () => true) {
-  const response = await startupFetch(`/locales/${language}.json`, "no-cache");
+const localeFetch = (language) => startupFetch(`/locales/${language}.json`, "no-cache");
+async function localeLoad(language, active = () => true, request = localeFetch(language)) {
+  const response = await request;
   requireThat(response.ok);
   const next = await response.json();
   if (!active()) return;
@@ -592,15 +594,16 @@ function appearanceDialog() {
     el("div", { class: "button-row" }, button(t("close"), closeDialog)),
   ));
 }
-async function loadAccount() {
+const accountRequest = () => Promise.all([api("/auth/config"), api("/api/me").then((value) => {
+  requireThat(value.user && value.user.id && value.csrfToken);
+  return value;
+}).catch((error) => {
+  if (error.code !== "unauthenticated") throw error;
+  return null;
+})]);
+async function loadAccount(request = accountRequest()) {
   const own = generation;
-  const [configuration, me] = await Promise.all([api("/auth/config"), api("/api/me").then((value) => {
-    requireThat(value.user && value.user.id && value.csrfToken);
-    return value;
-  }).catch((error) => {
-    if (error.code !== "unauthenticated") throw error;
-    return null;
-  })]);
+  const [configuration, me] = await request;
   if (own !== generation) return;
   config = configuration;
   account = me;
@@ -750,7 +753,7 @@ let archivedOpen = false;
 const pickedOpen = new Map();
 const captureRequests = new CaptureRequests();
 const variants = new Map();
-let captureScope = null, lastFinish = null, checks = new CheckQueue();
+let captureScope = null, lastFinish = null, checks = checkQueue();
 let reviewProgress = null;
 let session = null;
 // Additions from the moment they leave the field, including those that wait for an earlier action.
@@ -1118,14 +1121,15 @@ function historyDialog(listId, query = "", target = null) {
   const owner = account?.user.id;
   const current = () => account?.user.id === owner ? store?.lists.get(listId) : null;
   const stats = shoppingStatsSection({ el, t, locale }), expanded = new Set();
-  let first = true, limit = 30;
+  let first = true, limit = 30, shown;
   const search = el("input", { id: "history-search", class: "field", type: "search", value: query, placeholder: t("historySearch"), oninput: () => { limit = 30; draw(); } });
   const results = el("div", { class: "history-trips" });
   const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium" });
   function draw() {
     const focusId = document.activeElement?.id;
     const list = current();
-    stats.update(list?.projection ?? {}, Date.now());
+    if (!shown || shown !== list?.projection) stats.update(list?.projection ?? {}, Date.now());
+    shown = list?.projection;
     const trips = list ? historyTrips(list.projection, search.value) : [];
     if (first && trips.length) {
       const index = Math.max(0, trips.findIndex(trip => trip.id === target));
@@ -1174,7 +1178,7 @@ function historyDialog(listId, query = "", target = null) {
     el("label", { for: search.id, class: "label" }, t("historySearch")), search, results,
     el("div", { class: "button-row" }, status, button(t("exportCsv"), () => {
       if (current()) downloadPurchases(current().projection, listName(current()));
-    }, "text-button"), button(t("close"), closeDialog))), null, draw);
+    }, "text-button"), button(t("close"), closeDialog))), null, () => { if (current()?.projection !== shown) draw(); });
   draw();
   if (target) $("trip-" + target)?.focus();
 }
@@ -1499,25 +1503,31 @@ function quantityText({ quantity, unit }) {
 }
 /** Like the app, a row starts with a capital; the stored name keeps the person's own casing. */
 const displayName = (name) => name.replace(/^\p{Ll}/u, (first) => first.toUpperCase());
-function queueCheck(listId, row, checked) {
-  const own = generation, payload = check(row, checked, Date.now());
-  checks.enqueue(listId, row.id, async () => {
-    if (own !== generation || !store?.lists.has(listId)) return false;
+const queueCheck = (listId, row, checked) =>
+  checks.enqueue(listId, { id: row.id, name: row.facts.name, payload: check(row, checked, Date.now()) });
+/** The ticks of one signed-in account. */
+function checkQueue() {
+  const own = generation;
+  return new CheckQueue(async (listId, ticks) => {
+    if (own !== generation || !store?.lists.has(listId)) return [];
     try {
-      const result = await lists.apply(listId, "check", payload);
-      return !problem(result) && result.list.projection.rows[row.id]?.facts.checked === checked;
+      const sent = ticks.map(({ payload }) => intent(listId, "check", payload));
+      const { results, list } = await lists.send(listId, sent);
+      return ticks.map(({ id, payload }, index) => !problem({ results: results.filter((result) => result.id === sent[index].id), list }) &&
+        list.projection.rows[id]?.facts.checked === payload.checked);
     } catch (error) {
       if (own === generation && (selected === listId || error?.code === "unauthenticated")) failure(error);
-      return false;
+      return [];
     }
-  }, () => {
+  }, (listId, ticks) => {
     if (own !== generation) return;
     guardUnload();
     if (screen === "lists" && selected === listId) renderLists();
     dialogRefresh?.();
-    // The row is drawn again, and in shopping mode it is one labelled button, so its own text is never announced.
-    if (checks.failed(listId, row.id)) $("announcement").textContent = t("checkFailedNamed", { name: row.facts.name });
-    else if (checks.pending(listId, row.id)) $("announcement").textContent = "";
+    // The rows are drawn again, and in shopping mode each is one labelled button, so their own text is never announced.
+    const failed = ticks.filter(({ id }) => checks.failed(listId, id));
+    if (failed.length) $("announcement").textContent = failed.map(({ name }) => t("checkFailedNamed", { name })).join(" ");
+    else if (ticks.some(({ id }) => checks.pending(listId, id))) $("announcement").textContent = "";
   });
 }
 function itemNode(listId, row) {
@@ -2302,7 +2312,13 @@ document.addEventListener("keydown", (event) => {
 });
 $("preferences").addEventListener("click", preferencesDialog);
 const startupLoading = [...$("content").childNodes];
+const localeCode = /^[a-z]{2}(?:-[A-Za-z0-9]{2,8})?$/;
 async function bootstrap() {
+  let saved = null;
+  try { saved = localStorage.getItem("usuals-language"); } catch {}
+  // None of these waits for another's answer. The inventory confirms the saved language before its texts are used.
+  const guess = localeCode.test(saved) ? saved : "en", texts = localeFetch(guess), signedIn = accountRequest();
+  for (const early of [texts, signedIn]) early.catch(() => {});
   let inventory = await startupFetch("/api/locale-inventory", "no-store");
   if (inventory.status === 404) inventory = await startupFetch("/locales.json", "no-store");
   requireThat(inventory.ok);
@@ -2310,16 +2326,12 @@ async function bootstrap() {
   availableLocales = inventoryRows.map(row => typeof row === "string" ? row : row.code);
   localeNames = Object.fromEntries(inventoryRows.filter(row => typeof row === "object").map(row => [row.code, row.nativeName]));
   requireThat(Array.isArray(availableLocales) && availableLocales.includes("en") &&
-    availableLocales.every((code) => /^[a-z]{2}(?:-[A-Za-z0-9]{2,8})?$/.test(code)));
-  let preferred = "en";
-  try {
-    const saved = localStorage.getItem("usuals-language");
-    if (availableLocales.includes(saved)) preferred = saved;
-  } catch {}
-  await localeLoad(preferred);
+    availableLocales.every((code) => localeCode.test(code)));
+  const preferred = availableLocales.includes(saved) ? saved : "en";
+  await localeLoad(preferred, undefined, preferred === guess ? texts : undefined);
   Promise.all([loadImportResources(), instanceInfo()]).catch(() => {});
   if (location.hash) history.replaceState(null, "", location.pathname + location.search);
-  await loadAccount();
+  await loadAccount(signedIn);
   if (signInFailure) { notice(signInFailure, true); signInFailure = null; }
   else if (!tutorialSeen && !pendingConnect && !pendingConnectionId && !config?.emailInvitations) tutorialDialog();
 }

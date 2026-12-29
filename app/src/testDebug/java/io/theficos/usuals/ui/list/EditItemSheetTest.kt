@@ -183,7 +183,7 @@ class EditItemSheetTest {
         var removed = false
         compose.setContent { UsualsTheme { ListContent(
             ListUiState(pending = listOf(ListRow(ItemId("milk"), "Milk", category = Category.DAIRY))),
-            ListActions(onEditItem = { edited = it }, onCheckedChange = { _, _ -> checked = true }, onConfirmRemove = { removed = true }),
+            ListActions(onEditRow = { edited = it.id }, onCheckedRow = { _, _ -> checked = true }, onSwipeRemoveRow = { removed = true }),
         ) } }
         compose.onNodeWithText("Milk").performTouchInput { longClick() }
         assertThat(edited).isEqualTo(ItemId("milk"))

@@ -48,29 +48,69 @@ test("capture refuses to replay after the retained intent window has moved past 
 });
 
 test("rapid taps serialize per list, skip duplicate taps and keep failed checks unsettled", async () => {
-  const queue = new CheckQueue(), order = [];
-  let release;
-  const hold = new Promise(resolve => { release = resolve; });
-  const refresh = () => {};
-  const first = queue.enqueue("a", "milk", () => { order.push("first"); return hold; }, refresh);
-  queue.enqueue("a", "milk", () => order.push("duplicate"), refresh);
-  const second = queue.enqueue("a", "bread", () => { order.push("second"); return true; }, refresh);
-  await queue.enqueue("b", "milk", () => { order.push("other"); return true; }, refresh);
-  assert.deepEqual(order, ["first", "other"]);
+  const order = [], hold = {};
+  let answer = () => hold.promise;
+  hold.promise = new Promise(resolve => { hold.release = resolve; });
+  const queue = new CheckQueue((listId, ticks) => { order.push(listId + ":" + ticks.map(tick => tick.id)); return listId === "b" ? [true] : answer(); }, () => {});
+  const first = queue.enqueue("a", { id: "milk" });
+  queue.enqueue("a", { id: "milk" });
+  await queue.enqueue("b", { id: "milk" });
+  const second = queue.enqueue("a", { id: "bread" });
+  assert.deepEqual(order, ["a:milk", "b:milk"]);
   assert.equal(queue.unsettled("a"), true);
   assert.equal(queue.unsettled("b"), false);
-  release(false);
+  answer = () => [true];
+  hold.release([false]);
   await Promise.all([first, second]);
-  assert.deepEqual(order, ["first", "other", "second"]);
+  assert.deepEqual(order, ["a:milk", "b:milk", "a:bread"]);
   assert.equal(queue.pending("a", "milk"), false);
   assert.equal(queue.failed("a", "milk"), true);
   queue.acknowledge("b");
   assert.equal(queue.unsettled("a"), true);
-  await queue.enqueue("a", "milk", () => true, refresh);
+  await queue.enqueue("a", { id: "milk" });
   assert.equal(queue.unsettled("a"), false);
-  await queue.enqueue("a", "bread", () => { throw new Error("offline"); }, refresh);
+  answer = () => { throw new Error("offline"); };
+  await queue.enqueue("a", { id: "bread" });
   assert.equal(queue.anyFailed("a"), true);
   queue.acknowledge("a");
+  assert.equal(queue.unsettled("a"), false);
+});
+
+test("ticks made during a request leave together, in order, at most 100 at a time, each with its own result", async () => {
+  const requests = [], drawn = [], refused = new Set(["1", "104"]), releases = [];
+  const queue = new CheckQueue(async (_, ticks) => {
+    requests.push(ticks.map(tick => tick.id));
+    await new Promise(resolve => releases.push(resolve));
+    if (requests.length === 3) throw new Error("offline");
+    return ticks.map(({ id }) => !refused.has(id));
+  }, (_, ticks) => drawn.push(ticks.length));
+  const settled = [queue.enqueue("a", { id: "0" })];
+  while (!releases.length) await null;
+  for (let id = 1; id < 105; id++) settled.push(queue.enqueue("a", { id: String(id) }));
+  drawn.length = 0;
+  for (let index = 0; index < 3; index++) {
+    while (releases.length <= index) await null;
+    releases[index]();
+    await settled[index && index * 100 - 99];
+    assert.equal(queue.pending("a", "104"), index < 2);
+  }
+  assert.deepEqual(requests, [["0"], Array.from({ length: 100 }, (_, i) => String(i + 1)), ["101", "102", "103", "104"]]);
+  assert.deepEqual(drawn, [1, 100, 4], "one drawing per answer");
+  await Promise.all(settled);
+  assert.deepEqual(Array.from({ length: 105 }, (_, i) => String(i)).filter(id => queue.failed("a", id)), ["1", "101", "102", "103", "104"]);
+  assert.equal(queue.sending, false);
+});
+
+test("a drawing that throws does not hold back the ticks behind it", async () => {
+  const sent = [];
+  let broken = true;
+  const queue = new CheckQueue(async (_, ticks) => { sent.push(ticks[0].id); return [true]; }, () => {
+    if (sent.length === 1 && broken) { broken = false; throw new Error("display"); }
+  });
+  const first = queue.enqueue("a", { id: "milk" });
+  await assert.rejects(first, /display/);
+  await queue.enqueue("a", { id: "bread" });
+  assert.deepEqual(sent, ["milk", "bread"]);
   assert.equal(queue.unsettled("a"), false);
 });
 
