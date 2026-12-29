@@ -17,8 +17,7 @@ import org.robolectric.annotation.Config
  * somebody types: a `Log.d(TAG, "auth state: $store")` added at midnight while
  * chasing an unrelated 401. Kotlin string templates call `toString()`, so the
  * only way that line is safe is if `toString()` cannot say anything about what
- * is stored. Every implementation is checked, including the fake, because the
- * fake is what previews and other modules' tests hold.
+ * is stored. Every implementation is checked.
  *
  * Adding a `SecretStore` implementation means adding it to [implementations].
  * That is the one manual step, and it is cheap enough to be worth the coverage.
@@ -33,7 +32,6 @@ class SecretStoreRedactionTest {
     fun setUp() {
         FakeAndroidKeyStore.setup()
         implementations = listOf(
-            InMemorySecretStore(),
             KeystoreSecretStore(ApplicationProvider.getApplicationContext()),
         )
         implementations.forEach { it.clear() }

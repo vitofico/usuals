@@ -213,13 +213,6 @@ class ItemRepository(
             put("unit", quantity.unit.name)
         }, version = version, guards = version.fields.keys + rowRevisionKeys)
 
-    suspend fun rename(id: ItemId, name: String) = database.withTransaction {
-        val aliases = database.historyDao().aliases(listId()).associate { it.fromKey to it.toKey }
-        val item = dao.find(id.value, listId()) ?: return@withTransaction
-        editFields(id, buildJsonObject {
-            put("name", name.trim()); put("key", ItemIdentity.key(name.trim(), Normalizer.normalize(name), item.parsedGtin(), aliases))
-        })
-    }
     private suspend fun editFields(id: ItemId, changes: JsonObject, aliasDelta: Map<String, String> = emptyMap(),
         version: ItemVersion? = null, guards: Set<String> = emptySet()): Boolean {
         val result = replica.submit("edit") { state, scope ->

@@ -158,7 +158,7 @@ class SyncedListReplicaTest {
         assertThat(items.items().single().checked).isFalse()
         items.setChecked(id, true)
         val checked = items.items().single().version!!
-        items.rename(id, "Oat milk")
+        items.edit(id, "Oat milk", null, emptyList())
         items.delete(id, checked)
         assertThat(items.items().single().name).isEqualTo("Oat milk")
         assertThat(history.finish(versions = listOf(checked))).isNull()

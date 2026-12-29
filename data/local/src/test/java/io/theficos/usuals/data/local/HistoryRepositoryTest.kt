@@ -165,7 +165,7 @@ class HistoryRepositoryTest {
         val checkedAt = now
         now += 86_400_000L
         items.setChecked(milk, true)
-        items.rename(milk, "oat milk")
+        items.edit(milk, "oat milk", Quantity(1.0, MeasureUnit.LITRE), emptyList())
         items.setQuantity(milk, Quantity(2.0, MeasureUnit.LITRE))
         items.setChecked(bread, true)
         val breadAt = now

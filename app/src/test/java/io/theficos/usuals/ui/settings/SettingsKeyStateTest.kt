@@ -2,9 +2,10 @@ package io.theficos.usuals.ui.settings
 
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
-import io.theficos.usuals.auth.InMemorySecretStore
 import io.theficos.usuals.auth.ProviderKind
 import io.theficos.usuals.auth.ProviderSettings
+import io.theficos.usuals.auth.SecretStore
+import io.theficos.usuals.auth.UnusableModelKeyException
 import io.theficos.usuals.di.KeystoreSecretStorePort
 import io.theficos.usuals.llm.ModelCapabilities
 import java.io.IOException
@@ -285,15 +286,18 @@ class SettingsKeyStateTest {
     }
 
     @Test
-    fun `a key with a foreign character is refused at the field and the stored one stays`() = runTest(dispatcher) {
-        val store = InMemorySecretStore("sk-existing")
+    fun `a key the store refuses is reported at the field and the stored one stays`() = runTest(dispatcher) {
+        val store = object : SecretStore {
+            override fun putModelKey(key: String) = throw UnusableModelKeyException()
+            override fun modelKey() = "sk-existing"
+            override fun clear() = Unit
+        }
         val subject = viewModel(KeystoreSecretStorePort { store }, this)
         subject.refresh(); advanceUntilIdle()
         subject.setApiKeyDraft("sk-kéy"); subject.saveApiKey(); advanceUntilIdle()
         assertThat(subject.state.value.apiKeyRefused).isTrue()
         assertThat(subject.state.value.apiKeyDraft).isEmpty()
         assertThat(subject.state.value.apiKey).isEqualTo(KeyState.PRESENT)
-        assertThat(store.modelKey()).isEqualTo("sk-existing")
         subject.setApiKeyDraft("s")
         assertThat(subject.state.value.apiKeyRefused).isFalse()
     }

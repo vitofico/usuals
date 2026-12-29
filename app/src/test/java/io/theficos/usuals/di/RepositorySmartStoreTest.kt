@@ -311,7 +311,7 @@ class RepositorySmartStoreTest {
     @Test fun `a concurrent rename rejects frozen category and repeat changes before writing anything`() = runTest {
         val id = items.add(ParsedItem("Milk"))
         val frozen = items.items().single().version!!
-        items.rename(id, "Tea")
+        items.edit(id, "Tea", null, emptyList())
         val tea = items.items().single()
         val before = history.snapshot()
         now++

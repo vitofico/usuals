@@ -1,7 +1,6 @@
 package io.theficos.usuals.llm
 
 import io.theficos.usuals.model.MeasureUnit
-import io.theficos.usuals.model.PROMPT_VERSION
 import io.theficos.usuals.model.Quantity
 import io.theficos.usuals.parse.ParsedItem
 import java.io.IOException
@@ -57,12 +56,6 @@ class OpenAiCompatibleClient(
     private val maxItems: Int = MAX_PARSED_ITEMS,
     private val imageChallenge: () -> VisionChallenge = { VisionChallenge.create() },
 ) : LlmClient {
-
-    /**
-     * Stamped on anything this client produced, so a prompt edit does not leave
-     * old answers looking current.
-     */
-    val promptVersion: Int = PROMPT_VERSION
 
     private val json = Json { ignoreUnknownKeys = true }
 
