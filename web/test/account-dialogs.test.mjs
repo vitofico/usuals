@@ -67,18 +67,18 @@ test("password change leaves the account only after successful response", async 
 
 test("a username is sent without the space a phone keyboard adds", async () => {
   const bodies = [];
-  const ui = fixture(async (path, options) => { if (options) bodies.push(options.body); return { csrfToken: "challenge", user: { username: "vito" }, setupToken: "secret" }; });
+  const ui = fixture(async (path, options) => { if (options) bodies.push(options.body); return { csrfToken: "challenge", user: { username: "anna" }, setupToken: "secret" }; });
   ui.localAuthDialog();
   assert.equal(ui.find("local-username").autocapitalize, "none");
-  ui.find("local-username").value = "Vito ";
+  ui.find("local-username").value = "Anna ";
   ui.find("local-password").value = " kept as typed ";
   await ui.submit();
   ui.localUserDialog();
-  ui.find("create-username").value = " vito";
-  ui.find("create-display-name").value = "Vito";
+  ui.find("create-username").value = " anna";
+  ui.find("create-display-name").value = "Anna";
   await ui.submit();
-  assert.deepEqual(bodies, [{ username: "Vito", password: " kept as typed " }, { username: "vito", displayName: "Vito" }]);
-  assert.deepEqual(ui.created, [{ username: "vito" }]);
+  assert.deepEqual(bodies, [{ username: "Anna", password: " kept as typed " }, { username: "anna", displayName: "Anna" }]);
+  assert.deepEqual(ui.created, [{ username: "anna" }]);
 });
 
 test("a typed password can be shown, keeps its value and is hidden again on submit", async () => {

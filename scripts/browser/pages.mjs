@@ -55,7 +55,7 @@ export async function pageJourney(browser, origin) {
       if (path === "/api/lists/changes") {
         await new Promise(resolve => setTimeout(resolve, 80));
         const cursor = url.searchParams.get("cursor");
-        return json({ cursor: String(state.seq), reset: !cursor, hasMore: false, lists: cursor === String(state.seq) ? [] : [list()], removed: [] });
+        return json({ cursor: String(state.seq), reset: !cursor, hasMore: false, lists: cursor === String(state.seq) || state.gone ? [] : [list()], removed: state.gone ? [{ id: "list", seq: state.seq }] : [] });
       }
       if (path.endsWith("/intents")) {
         const operations = request.postDataJSON().intents;
@@ -65,7 +65,7 @@ export async function pageJourney(browser, origin) {
           if (kind === "check") state.facts[payload.target] = { ...state.facts[payload.target], checked: payload.checked };
         }
         state.seq++;
-        return json({ list: list(), results: operations.map(({ id }) => ({ id, outcome: "applied" })) });
+        return json({ list: list(), results: operations.map(({ id, kind }) => ({ id, outcome: kind === "delete" ? "conflict" : "applied" })) });
       }
       return route.continue();
     });
@@ -221,6 +221,24 @@ export async function pageJourney(browser, origin) {
       await page.locator(".welcome").waitFor();
       assert.equal(await page.evaluate(() => sessionStorage.length), 0);
       await done(ui, "favourites keep the focus, and signing out forgets the shopping session");
+
+      // Someone stops sharing the list while an addition to it is unconfirmed and its menu is open.
+      const removed = await open("/");
+      await removed.page.locator("#check-milk").waitFor();
+      const asks = () => removed.page.evaluate(() => !dispatchEvent(new Event("beforeunload", { cancelable: true })));
+      removed.state.fail.set(intents, "network");
+      await removed.page.locator("#capture-name").fill("tea"); await removed.page.locator("#capture-name").press("Enter");
+      await removed.page.locator("#capture-retry-0").waitFor({ state: "attached" });
+      assert.equal(await asks(), true);
+      await removed.page.locator("#list-menu-button").click();
+      removed.state.gone = true; removed.state.seq++;
+      await removed.page.locator("#new-list").waitFor({ state: "attached" });
+      assert.equal(await asks(), false);
+      removed.state.fail.set(intents, "not_found");
+      await removed.button("Rename list").click();
+      await removed.page.locator("#list-name").fill("Mine"); await removed.button("Save changes").click();
+      await removed.dialog.getByRole("alert").filter({ hasText: /./ }).waitFor();
+      await done(removed, "a list that is gone neither holds the page back nor breaks its open menu");
     }
     {
       // The start screen, a stalled start and its language.
@@ -277,6 +295,24 @@ export async function pageJourney(browser, origin) {
       assert.deepEqual(state.sent.flatMap(({ body }) => body.intents.map(({ kind, payload }) => [kind, payload.name])), [["capture", "oat milk"], ["capture", "eggs"], ["list_name", "Big shop"]]);
       await page.waitForFunction(() => document.title === "Big shop · Usuals");
       checks.push("actions confirmed during a slow request run once and in order");
+
+      // The next action succeeds, which must not take away the reason why the one before it failed.
+      const releaseDelete = state.hold("/api/lists/list");
+      state.fail.set("/api/lists/list", "network");
+      await page.locator("#list-menu-button").click(); await ui.button("Delete list").click(); await ui.dialog.getByRole("button", { name: "Confirm" }).click();
+      await field.fill("salt"); await field.press("Enter");
+      releaseDelete();
+      await page.locator("#announcement").filter({ hasText: /^Added: salt$/i }).waitFor({ state: "attached" });
+      assert.equal(await page.locator("#notice").filter({ hasText: "The server is unavailable" }).isVisible(), true);
+      state.fail.clear();
+      const releaseRemoval = state.hold("/api/lists/list/intents");
+      await page.locator("#item-edit-bread").click(); await ui.dialog.locator(".edit-actions summary").click();
+      await ui.dialog.locator(".edit-actions .danger").click(); await ui.dialog.getByRole("button", { name: "Confirm" }).click();
+      await field.fill("figs"); await field.press("Enter");
+      releaseRemoval();
+      await page.locator("#announcement").filter({ hasText: /^Added: figs$/i }).waitFor({ state: "attached" });
+      assert.equal(await page.locator("#notice").filter({ hasText: "Someone changed this item" }).isVisible(), true);
+      checks.push("a failure stays readable when a waiting action succeeds after it");
 
       // Failed saves keep the dialog, the text and the focus.
       state.fail.set("/api/lists/list/intents", "network");

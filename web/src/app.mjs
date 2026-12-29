@@ -164,9 +164,12 @@ function notice(key, error = false, values = {}, action = null) {
   node.classList.toggle("error", error);
   node.hidden = false;
   connectionFailedAt = 0;
+  failureShown = error;
+  if (!error) failureUnread = false;
 }
 function clearNotice() {
   $("notice").hidden = true;
+  failureShown = failureUnread = false;
 }
 function failure(error) {
   if (error?.name === "AbortError" || error?.code === "locked") return;
@@ -183,14 +186,18 @@ function connectionWorks() {
   if (connectionFailedAt && performance.now() - connectionFailedAt > 4000) { clearNotice(); connectionFailedAt = 0; }
 }
 const waiting = [];
+// Whether this action showed an error, and whether one before it in the queue did: a success now must not take that away unread.
+let failureShown = false, failureUnread = false;
 /**
  * One action at a time. `queue` is for an action whose form is closed or disabled by now: it waits for its turn.
  * A press on a button that stays in place is ignored instead, so pressing twice never does something twice.
  */
-async function act(action, { rerender = true, queue = false } = {}) {
-  if (busy) return queue ? new Promise(resolve => { waiting.push(() => resolve(act(action, { rerender }))); }) : undefined;
+async function act(action, { rerender = true, queue = false, afterFailure = false } = {}) {
+  if (busy) return queue ? new Promise(resolve => { waiting.push(afterFailure => resolve(act(action, { rerender, afterFailure }))); }) : undefined;
   busy = true;
-  if ($("notice").parentElement === $("dialog")) clearNotice();
+  failureShown = false;
+  failureUnread = afterFailure;
+  if (!failureUnread && $("notice").parentElement === $("dialog")) clearNotice();
   const own = generation;
   try {
     await action();
@@ -198,7 +205,11 @@ async function act(action, { rerender = true, queue = false } = {}) {
   } catch (error) {
     if (own === generation) failure(error);
   } finally {
-    if (own === generation) { busy = false; waiting.shift()?.(); }
+    if (own === generation) {
+      const unread = failureShown || failureUnread;
+      busy = failureUnread = false;
+      waiting.shift()?.(unread);
+    }
   }
 }
 /** Sends an open form with its controls off. It closes once `save` is done; false or an error leaves it open with its text. */
@@ -742,11 +753,13 @@ let reviewProgress = null;
 let session = null;
 // Additions from the moment they leave the field, including those that wait for an earlier action.
 let additions = 0;
-const keepPage = (event) => { event.preventDefault(); event.returnValue = true; };
+// An addition to a list that was deleted, archived or is no longer shared cannot be retried, so it holds nothing back.
+const unsent = () => additions > 0 || checks.sending ||
+  captureRequests.unsettled((id) => store?.lists.has(id) && !store.lists.get(id).archived);
+const keepPage = (event) => { if (unsent()) { event.preventDefault(); event.returnValue = true; } };
 /** Unsent ticks and additions live in this page only. The listener is there only while some exist, as it slows down navigation. */
 function guardUnload() {
-  const unsent = additions > 0 || checks.sending || captureRequests.unsettled;
-  window[unsent ? "addEventListener" : "removeEventListener"]("beforeunload", keepPage);
+  window[unsent() ? "addEventListener" : "removeEventListener"]("beforeunload", keepPage);
 }
 const holdScreen = () => screenAwake.want(keepAwake && !!account && view === "list" && !!session?.baseline(selected));
 const choices = (id) => new ShoppingChoices(localStore(), `${account.user.id}:${id}`);
@@ -1018,7 +1031,7 @@ function listPickerDialog() {
  */
 function report(reply, line = null) {
   const issue = problem(reply), key = dictionary[issue] ? issue : "conflict_stale";
-  if (!issue) clearNotice();
+  if (!issue) { if (!failureUnread) clearNotice(); }
   else if (line?.isConnected) line.textContent = t(key);
   else notice(key, true);
   return reply;
@@ -1732,10 +1745,10 @@ function newListDialog() {
   nameDialog("newList", "", async (name) => { selected = (await lists.create(name)).id; saveNavigation(); });
 }
 // A rename is guarded by the name this browser showed, so two people renaming at once see a conflict.
-function renameDialog(listId) {
-  let shown = store.lists.get(listId).projection;
+function renameDialog(list) {
+  let shown = list.projection;
   nameDialog("renameList", shown.name, async (name, error) => {
-    const reply = await change(listId, "list_name", rename(shown, name), error);
+    const reply = await change(list.id, "list_name", rename(shown, name), error);
     shown = reply.list.projection;
     return !problem(reply);
   });
@@ -1774,7 +1787,7 @@ function listMenu(listId, { focusCompact = false } = {}) {
       button(t("shareText"), () => shareTextDialog(listId)),
       button(t("newList"), newListDialog),
       button(t("listColorTitle"), () => listColorDialog(listId)),
-      button(t("renameList"), () => renameDialog(listId)),
+      button(t("renameList"), () => renameDialog(list)),
       button(t("importTitle"), () => { closeDialog(); openImport(listId); }),
       button(t("clearList"), () => clearListDialog(listId)),
       button(t("quietPreferences"), preferencesDialog),

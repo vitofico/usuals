@@ -113,7 +113,8 @@ test("adding something else keeps an unconfirmed addition with its original iden
   assert.deepEqual(draft.pending("a"), ["Milk", "Tea"]);
   await draft.send(api, a, "Milk", [{ name: "Milk" }], 13);
   assert.deepEqual(sent.at(-1), sent[0]);
-  assert.equal(draft.unsettled, true);
+  assert.equal(draft.unsettled(id => id === "a"), true);
+  assert.equal(draft.unsettled(id => id === "b"), false);
   draft.discard("a", "Tea");
-  assert.equal(draft.unsettled, false);
+  assert.equal(draft.unsettled(() => true), false);
 });

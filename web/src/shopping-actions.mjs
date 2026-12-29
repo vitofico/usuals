@@ -5,8 +5,8 @@ import { captures, intent, isChecked, rows } from "./intents.mjs";
 export class CaptureRequests {
   // By list, then by the submitted text: adding something else must not drop an earlier unconfirmed addition.
   #requests = new Map();
-  /** Whether any addition is on its way or still unconfirmed. */
-  get unsettled() { return this.#requests.size > 0; }
+  /** Whether any addition to a list that `counts` is on its way or still unconfirmed. */
+  unsettled(counts) { return [...this.#requests.keys()].some(counts); }
   clear() { this.#requests.clear(); }
   discard(id, text) {
     const batches = this.#requests.get(id);
