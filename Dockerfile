@@ -8,6 +8,9 @@ FROM --platform=linux/amd64 node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3ef
 FROM --platform=linux/amd64 eclipse-temurin:21-jdk-jammy@sha256:4b1a74fbffbe6b4e7b6f0171a472478282fb463790a51edf10e465d578f22b69
 
 ARG ANDROID_CMDLINE_TOOLS_VERSION=11076708
+# Changes with the version. Its archive also has the SHA-1 that Google lists in
+# https://dl.google.com/android/repository/repository2-3.xml.
+ARG ANDROID_CMDLINE_TOOLS_SHA256=2d2d50857e4eb553af5a6dc3ad507a17adf43d115264b1afc116f95c92e5e258
 ARG ANDROID_PLATFORM=android-36
 # AGP 8.10 builds with 35.0.0, its minimum. scripts/sign-release and
 # scripts/check-apk-reproducibility run apksigner and aapt from 34.0.0.
@@ -28,6 +31,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN mkdir -p ${ANDROID_SDK_ROOT}/cmdline-tools \
  && curl -fsSL -o /tmp/cmdline-tools.zip \
         https://dl.google.com/android/repository/commandlinetools-linux-${ANDROID_CMDLINE_TOOLS_VERSION}_latest.zip \
+ && echo "${ANDROID_CMDLINE_TOOLS_SHA256}  /tmp/cmdline-tools.zip" | sha256sum -c - \
  && unzip -q /tmp/cmdline-tools.zip -d ${ANDROID_SDK_ROOT}/cmdline-tools \
  && mv ${ANDROID_SDK_ROOT}/cmdline-tools/cmdline-tools ${ANDROID_SDK_ROOT}/cmdline-tools/latest \
  && rm /tmp/cmdline-tools.zip

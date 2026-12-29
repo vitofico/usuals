@@ -87,6 +87,10 @@ Do not claim the target until a post-base synthetic commit is recovered from
 the encrypted off-cluster archive and its measured age is below 15 minutes.
 Borg credentials and encrypted repository configuration are operator-owned.
 
+The weekly base backup tries twice more after a failure, and still starts up to
+12 hours late when the node was down. A backup that was killed leaves its lock,
+so the next tries fail until someone has inspected it.
+
 Pruning is off by default. Setting `USUALS_KEEP_BASES` to N on the base-backup
 CronJob turns it on: after each verified base, `prune-backups` re-verifies the
 newest N bases, then removes older bases and the archived WAL before the oldest
@@ -195,8 +199,10 @@ list responses is limited to two at a time. A change-feed request that is waitin
 for a change holds no slot, for at most 25 seconds, with four per account and 256
 in total. They are all held by one process, so run a single replica. Four JDBC
 connections, 15-second HTTP deadlines, five-second statements and two-second
-lock/acquire limits bound work. Netty uses 1 connection, 2 worker and 4 call
-threads. Resource requests are starting budgets; local profile evidence does not
+lock/acquire limits bound work. A database that stops answering releases its
+connection after 20 seconds. `migrate`, `list-rewrap` and `ai-rewrap` allow ten
+minutes for a statement and ten seconds for a lock instead. Netty uses 1
+connection, 2 worker and 4 call threads. Resource requests are starting budgets; local profile evidence does not
 replace amd64 node/load monitoring. Alert on sustained 5xx, two-second foreground
 latency breaches, JDBC waiters and memory >80% of 768 MiB. Phones sync every
 15 minutes in the background and continuously while the app is open.

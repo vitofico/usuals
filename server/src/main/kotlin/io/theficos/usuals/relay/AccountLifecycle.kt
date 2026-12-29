@@ -16,7 +16,8 @@ internal fun accountRead(c: Connection) { c.query("SELECT pg_advisory_xact_lock_
 /** Generic account exit. The separate operator key can execute only a request freshly authorized by its account. */
 class AccountLifecycle(private val relay: Relay, private val web: WebIdentity, key: ByteArray?, private val clock: () -> Long = System::currentTimeMillis) {
     private val authorization = key?.let { require(it.size == 32); ("Bearer " + Wire.encode(it)).toByteArray() }
-    private val lists = Lists(relay, web.config)
+    /** The lists the server answers from: closing an account wakes the requests waiting on these. */
+    internal val lists = Lists(relay, web.config)
     val serviceEnabled get() = authorization != null
     fun authenticate(header: String?) { expect(authorization != null && header != null && header.length <= 128 && MessageDigest.isEqual(authorization, header.toByteArray()), "unauthenticated", 401) }
     internal fun authorize(caller: WebCaller, request: ClosureRequest): ClosureStatus = relay.db.transaction { c ->

@@ -15,6 +15,9 @@
     <string name="pack_remove_item">Retirer du lot</string>
     <string name="pack_add_item">Ajouter un article</string>
     <string name="pack_failed">Impossible d’enregistrer ces modifications. Réessayez.</string>
+    <string name="pack_list_too_long">Cette liste compte plus de %1$d articles, trop pour un seul lot.</string>
+    <string name="pack_limit_packs">Cet appareil conserve déjà %1$d lots, le maximum possible. Supprimez-en un, puis enregistrez à nouveau.</string>
+    <string name="pack_limit_items">Les lots de cet appareil compteraient plus de %1$d articles au total. Retirez des articles ou supprimez un lot, puis enregistrez à nouveau.</string>
     <string name="pack_add_selected">Ajouter la sélection</string>
     <string name="pack_save">Enregistrer</string>
     <string name="pack_cancel">Annuler</string>

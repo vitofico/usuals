@@ -31,6 +31,8 @@
     <string name="history_no_results">Nessun acquisto passato corrisponde alla ricerca.</string>
     <string name="history_select_trip">Seleziona questa spesa</string>
     <string name="shopping_preferences_unavailable">Impossibile leggere le preferenze personali. Le liste sono al sicuro. Le preferenze salvate sono conservate per il recupero.</string>
+    <string name="shopping_reset_title">Ricominciare?</string>
+    <string name="shopping_reset_help">Verranno cancellati preferiti, gruppi, ordine dei reparti e preferenze di spesa. Le liste non cambiano e una copia dei dati illeggibili resta su questo dispositivo.</string>
     <string name="shopping_remaining">Da comprare · %1$d</string>
     <string name="shopping_tools_menu">Preferiti e strumenti per la spesa</string>
     <string name="density_auto">Usa dimensioni automatiche</string>
@@ -39,6 +41,7 @@
     <string name="density_standard">Standard</string>
     <string name="density_roomy">Ampia</string>
     <string name="shopping_save_failed">Impossibile salvare le preferenze di spesa. Controlla le impostazioni prima di riprovare.</string>
+    <string name="shopping_favorites_full">Questo dispositivo conserva già %1$d preferiti, il massimo possibile. Rimuovine uno per aggiungerne un altro.</string>
     <string name="removal_uncertain">Impossibile confermare la rimozione. Controlla se gli articoli sono ancora nella lista.</string>
     <string name="shopping_store_summary">%1$s · %2$s</string>
 </resources>

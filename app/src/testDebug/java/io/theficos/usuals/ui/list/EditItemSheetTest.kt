@@ -173,4 +173,12 @@ class EditItemSheetTest {
         assertThat(checked).isFalse()
         assertThat(removed).isFalse()
     }
+
+    @Test fun `staying after the back key brings the sheet back`() {
+        compose.setContent { UsualsTheme { EditItemSheet(ListRow(ItemId("milk"), "Milk"), false, {}, {}, {}) } }
+        compose.onNodeWithText("Name").performTextReplacement("Oat milk")
+        compose.runOnUiThread { (org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.activity.ComponentDialog).onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithText("Keep editing").performClick()
+        compose.onNodeWithText("Oat milk").assertIsDisplayed()
+    }
 }

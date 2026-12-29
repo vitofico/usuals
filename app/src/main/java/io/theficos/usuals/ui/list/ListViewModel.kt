@@ -1334,7 +1334,10 @@ class ListViewModel(
         val item = shopping.value.items.firstOrNull { it.id == row.id } ?: return
         updateShoppingTools { tools ->
             val existing = tools.state.value.portable.favorites.firstOrNull { it.matches(item.name, item.quantity, item.gtin, item.store) }
-            if (existing != null) tools.unpin(existing.id) else tools.pin(io.theficos.usuals.ui.shopping.SavedShoppingItem(
+            if (existing != null) tools.unpin(existing.id)
+            else if (tools.state.value.portable.favorites.size >= io.theficos.usuals.ui.shopping.MAX_FAVORITES)
+                screen.update { it.copy(listProblem = ListProblem.FAVORITES_FULL) }
+            else tools.pin(io.theficos.usuals.ui.shopping.SavedShoppingItem(
                 UUID.randomUUID().toString(), item.name, item.quantity?.amount, item.quantity?.unit?.name, item.gtin?.value, item.store))
         }
     }

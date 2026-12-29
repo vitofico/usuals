@@ -88,4 +88,90 @@ class QuietShoppingToolsTest {
         assertThat(closed).isEqualTo(1)
     }
     private fun text(id: Int, vararg values: Any) = org.robolectric.RuntimeEnvironment.getApplication().getString(id, *values)
+
+    private fun packs(preferences: ShoppingPreferences, rows: Int = 0, saves: Boolean = true, add: (List<SavedShoppingItem>) -> Unit = {}) = compose.setContent {
+        val current = (1..rows).map { io.theficos.usuals.ui.list.ListRow(io.theficos.usuals.model.ItemId("$it"), "Item $it", rawName = "Item $it") }
+        UsualsTheme { OccasionPacksSheet(preferences, current, { false }, { saves }, { add(it); false }, {}) }
+    }
+    private val picnic = ShoppingPreferences(portable = PortableShoppingPreferences(packs = listOf(
+        OccasionPack("picnic", "Picnic", listOf(milk.copy(amount = 1.5), SavedShoppingItem("bread", "Bread"))))))
+
+    @Test fun `a failure to save does not follow the person back to the packs`() {
+        packs(picnic, saves = false)
+        compose.onNodeWithContentDescription("Edit Picnic").performScrollTo().performClick()
+        compose.onNodeWithText("Save").performClick()
+        compose.onNodeWithText("Could not save these changes. Try again.").assertExists()
+        compose.onNodeWithText("Cancel").performClick()
+        compose.onNodeWithText("New pack").assertExists()
+        compose.onNodeWithText("Could not save these changes. Try again.").assertDoesNotExist()
+    }
+
+    // A dialog with a text field never settles on Robolectric's larger screen, so its tests use the small one.
+    @Config(sdk = [33], qualifiers = "en")
+    @Test fun `an item left out of a review stays out after its amount changes`() {
+        var added = emptyList<SavedShoppingItem>()
+        packs(picnic) { added = it }
+        compose.onNodeWithContentDescription("Review and add Picnic").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Milk").performScrollTo().performClick().assertIsOff()
+        compose.onNodeWithContentDescription("Edit Milk").performScrollTo().performClick()
+        compose.onNode(hasText("Quantity") and hasSetTextAction()).performTextReplacement("3")
+        compose.onNodeWithText("Save").performClick()
+        compose.onNodeWithContentDescription("Milk").performScrollTo().assertIsOff()
+        compose.onNodeWithText("Add selected").performClick()
+        compose.waitForIdle()
+        assertThat(added.map { it.name }).containsExactly("Bread")
+    }
+
+    @Config(sdk = [33], qualifiers = "en")
+    @Test fun `each wrong field of a pack item explains itself and units have names`() {
+        packs(picnic)
+        val wrong = SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.Error)
+        compose.onNodeWithContentDescription("Edit Picnic").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Edit Milk").performScrollTo().performClick()
+        compose.onNodeWithText("Item name").performTextReplacement("...")
+        compose.onNodeWithText("Item name").assert(wrong)
+        compose.onNode(hasText("Quantity") and hasSetTextAction()).assert(wrong.not())
+        compose.onNodeWithText("Unit: l").performScrollTo().performClick()
+        compose.onNodeWithText("Pieces").assertExists()
+        compose.onNodeWithText("1 g").assertDoesNotExist()
+    }
+
+    @Config(sdk = [33], qualifiers = "de")
+    @Test fun `a pack item's amount is written and read the local way`() {
+        packs(picnic)
+        compose.onNodeWithContentDescription("Picnic bearbeiten").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Milk bearbeiten").performScrollTo().performClick()
+        compose.onNode(hasText("1,5") and hasSetTextAction()).assertExists()
+        // Nothing changed, so leaving asks nothing.
+        compose.onNode(hasText("Abbrechen") and hasAnyAncestor(isDialog() and hasAnyDescendant(hasText("1,5")))).performClick()
+        compose.onNodeWithText("Änderungen verwerfen?").assertDoesNotExist()
+        compose.onNodeWithText("1,5").assertDoesNotExist()
+    }
+
+    @Test fun `full packs and a list too long for one say the limit`() {
+        val full = ShoppingPreferences(portable = PortableShoppingPreferences(packs = List(60) { OccasionPack("a$it", "Pack $it") }),
+            otherPacks = mapOf("other" to List(40) { OccasionPack("b$it", "Other $it") }))
+        packs(full, rows = 201)
+        compose.onNodeWithText("Save current list").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithText("This list has more than 200 items, too many for one pack.").assertExists()
+        compose.onNodeWithText("New pack").performScrollTo().performClick()
+        compose.onNodeWithText("Pack name").performTextReplacement("One more")
+        compose.onNodeWithText("Save").performClick()
+        compose.onNodeWithText("This device already keeps 100 packs", substring = true).assertExists()
+    }
+
+    @Test fun `unreadable preferences can be started over after a question`() {
+        val store = ShoppingToolsStore(read = { "damaged" })
+        compose.setContent {
+            val preferences by store.state.collectAsState()
+            UsualsTheme { ShoppingToolsSheet(preferences, null, { it(store) }, {}, {}) }
+        }
+        compose.onNodeWithText("Start over").performClick()
+        compose.onNodeWithText("Cancel").performClick()
+        assertThat(store.state.value.unavailable).isTrue()
+        compose.onNodeWithText("Start over").performClick()
+        compose.onNode(hasText("Start over") and hasClickAction() and hasAnyAncestor(isDialog() and hasAnyDescendant(hasText("Start over?")))).performClick()
+        assertThat(store.state.value.unavailable).isFalse()
+        compose.onNodeWithText("Shopping preferences").assertExists()
+    }
 }

@@ -20,7 +20,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import io.theficos.usuals.R
 import io.theficos.usuals.ui.components.ChoiceMenuItem
+import io.theficos.usuals.ui.components.DiscardDialog
 import io.theficos.usuals.ui.components.DisclosureSection
+import io.theficos.usuals.ui.components.UnsavedSheet
 import io.theficos.usuals.ui.shopping.storeKey
 import io.theficos.usuals.model.ItemId
 import io.theficos.usuals.model.MeasureUnit
@@ -54,7 +56,7 @@ internal fun EditItemSheet(row: ListRow, busy: Boolean, onSave: (ItemEdit) -> Un
         amount != initialAmount || unit != (row.quantity?.unit ?: MeasureUnit.PIECE) ||
         category != row.categoryOverride || days != row.repeatEveryDays || store.trim().ifBlank { null } != row.store || useRepeatDetails != row.useRepeatDetails
     fun leave(action: () -> Unit) { if (changed) discardAction = action else action() }
-    ModalBottomSheet(onDismissRequest = { if (!busy) leave(onDismiss) }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    UnsavedSheet(busy || changed, onAsk = { if (!busy) discardAction = onDismiss }, onDismiss = onDismiss) {
         Column(Modifier.fillMaxWidth().imePadding()) {
             Column(Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -130,11 +132,7 @@ internal fun EditItemSheet(row: ListRow, busy: Boolean, onSave: (ItemEdit) -> Un
             }
         }
     }
-    discardAction?.let { action -> AlertDialog(onDismissRequest = { discardAction = null },
-        title = { Text(stringResource(R.string.draft_discard_title)) },
-        text = { Text(stringResource(R.string.draft_discard_help)) },
-        confirmButton = { TextButton(onClick = { discardAction = null; action() }) { Text(stringResource(R.string.draft_discard)) } },
-        dismissButton = { TextButton(onClick = { discardAction = null }) { Text(stringResource(R.string.draft_keep_editing)) } }) }
+    discardAction?.let { action -> DiscardDialog({ discardAction = null }) { discardAction = null; action() } }
     if (removing) AlertDialog(onDismissRequest = { removing = false },
         title = { Text(stringResource(R.string.quiet_item_remove_title, row.rawName)) },
         text = { Text(stringResource(R.string.quiet_item_remove_help)) },
@@ -154,7 +152,7 @@ private fun StoreChoices(stores: List<String>, typed: String, enabled: Boolean, 
 }
 
 @Composable
-private fun unitLabel(unit: MeasureUnit) = stringResource(when (unit) {
+internal fun unitLabel(unit: MeasureUnit) = stringResource(when (unit) {
     MeasureUnit.PIECE -> R.string.unit_pieces
     MeasureUnit.GRAM -> R.string.unit_gram
     MeasureUnit.KILOGRAM -> R.string.unit_kilogram

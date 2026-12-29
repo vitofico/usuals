@@ -6,6 +6,7 @@ import io.ktor.client.statement.*
 import io.ktor.http.*
 import io.ktor.server.testing.*
 import io.theficos.usuals.sync.*
+import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 import org.junit.After
 import org.junit.Assert.assertThrows
@@ -98,6 +99,25 @@ class AccountLifecycleTest {
         assertThat(client.post("$path/purge") { bearerAuth(Wire.encode(key)) }.status).isEqualTo(HttpStatusCode.OK)
         val status = lifecycle.status(alice.id, request.id)
         assertThat(status.state).isEqualTo("purged"); assertThat(status.issuer).isNull(); assertThat(status.subject).isNull()
+    }
+
+    @Test fun closingAnAccountAnswersTheMembersWaitingOnItsLists() = testApplication {
+        val operations = RelayMetrics(db)
+        application { relayModule(f.relay, operations, webIdentity = f.web, accountLifecycle = lifecycle) }
+        val list = create(alice)
+        Lists(f.relay, f.web.config).add(access(alice), list, AddMember(bob.id))
+        suspend fun changes(query: String) = Wire.json.decodeFromString(ListChanges.serializer(),
+            client.get("/api/lists/changes$query") { bearerAuth(bob.bearer) }.bodyAsText())
+        val cursor = changes("").cursor
+        val request = request(true)
+        lifecycle.authorize(f.web.reader(alice.cookie), request)
+        coroutineScope {
+            val waiting = async { changes("?cursor=$cursor&wait=25") }
+            withTimeout(10000) { while (operations.waiting.get() < 1) delay(10) }
+            val path = "/api/service/accounts/${alice.id}/closure/${request.id}"
+            assertThat(client.post(path) { bearerAuth(Wire.encode(key)) }.status).isEqualTo(HttpStatusCode.OK)
+            assertThat(withTimeout(10000) { waiting.await() }.removed.single().id).isEqualTo(list)
+        }
     }
 
     @Test fun exportUsesTheSameAccountAclAndNeverIncludesCredentials() = testApplication {

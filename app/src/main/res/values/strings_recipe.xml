@@ -59,6 +59,8 @@
     <string name="recipe_select_none">Select none</string>
     <string name="recipe_scale_hint">Only explicit quantities change. Original lines stay visible; ambiguous measures stay unchanged.</string>
     <string name="recipe_target_servings">Servings to prepare</string>
+    <string name="recipe_quantity_invalid">Use a number above 0, or leave it empty.</string>
+    <string name="recipe_servings_invalid">Use a number above 0, up to %1$s.</string>
     <plurals name="recipe_truncated">
         <item quantity="one">Showing %1$d reviewed ingredient from %2$d source lines. Continue manually for the remaining ingredients.</item>
         <item quantity="other">Showing %1$d reviewed ingredients from %2$d source lines. Continue manually for the remaining ingredients.</item>

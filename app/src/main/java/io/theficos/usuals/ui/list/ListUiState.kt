@@ -11,7 +11,7 @@ import io.theficos.usuals.model.Quantity
 import io.theficos.usuals.ui.recipe.RecipeUiState
 import io.theficos.usuals.ui.scan.ScanNameOffer
 
-enum class ListProblem { UNDO, REMOVAL, PREFERENCES, ITEM_CHANGED, ITEM_GONE, NOTHING_FINISHED }
+enum class ListProblem { UNDO, REMOVAL, PREFERENCES, FAVORITES_FULL, ITEM_CHANGED, ITEM_GONE, NOTHING_FINISHED }
 
 /** A short message under the list. These compare by identity, so the same words twice are two messages. */
 sealed interface ListNotice {

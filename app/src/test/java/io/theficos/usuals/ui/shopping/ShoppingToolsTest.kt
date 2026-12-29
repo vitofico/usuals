@@ -187,4 +187,27 @@ class ShoppingToolsTest {
         assertThat(store.state.value.portable.packs).hasSize(100)
     }
 
+    @Test fun `starting over keeps the unreadable text aside and the packs with the account in use`() {
+        var stored = "{damaged"
+        var aside: String? = null
+        val store = ShoppingToolsStore(read = { stored }, write = { stored = it }, setAside = { aside = it })
+        store.bindPacks("server:alice")
+        store.startOver()
+        assertThat(aside).isEqualTo("{damaged")
+        assertThat(store.state.value.unavailable).isFalse()
+        store.savePack(OccasionPack("picnic", "Picnic"))
+        store.startOver()
+        val restarted = ShoppingToolsStore(read = { stored }).apply { bindPacks("server:alice") }
+        assertThat(restarted.state.value.portable.packs.single().name).isEqualTo("Picnic")
+    }
+
+    @Test fun `a pack is measured against every account on the device and not against itself`() {
+        val pack = OccasionPack("a", "A", List(200) { SavedShoppingItem("row$it", "Bread") })
+        val others = List(9) { pack.copy(id = "b$it") }
+        val full = ShoppingPreferences(portable = PortableShoppingPreferences(packs = listOf(pack)), otherPacks = mapOf("other" to others))
+        assertThat(full.limitFor(pack.copy(name = "Renamed"))).isNull()
+        assertThat(full.limitFor(OccasionPack("c", "C", listOf(SavedShoppingItem("row", "Bread"))))).isEqualTo(PackLimit.ITEMS)
+        val many = ShoppingPreferences(otherPacks = mapOf("other" to List(100) { OccasionPack("p$it", "P") }))
+        assertThat(many.limitFor(OccasionPack("c", "C"))).isEqualTo(PackLimit.PACKS)
+    }
 }

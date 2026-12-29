@@ -101,4 +101,17 @@ class ReminderControllerTest {
         org.junit.Assert.assertThrows(IllegalStateException::class.java) { failed.configure(true, 1, 9, 0) }
         assertThat(failed.state.value.enabled).isFalse()
     }
+
+    @Test fun `an unreadable reminder can be started over and set again`() {
+        var stored = "not json"
+        var aside: String? = null
+        var cancelled = 0
+        val controller = ReminderController({ stored }, { stored = it }, {}, { cancelled++ }, {}, setAside = { aside = it })
+        controller.startOver()
+        assertThat(aside).isEqualTo("not json")
+        assertThat(cancelled).isEqualTo(1)
+        assertThat(controller.state.value).isEqualTo(ReminderSettings())
+        controller.configure(true, 2, 9, 0)
+        assertThat(ReminderController({ stored }, {}, {}, {}, {}).state.value.day).isEqualTo(2)
+    }
 }

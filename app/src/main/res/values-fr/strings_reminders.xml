@@ -6,6 +6,8 @@
     <string name="reminder_off">Rappel désactivé</string>
     <string name="reminder_enable">Activer le rappel</string>
     <string name="reminder_save">Enregistrer le rappel</string>
+    <string name="reminder_unsaved">Pas encore enregistré</string>
+    <string name="reminder_reset_help">Le rappel, son jour et son heure seront effacés. Vos listes ne changent pas, et une copie des données illisibles est conservée sur cet appareil.</string>
     <string name="reminder_disable">Désactiver le rappel</string>
     <string name="reminder_permission">Autorisez les notifications pour recevoir les rappels. Vous pouvez modifier ce choix dans les paramètres Android.</string>
     <string name="reminder_notification_settings">Paramètres des notifications</string>

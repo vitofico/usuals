@@ -152,7 +152,7 @@ class AiGateway(private val db: Database, val configuration: AiConfiguration,
     fun rewrap(newKey: ByteArray) {
         require(newKey.size == 32)
         val replacement = AiGateway(db, AiConfiguration(wrappingKey = newKey))
-        db.transaction { c ->
+        db.maintenance { c ->
             c.query("SELECT user_id,credential FROM ai_preference WHERE credential IS NOT NULL FOR UPDATE") { it.getObject(1).toString() to it.getBytes(2) }
                 .forEach { (user, value) -> c.execute("UPDATE ai_preference SET credential=? WHERE user_id=?", replacement.encrypt(user, decrypt(user, value)), id(user)) }
             c.execute("DELETE FROM ai_vision_check")

@@ -50,6 +50,7 @@ import kotlinx.coroutines.withContext
 import java.text.NumberFormat
 import io.theficos.usuals.ui.list.parseEditableAmount
 import io.theficos.usuals.ui.list.quantityText
+import io.theficos.usuals.ui.list.unitLabel
 import io.theficos.usuals.ui.components.actionFor
 import io.theficos.usuals.ui.components.announced
 import io.theficos.usuals.ui.components.opens
@@ -57,6 +58,8 @@ import io.theficos.usuals.ui.components.rememberLinkOpener
 import io.theficos.usuals.ui.components.rememberCameraAllowed
 import io.theficos.usuals.ui.components.CameraRefused
 import io.theficos.usuals.ui.components.CheckRow
+import io.theficos.usuals.ui.components.DiscardDialog
+import io.theficos.usuals.ui.components.UnsavedSheet
 import io.theficos.usuals.ui.components.SwitchRow
 
 @Composable
@@ -101,14 +104,18 @@ fun RecipeImportSheet(state: RecipeUiState, onUrl: (String) -> Unit, onRead: () 
         cameraAllowed = granted
         if (granted) takePhoto() else cameraRefused = true
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    // A pasted text and a finished review, perhaps paid for with a model call, are gone once the sheet closes.
+    val unsaved = state.result is RecipeLoad.Review || state.markdown.isNotBlank()
+    var discarding by remember { mutableStateOf(false) }
+    if (discarding) DiscardDialog({ discarding = false }) { discarding = false; onDismiss() }
+    UnsavedSheet(unsaved, onAsk = { discarding = true }, onDismiss = onDismiss) {
         Column(Modifier.fillMaxWidth().heightIn(max = 700.dp).padding(24.dp).imePadding(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.AutoMirrored.Outlined.MenuBook, null, tint = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.padding(end = 12.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape)
                         .padding(8.dp).size(24.dp))
                 Text(stringResource(R.string.recipe_title), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).semantics { heading() })
-                TextButton(onClick = onDismiss) { Text(stringResource(R.string.recipe_close)) }
+                TextButton(onClick = { if (unsaved) discarding = true else onDismiss() }) { Text(stringResource(R.string.recipe_close)) }
             }
             if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (state.result !is RecipeLoad.Review) Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -338,26 +345,37 @@ private fun IngredientEditor(item: ParsedItem, close: () -> Unit, save: (ParsedI
     var unit by remember(item) { mutableStateOf(item.quantity?.unit ?: MeasureUnit.PIECE) }
     var note by remember(item) { mutableStateOf(item.note.orEmpty()) }
     val numeric = parseEditableAmount(amount)
-    val valid = name.any(Char::isLetter) && (amount.isBlank() || numeric?.let { it.isFinite() && it > 0 && it <= 1e9 } == true)
+    val validName = name.any(Char::isLetter)
+    val validAmount = amount.isBlank() || numeric?.let { it.isFinite() && it > 0 && it <= 1e9 } == true
     AlertDialog(onDismissRequest = close, title = { Text(stringResource(R.string.recipe_edit_ingredient)) }, text = {
         Column(Modifier.verticalScroll(rememberScrollState())) {
-            OutlinedTextField(name, { name = it.take(160) }, label = { Text(stringResource(R.string.edit_name)) })
-            OutlinedTextField(amount, { amount = it }, label = { Text(stringResource(R.string.pack_quantity)) })
+            OutlinedTextField(name, { name = it.take(160) }, label = { Text(stringResource(R.string.edit_name)) }, isError = !validName,
+                supportingText = { if (!validName) Text(stringResource(R.string.edit_name_invalid)) })
+            OutlinedTextField(amount, { amount = it }, label = { Text(stringResource(R.string.pack_quantity)) }, isError = !validAmount,
+                supportingText = { if (!validAmount) Text(stringResource(R.string.recipe_quantity_invalid)) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
             Row(Modifier.horizontalScroll(rememberScrollState())) { MeasureUnit.entries.forEach { value ->
-                FilterChip(unit == value, { unit = value }, label = { Text(quantityText(Quantity(1.0, value))) })
+                FilterChip(unit == value, { unit = value }, label = { Text(unitLabel(value)) })
             } }
             OutlinedTextField(note, { note = it.take(500) }, label = { Text(stringResource(R.string.pack_note)) })
         }
-    }, confirmButton = { TextButton(onClick = { save(ParsedItem(name.trim(), numeric?.let { Quantity(it, unit) }, note.ifBlank { null })) }, enabled = valid) { Text(stringResource(R.string.pack_save)) } },
+    }, confirmButton = { TextButton(onClick = { save(ParsedItem(name.trim(), numeric?.let { Quantity(it, unit) }, note.ifBlank { null })) }, enabled = validName && validAmount) { Text(stringResource(R.string.pack_save)) } },
         dismissButton = { TextButton(onClick = close) { Text(stringResource(R.string.pack_cancel)) } })
 }
 
 @Composable
 private fun ServingEditor(close: () -> Unit, save: (Double) -> Unit) {
     var amount by remember { mutableStateOf("") }
-    val target = parseEditableAmount(amount)?.takeIf { it.isFinite() && it > 0 && it <= 10000 }
+    val most = 10_000
+    val target = parseEditableAmount(amount)?.takeIf { it.isFinite() && it > 0 && it <= most }
+    val invalid = amount.isNotBlank() && target == null
     AlertDialog(onDismissRequest = close, title = { Text(stringResource(R.string.recipe_scale)) }, text = {
-        Column { Text(stringResource(R.string.recipe_scale_hint)); OutlinedTextField(amount, { amount = it }, label = { Text(stringResource(R.string.recipe_target_servings)) }) }
+        Column {
+            Text(stringResource(R.string.recipe_scale_hint))
+            OutlinedTextField(amount, { amount = it }, label = { Text(stringResource(R.string.recipe_target_servings)) }, isError = invalid,
+                supportingText = { if (invalid) Text(stringResource(R.string.recipe_servings_invalid, servingsText(most.toString()))) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+        }
     }, confirmButton = { TextButton(onClick = { target?.let(save) }, enabled = target != null) { Text(stringResource(R.string.pack_save)) } },
         dismissButton = { TextButton(onClick = close) { Text(stringResource(R.string.pack_cancel)) } })
 }

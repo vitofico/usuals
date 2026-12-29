@@ -33,11 +33,12 @@ fun nextReminder(settings: ReminderSettings, now: Long, zone: ZoneId): Long {
 
 /** Durable consent and revision checks prevent stale work from notifying after disable. */
 class ReminderController(
-    read: () -> String?, private val write: (String) -> Unit,
+    private val read: () -> String?, private val write: (String) -> Unit,
     private val enqueue: (ReminderSettings) -> Unit, private val cancel: () -> Unit,
     private val notify: () -> Unit, private val clock: () -> Long = System::currentTimeMillis,
     private val zone: () -> ZoneId = ZoneId::systemDefault,
     private val token: () -> String = { java.util.UUID.randomUUID().toString() },
+    private val setAside: (String) -> Unit = {},
 ) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val mutable = MutableStateFlow(runCatching {
@@ -49,6 +50,13 @@ class ReminderController(
     val state = mutable.asStateFlow()
     private fun save(value: ReminderSettings) { write(json.encodeToString(value)); mutable.value = value }
 
+    /** The way out of [ReminderSettings.unavailable]: puts what is stored aside and begins without a reminder. */
+    @Synchronized fun startOver() {
+        if (!mutable.value.unavailable) return
+        runCatching(read).getOrNull()?.let(setAside)
+        save(ReminderSettings())
+        cancel()
+    }
     @Synchronized fun configure(enabled: Boolean, day: Int, hour: Int, minute: Int) {
         check(!mutable.value.unavailable)
         val next = ReminderSettings(enabled, day, hour, minute, zone().id, token()).also { it.validate() }

@@ -87,6 +87,19 @@ class ConnectionAiTest {
         connections.logout(token)
         assertThrows(RelayError::class.java) { db.transaction { connections.caller(it, token) } }
     }
+    @Test fun theTwentyFirstPhoneReplacesTheOneUnusedForLongest() {
+        fun connect(): Pair<ConnectTicket, String> { val (ticket, verifier) = ticket(); connections.approve(caller, ticket.id); return ticket to verifier }
+        fun finish(phone: Pair<ConnectTicket, String>) = connections.complete(phone.first.id, ConnectFinish(phone.first.pollToken, phone.second), "test")
+        fun use(phone: Pair<ConnectTicket, String>) = db.transaction { connections.caller(it, connectionToken(phone.first.id, phone.second, phone.first.pollToken)) }
+        db.transaction { it.execute("UPDATE web_session SET expires=?", now + 30 * 86_400_000L) }
+        val phones = (1..20).map { now += 60_000; connect().also(::finish) }
+        // The first phone is still in use, so the second is now the one unused for longest.
+        now += 2 * 86_400_000L; use(phones[0])
+        val latest = connect()
+        repeat(2) { assertThat(finish(latest).approved).isTrue() }
+        assertThat(assertThrows(RelayError::class.java) { use(phones[1]) }.status).isEqualTo(401)
+        for (phone in phones - phones[1] + latest) assertThat(use(phone)).isEqualTo(user)
+    }
     @Test fun expiredHandoffAndDisabledAccountsCannotConnect() {
         val (ticket, verifier) = ticket(); connections.approve(caller, ticket.id)
         db.transaction { it.execute("UPDATE web_user SET disabled=true WHERE id=?", id(user)) }

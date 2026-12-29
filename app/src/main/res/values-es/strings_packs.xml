@@ -15,6 +15,9 @@
     <string name="pack_remove_item">Quitar del pack</string>
     <string name="pack_add_item">Añadir artículo</string>
     <string name="pack_failed">No se pudieron guardar los cambios. Inténtalo de nuevo.</string>
+    <string name="pack_list_too_long">Esta lista tiene más de %1$d artículos, demasiados para un pack.</string>
+    <string name="pack_limit_packs">Este dispositivo ya guarda %1$d packs, el máximo posible. Elimina uno y vuelve a guardar.</string>
+    <string name="pack_limit_items">Los packs de este dispositivo sumarían más de %1$d artículos. Quita algunos artículos o elimina un pack y vuelve a guardar.</string>
     <string name="pack_add_selected">Añadir seleccionados</string>
     <string name="pack_save">Guardar</string>
     <string name="pack_cancel">Cancelar</string>

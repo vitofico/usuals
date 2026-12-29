@@ -26,7 +26,7 @@ fun main(args: Array<String>) {
     val fence = if (restoring) null else Files.readString(fencePath).trim().also { UUID.fromString(it) }
     val local = System.getenv("USUALS_LOCAL_ONLY") == "true"
     val origin = canonicalOrigin(required("USUALS_ORIGIN"), local)
-    Database.pool(required("USUALS_JDBC_URL"), required("USUALS_DB_USER"), Files.readString(Path.of(required("USUALS_DB_PASSWORD_FILE"))).trim()).use { pool ->
+    Database.pool(required("USUALS_JDBC_URL"), required("USUALS_DB_USER"), Files.readString(Path.of(required("USUALS_DB_PASSWORD_FILE"))).trim(), maintenance = args.isNotEmpty()).use { pool ->
         val db = Database(pool)
         if (args.contentEquals(arrayOf("migrate"))) { db.migrate(); return }
         if (restoring) { RestoreFence.apply(db, identity.serverId, fencePath); return }

@@ -51,7 +51,7 @@ fun ShoppingToolsSheet(
                         modifier = Modifier.weight(1f).semantics { heading() })
                     IconButton(onClick = { infoOpen = true }) { Icon(Icons.Outlined.Info, stringResource(R.string.quiet_favorites_info)) }
                 }
-                if (preferences.unavailable) Text(stringResource(R.string.shopping_preferences_unavailable))
+                if (preferences.unavailable) UnreadableChoices(R.string.shopping_reset_help) { update { it.startOver() } }
                 else {
                     DisclosureSection(stringResource(R.string.quiet_shopping_preferences), preferencesOpen, { preferencesOpen = it }) {
                         Choice(R.string.shopping_mode, preferences.mode) { enabled -> update { it.mode(enabled) } }
@@ -133,6 +133,17 @@ private fun FavoriteRow(favorite: SavedShoppingItem, added: Boolean, onAdd: (Sav
     }
 }
 
+/** Saved choices this version cannot read. They stay as they are until the person asks to start over. */
+@Composable
+internal fun UnreadableChoices(help: Int, onStartOver: () -> Unit) {
+    var asking by rememberSaveable { mutableStateOf(false) }
+    Text(stringResource(R.string.shopping_preferences_unavailable))
+    OutlinedButton(onClick = { asking = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.review_restart)) }
+    if (asking) AlertDialog(onDismissRequest = { asking = false }, title = { Text(stringResource(R.string.shopping_reset_title)) },
+        text = { Text(stringResource(help)) },
+        confirmButton = { TextButton(onClick = { asking = false; onStartOver() }) { Text(stringResource(R.string.review_restart)) } },
+        dismissButton = { TextButton(onClick = { asking = false }) { Text(stringResource(R.string.edit_cancel)) } })
+}
 
 @Composable
 private fun Choice(label: Int, enabled: Boolean, change: (Boolean) -> Unit) {

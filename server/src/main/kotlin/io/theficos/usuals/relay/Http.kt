@@ -134,7 +134,7 @@ fun Application.relayModule(relay: Relay, operations: RelayMetrics = RelayMetric
                     } }
                 } finally { aiSlots.release() }
             }
-            val lists = Lists(relay, webIdentity.config)
+            val lists = requireNotNull(lifecycle).lists
             get("/api/account/export") { run {
                 call.privateResponse()
                 call.response.headers.append(HttpHeaders.ContentDisposition, "attachment; filename=\"usuals-account.json\"")

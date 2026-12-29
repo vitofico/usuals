@@ -144,6 +144,46 @@ class RelayIntegrationTest {
         db.transaction { it.execute("UPDATE schema_migration SET checksum='modified'") }
         assertThrows(IllegalStateException::class.java) { db.migrate() }
     }
+    @Test fun maintenanceOutlastsTheRequestStatementLimit() {
+        assertThrows(java.sql.SQLException::class.java) { db.transaction { c -> c.query("SELECT pg_sleep(6)") { Unit } } }
+        db.maintenance { c -> c.query("SELECT pg_sleep(6)") { Unit } }
+    }
+
+    /** Forwards to the test database until [silent], then keeps the connections open and passes nothing on. */
+    private class Proxy(private val host: String, private val port: Int) : AutoCloseable {
+        @Volatile var silent = false
+        private val server = java.net.ServerSocket(0, 50, java.net.InetAddress.getLoopbackAddress())
+        private val sockets = java.util.concurrent.ConcurrentLinkedQueue<java.io.Closeable>()
+        val address = "127.0.0.1:${server.localPort}"
+        init { kotlin.concurrent.thread(isDaemon = true) { runCatching { while (true) {
+            val near = server.accept(); val far = java.net.Socket(host, port)
+            sockets += near; sockets += far; pipe(near, far); pipe(far, near)
+        } } } }
+        private fun pipe(from: java.net.Socket, to: java.net.Socket) = kotlin.concurrent.thread(isDaemon = true) { runCatching {
+            val buffer = ByteArray(8192)
+            while (true) { val read = from.getInputStream().read(buffer); if (read < 0) break; if (!silent) to.getOutputStream().write(buffer, 0, read) }
+        } }
+        override fun close() { (sockets + server).forEach { runCatching { it.close() } } }
+    }
+
+    @Test fun aDatabaseThatFallsSilentReleasesTheThreadAndIsFoundAgain() {
+        val url = checkNotNull(System.getenv("USUALS_TEST_JDBC_URL"))
+        val target = java.net.URI(url.removePrefix("jdbc:"))
+        Proxy(target.host, target.port).use { proxy ->
+            Database.pool(url.replace(target.authority, proxy.address), System.getenv("USUALS_TEST_DB_USER"), System.getenv("USUALS_TEST_DB_PASSWORD")).use { pool ->
+                val behind = Database(pool)
+                assertThat(behind.ready()).isTrue()
+                val started = System.nanoTime()
+                assertThrows(java.sql.SQLException::class.java) {
+                    behind.transaction { c -> proxy.silent = true; c.query("SELECT 1") { Unit } }
+                }
+                assertThat((System.nanoTime() - started) / 1_000_000_000).isLessThan(30)
+                proxy.silent = false
+                assertThat((1..10).any { behind.ready() || run { Thread.sleep(500); false } }).isTrue()
+            }
+        }
+    }
+
     @Test fun httpBoundsAndStrictParsing() = testApplication {
         val account = f.account("Synthetic")
         application { relayModule(f.relay, webIdentity = f.web) }

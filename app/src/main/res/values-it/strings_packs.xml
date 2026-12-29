@@ -15,6 +15,9 @@
     <string name="pack_remove_item">Rimuovi dal gruppo</string>
     <string name="pack_add_item">Aggiungi articolo</string>
     <string name="pack_failed">Impossibile salvare le modifiche. Riprova.</string>
+    <string name="pack_list_too_long">Questa lista ha più di %1$d articoli, troppi per un solo gruppo.</string>
+    <string name="pack_limit_packs">Questo dispositivo conserva già %1$d gruppi, il massimo possibile. Eliminane uno, poi salva di nuovo.</string>
+    <string name="pack_limit_items">I gruppi su questo dispositivo avrebbero insieme più di %1$d articoli. Rimuovi alcuni articoli o elimina un gruppo, poi salva di nuovo.</string>
     <string name="pack_add_selected">Aggiungi selezionati</string>
     <string name="pack_save">Salva</string>
     <string name="pack_cancel">Annulla</string>

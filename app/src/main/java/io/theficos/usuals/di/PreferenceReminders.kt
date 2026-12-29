@@ -28,6 +28,7 @@ fun preferenceReminders(context: Context): ReminderController {
     return ReminderController(
         read = { preferences.getString("state", null) },
         write = { check(preferences.edit().putString("state", it).commit()) },
+        setAside = { check(preferences.edit().putString("unreadable", it).commit()) },
         enqueue = { settings ->
             work.enqueueUniqueWork("$TAG-${settings.token}-${settings.nextAt}", ExistingWorkPolicy.KEEP,
                 OneTimeWorkRequestBuilder<ShoppingReminderWorker>()

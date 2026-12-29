@@ -135,4 +135,47 @@ class RecipeImportSheetTest {
         compose.onNodeWithText("example.org/r").performImeAction()
         compose.runOnIdle { assert(reads == 1) }
     }
+
+    private fun open(state: RecipeUiState, onDismiss: () -> Unit = {}) = compose.setContent { UsualsTheme {
+        RecipeImportSheet(state, onUrl = {}, onRead = {}, onModel = {}, onToggle = {}, onAdd = {}, onDismiss = onDismiss)
+    } }
+    private val wrong = SemanticsMatcher.keyIsDefined(SemanticsProperties.Error)
+
+    @Test fun `closing a review or a pasted text asks first and keeps it`() {
+        var closed = 0
+        open(RecipeUiState(result = review())) { closed++ }
+        // The back key hides the sheet before the question, so it must also come back.
+        compose.runOnUiThread { (org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.activity.ComponentDialog).onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithText("Keep editing").performClick()
+        compose.onNodeWithText("Item 1").assertIsDisplayed()
+        compose.onNodeWithText("Close").performClick()
+        compose.onNodeWithText("Discard changes?").assertIsDisplayed()
+        compose.runOnIdle { assert(closed == 0) }
+        compose.onNodeWithText("Discard changes").performClick()
+        compose.runOnIdle { assert(closed == 1) }
+    }
+
+    @Test fun `an ingredient's wrong field says what is wrong with it and units have names`() {
+        open(RecipeUiState(result = review()))
+        compose.onNodeWithText("Edit", substring = true).performScrollTo().performClick()
+        compose.onNodeWithText("Pieces").assertExists()
+        compose.onNodeWithText("1 g").assertDoesNotExist()
+        compose.onNodeWithText("Name").performTextReplacement("123")
+        compose.onNodeWithText("Name").assert(wrong)
+        compose.onNodeWithText("Enter an item name.").assertExists()
+        compose.onNodeWithText("Quantity").assert(wrong.not())
+        compose.onNodeWithText("Name").performTextReplacement("Flour")
+        compose.onNodeWithText("Quantity").performTextReplacement("0")
+        compose.onNodeWithText("Quantity").assert(wrong)
+        compose.onNodeWithText("Name").assert(wrong.not())
+        compose.onNodeWithText("Use a number above 0, or leave it empty.").assertExists()
+        compose.onNodeWithText("Save").assertIsNotEnabled()
+    }
+
+    @Test fun `a number of servings that cannot be used says so`() {
+        open(RecipeUiState(result = review("4")))
+        compose.onNodeWithText("Change servings").performScrollTo().performClick()
+        compose.onNodeWithText("Servings to prepare").assert(wrong.not()).performTextReplacement("20000")
+        compose.onNodeWithText("Use a number above 0, up to 10000.").assertExists()
+    }
 }

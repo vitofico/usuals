@@ -61,6 +61,8 @@
     <string name="recipe_select_none">Deseleziona tutto</string>
     <string name="recipe_scale_hint">Cambiano solo le quantità esplicite. Le righe originali restano visibili e le misure ambigue invariate.</string>
     <string name="recipe_target_servings">Porzioni da preparare</string>
+    <string name="recipe_quantity_invalid">Usa un numero maggiore di 0, oppure lascia vuoto.</string>
+    <string name="recipe_servings_invalid">Usa un numero maggiore di 0, fino a %1$s.</string>
     <plurals name="recipe_truncated">
         <item quantity="one">Mostrato %1$d ingrediente revisionato su %2$d righe originali. Continua manualmente per gli altri.</item>
         <item quantity="many">Mostrati %1$d ingredienti revisionati su %2$d righe originali. Continua manualmente per gli altri.</item>

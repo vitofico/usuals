@@ -1580,15 +1580,16 @@ private fun ListHistoryDialogs(state: ListUiState, actions: ListActions) {
     }
     if (state.historyError) {
         AlertDialog(onDismissRequest = actions.onDismissHistoryError,
-            text = { Text(stringResource(when (state.listProblem) {
-                ListProblem.UNDO -> R.string.undo_not_available
-                ListProblem.REMOVAL -> R.string.removal_uncertain
-                ListProblem.PREFERENCES -> R.string.shopping_save_failed
-                ListProblem.ITEM_CHANGED -> R.string.edit_item_changed
-                ListProblem.ITEM_GONE -> R.string.edit_item_gone
-                ListProblem.NOTHING_FINISHED -> R.string.finish_shop_nothing
-                null -> R.string.history_failed
-            })) },
+            text = { Text(when (state.listProblem) {
+                ListProblem.UNDO -> stringResource(R.string.undo_not_available)
+                ListProblem.REMOVAL -> stringResource(R.string.removal_uncertain)
+                ListProblem.PREFERENCES -> stringResource(R.string.shopping_save_failed)
+                ListProblem.FAVORITES_FULL -> stringResource(R.string.shopping_favorites_full, io.theficos.usuals.ui.shopping.MAX_FAVORITES)
+                ListProblem.ITEM_CHANGED -> stringResource(R.string.edit_item_changed)
+                ListProblem.ITEM_GONE -> stringResource(R.string.edit_item_gone)
+                ListProblem.NOTHING_FINISHED -> stringResource(R.string.finish_shop_nothing)
+                null -> stringResource(R.string.history_failed)
+            }) },
             confirmButton = { TextButton(onClick = actions.onDismissHistoryError) { Text(stringResource(R.string.history_dismiss)) } },
         )
     }

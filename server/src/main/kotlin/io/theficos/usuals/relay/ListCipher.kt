@@ -45,7 +45,7 @@ class ListCipher(private val key: ByteArray) {
             .forEach { (invitation, sealed) -> check(runCatching { openMail(invitation, sealed) }.isSuccess) { "list_key_mismatch" } }
     }
     /** Re-encrypts every stored list under [next] in one transaction; run it with traffic stopped. */
-    fun rewrap(db: Database, next: ListCipher) = db.transaction { c ->
+    fun rewrap(db: Database, next: ListCipher) = db.maintenance { c ->
         c.query("SELECT id FROM list WHERE projection IS NOT NULL ORDER BY id FOR UPDATE") { it.getObject(1).toString() }.forEach { list ->
             val sealed = c.query("SELECT projection FROM list WHERE id=?", id(list)) { it.getBytes(1) }.single()
             c.execute("UPDATE list SET projection=? WHERE id=?", next.seal(list, open(list, sealed)), id(list))
