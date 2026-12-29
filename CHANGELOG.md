@@ -1,5 +1,21 @@
 # Changelog
 
+## Amounts the way you say them, and fewer surprises
+
+- Say or type "a kilo and a half of potatoes", "1/2 kg flour" or "2x milk" in any
+  of the five languages. Fixed names such as "7 up" and "24/7" stay whole.
+- Closing a sheet with unsaved work asks first. Saving an edit keeps what other
+  people changed in the fields you left alone.
+- The browser can keep the screen awake while you shop, and a reload returns you
+  to the same shop. Actions confirmed on a slow connection run once and in order.
+- Backups that hold the same item twice restore. Failed scans, receipts, AI
+  requests and sign-ins say what went wrong and what to do next.
+- Screen reader labels, focus and small text are improved on both.
+- Self-hosted: update the server before the phones. Copy the new readiness
+  timeout, startup probe and backup retries from `deploy/k8s` if you keep your own
+  manifests. The startup probe restarts PostgreSQL once. A wrong setting now stops
+  the server and is named in the log. The database schema is unchanged.
+
 ## Faster opening and lighter lists
 
 - The browser app opens with far less data. Files are compressed, reused between
