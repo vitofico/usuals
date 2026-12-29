@@ -249,11 +249,6 @@ main[data-view="list"] .topbar { display: none; }
   letter-spacing: -1.5px;
   margin: 0 0 16px;
 }
-.hero h1 em,
-.welcome h1 em {
-  color: var(--primary);
-  font-weight: normal;
-}
 .lede {
   font-size: 15px;
   line-height: 1.7;
@@ -659,9 +654,6 @@ textarea.field {
   background: var(--champagne);
   color: var(--gold);
   white-space: nowrap;
-}
-.muted {
-  color: var(--muted);
 }
 .warning-box {
   background: var(--champagne);
