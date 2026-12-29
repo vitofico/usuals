@@ -175,6 +175,12 @@ class RelayIntegrationTest {
             } finally { held.forEach { it.cancel(null) }; senders.forEach { it.cancelAndJoin() } }
         }
     }
+    @Test fun aServerOnHttpsTellsBrowsersToKeepUsingItAndALocalOneDoesNot() {
+        for ((web, expected) in listOf(f.web to "max-age=31536000", WebIdentity(WebIdentityConfig("http://localhost:8080", null, true), db, f.auth) to null)) testApplication {
+            application { relayModule(f.relay, webIdentity = web) }
+            for (path in listOf("/", "/auth/config", "/api/me")) assertThat(client.get(path).headers["Strict-Transport-Security"]).isEqualTo(expected)
+        }
+    }
     @Test fun operatorMetricsArePrivateAggregateAndReportErrorsWithoutRoutingLabels() = testApplication {
         val operations = RelayMetrics(db)
         val account = f.account("Synthetic")

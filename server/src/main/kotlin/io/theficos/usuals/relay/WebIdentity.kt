@@ -166,14 +166,26 @@ class WebIdentity internal constructor(
     }
     internal fun update(caller: WebCaller, target: String, update: WebUserUpdate): WebUser = db.transaction { c ->
         expect(current(c, caller).user.admin, "forbidden", 403)
+        if (update.disabled) {
+            c.query("SELECT pg_advisory_xact_lock(740520261018)") { Unit }
+            // Another administrator may have disabled this one while it waited. Otherwise the caller remains, unless it is the target.
+            current(c, caller)
+            if (id(target) == id(caller.user.id)) expect(otherAdministrator(c, caller.user.id), "last_administrator", 409)
+        }
         expect(c.execute("UPDATE web_user SET disabled=? WHERE id=? AND (issuer=? OR issuer=?)", update.disabled, id(target), config.oidc?.issuer ?: "", if (config.localEnabled) WebIdentityConfig.LOCAL_ISSUER else "") == 1, "not_found", 404)
         if (update.disabled) {
             c.execute("UPDATE web_session SET revoked=true WHERE user_id=?", id(target))
             c.execute("UPDATE native_session SET revoked=true WHERE user_id=?", id(target))
-        c.execute("DELETE FROM connection_ticket WHERE user_id=?", id(target))
+            c.execute("DELETE FROM connection_ticket WHERE user_id=?", id(target))
         }
         c.query("SELECT ${userColumns()} FROM web_user WHERE id=?", id(target), read = ::user).single()
     }
+    /** A configured subject without an account yet can still sign in as administrator. */
+    private fun otherAdministrator(c: Connection, except: String) =
+        config.localEnabled && c.query("SELECT 1 FROM web_user WHERE issuer=? AND local_admin AND NOT disabled AND id<>? LIMIT 1", WebIdentityConfig.LOCAL_ISSUER, id(except)) { true }.isNotEmpty() ||
+            config.oidc?.let { oidc -> oidc.adminSubjects.any { subject ->
+                c.query("SELECT 1 FROM web_user WHERE issuer=? AND subject=? AND (disabled OR id=?)", oidc.issuer, subject, id(except)) { true }.isEmpty()
+            } } == true
     internal fun revokeUser(caller: WebCaller, target: String) = db.transaction { c ->
         expect(current(c, caller).user.admin, "forbidden", 403)
         expect(c.query("SELECT issuer FROM web_user WHERE id=? FOR UPDATE", id(target)) { config.accepts(it.getString(1)) }.singleOrNull() == true, "not_found", 404)

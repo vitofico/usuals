@@ -185,7 +185,8 @@ the matching earlier image.
 ## Operations and deletion
 
 The public port exposes `/healthz` and DB-aware `/readyz`. Private port 9090
-exposes aggregate `/metrics` only, with no Service/Ingress/allow rule. Use an
+exposes aggregate `/metrics` only, with no Service/Ingress/allow rule. After a
+rollout or rollback, `usuals_build_info` names the source commit that is running. Use an
 authorized port-forward or explicitly reviewed monitoring rule. Counters include
 request errors/duration buckets, active and waiting requests, JDBC pool occupancy
 (`usuals_jdbc_connections`, `usuals_jdbc_waiting`), heap (`usuals_heap_used_bytes`,

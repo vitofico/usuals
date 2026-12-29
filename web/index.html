@@ -28,11 +28,11 @@
           data-i18n-label="navigation"
         >
           <button type="button" class="nav-button active" data-view="list">
-            <span class="nav-icon">✓</span
+            <span class="nav-icon" aria-hidden="true">✓</span
             ><span data-i18n="lists">Lists</span>
           </button>
           <button type="button" class="nav-button" data-view="account">
-            <span class="nav-icon">○</span
+            <span class="nav-icon" aria-hidden="true">○</span
             ><span data-i18n="account">Account</span>
           </button>
         </nav>
@@ -74,6 +74,7 @@
         </footer>
       </main>
     </div>
+    <div id="announcement" class="visually-hidden" role="status"></div>
     <dialog id="dialog"><div id="dialog-content"></div></dialog>
   </body>
 </html>

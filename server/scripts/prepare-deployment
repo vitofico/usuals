@@ -172,7 +172,7 @@ def prepare(args):
             subprocess.run([str(ROOT/'scripts/dgradle'),'-p','server','installDist','--no-watch-fs'],cwd=ROOT,stdout=log,stderr=subprocess.STDOUT,check=True)
             subprocess.run([str(ROOT/'server/scripts/check-manifests')],stdout=log,stderr=subprocess.STDOUT,check=True)
             temporary_tag = 'usuals-relay:bundle-' + commit[:12]
-            subprocess.run(['docker','build','--pull=false','--network=none','--platform','linux/amd64','-f',str(ROOT/'server/Dockerfile'),'-t',temporary_tag,str(ROOT/'server/build/install/usuals-relay')],stdout=log,stderr=subprocess.STDOUT,check=True)
+            subprocess.run(['docker','build','--pull=false','--network=none','--platform','linux/amd64','--build-arg','USUALS_BUILD='+commit,'-f',str(ROOT/'server/Dockerfile'),'-t',temporary_tag,str(ROOT/'server/build/install/usuals-relay')],stdout=log,stderr=subprocess.STDOUT,check=True)
         relay = json.loads(run(['docker','image','inspect','--platform','linux/amd64',temporary_tag]))[0]
         relay_manifest = platform_manifest(relay)
         image_id = relay['Id']

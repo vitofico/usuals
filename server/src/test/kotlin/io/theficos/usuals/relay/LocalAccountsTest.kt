@@ -98,6 +98,18 @@ class LocalAccountsTest {
         val stale = web.localChallenge("challenge"); now += 300000
         denied("forbidden") { localLogin(LocalLoginRequest("operator", password), stale.browserToken, f.origin, stale.result.csrfToken, "login") }
     }
+    @Test fun administratorsCannotAllBeDisabledEvenByEachOtherAtOnce() {
+        val first = caller(activate("operator", setup()))
+        denied("last_administrator") { web.update(first, first.user.id, WebUserUpdate(true)) }
+        val second = caller(activate("second", setup("second")))
+        val outcomes = runBlocking {
+            listOf(first to second, second to first).map { (from, target) ->
+                async(Dispatchers.IO) { runCatching { web.update(from, target.user.id, WebUserUpdate(true)) } }
+            }.awaitAll()
+        }
+        assertThat(outcomes.count { it.isSuccess }).isEqualTo(1)
+        assertThat((outcomes.single { it.isFailure }.exceptionOrNull() as RelayError).code).isEqualTo("unauthenticated")
+    }
     @Test fun administratorInviteAndResetCannotPromoteMergeOrResurrectAccounts() {
         val administrator = activate("operator", setup())
         val invited = web.localCreate(caller(administrator), LocalCreateRequest("member", "Synthetic Member"))

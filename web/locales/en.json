@@ -595,5 +595,11 @@
   "signInCancelled": "Sign-in was cancelled.",
   "signInExpired": "This sign-in took too long or could not be confirmed. Try again.",
   "signInUnavailable": "Signing in is not possible right now. Try again in a moment.",
-  "username_taken": "This username is already taken. Choose another one."
+  "username_taken": "This username is already taken. Choose another one.",
+  "retry": "Try again",
+  "showPassword": "Show password",
+  "currentPasswordWrong": "The current password is not correct. Try again.",
+  "copySelected": "Copy the selected text.",
+  "checkFailedNamed": "{name}: the check could not be saved. Try again.",
+  "last_administrator": "The last administrator cannot be disabled. Enable or create another one first."
 }

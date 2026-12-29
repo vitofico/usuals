@@ -6,5 +6,8 @@ WORKDIR /opt/usuals
 COPY --chmod=755 ./ ./
 USER 10001:10001
 ENV JAVA_OPTS="-Xms64m -Xmx256m -XX:MaxDirectMemorySize=32m -XX:MaxMetaspaceSize=80m -XX:ReservedCodeCacheSize=32m -Xss512k -XX:ActiveProcessorCount=2 -XX:+ExitOnOutOfMemoryError"
+# Names this build in the private metrics. Last, so another name rebuilds nothing above it.
+ARG USUALS_BUILD=
+ENV USUALS_BUILD=$USUALS_BUILD
 EXPOSE 8080
 ENTRYPOINT ["/opt/usuals/bin/usuals-relay"]

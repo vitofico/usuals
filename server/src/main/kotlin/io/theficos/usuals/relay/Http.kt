@@ -120,6 +120,10 @@ fun Application.relayModule(relay: Relay, operations: RelayMetrics = RelayMetric
         operations.payload(bytes.size)
         respondBytes(bytes, ContentType.Application.Json, status())
     }
+    // Only this host: the operator's other subdomains are not this server's to decide about.
+    if (webIdentity?.config?.secureCookies == true) intercept(ApplicationCallPipeline.Plugins) {
+        call.response.headers.append(HttpHeaders.StrictTransportSecurity, "max-age=31536000")
+    }
     routing {
         webAssets(browserModels)
         get("/healthz") { call.respondText("ok") }

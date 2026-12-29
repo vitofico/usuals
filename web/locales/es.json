@@ -595,5 +595,11 @@
   "signInCancelled": "Se canceló el inicio de sesión.",
   "signInExpired": "Este inicio de sesión tardó demasiado o no se pudo confirmar. Vuelve a intentarlo.",
   "signInUnavailable": "Ahora no es posible iniciar sesión. Vuelve a intentarlo en un momento.",
-  "username_taken": "Este nombre de usuario ya está en uso. Elige otro."
+  "username_taken": "Este nombre de usuario ya está en uso. Elige otro.",
+  "retry": "Reintentar",
+  "showPassword": "Mostrar contraseña",
+  "currentPasswordWrong": "La contraseña actual no es correcta. Inténtalo de nuevo.",
+  "copySelected": "Copia el texto seleccionado.",
+  "checkFailedNamed": "{name}: no se pudo guardar la marca. Inténtalo de nuevo.",
+  "last_administrator": "No se puede deshabilitar la última cuenta de administrador. Habilita o crea otra primero."
 }

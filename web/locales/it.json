@@ -595,5 +595,11 @@
   "signInCancelled": "L’accesso è stato annullato.",
   "signInExpired": "Questo accesso ha richiesto troppo tempo o non è stato confermato. Riprova.",
   "signInUnavailable": "Al momento non è possibile accedere. Riprova tra poco.",
-  "username_taken": "Questo nome utente è già in uso. Scegline un altro."
+  "username_taken": "Questo nome utente è già in uso. Scegline un altro.",
+  "retry": "Riprova",
+  "showPassword": "Mostra password",
+  "currentPasswordWrong": "La password attuale non è corretta. Riprova.",
+  "copySelected": "Copia il testo selezionato.",
+  "checkFailedNamed": "{name}: impossibile salvare la spunta. Riprova.",
+  "last_administrator": "L’ultimo account amministratore non può essere disabilitato. Prima abilitane o creane un altro."
 }

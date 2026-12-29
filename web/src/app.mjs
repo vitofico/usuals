@@ -11,7 +11,7 @@ import { ListStore, ListFeed, ListsApi, access, archivedAction, arrange, problem
 import { rows as listRows, isChecked, intent, canonical, check, edit, rename, finish, undo, decimal } from "./intents.mjs";
 import { normalize } from "./identity.mjs";
 import { listColors, listColor, colorChange } from "./list-colors.mjs";
-import { DAY, itemKey, preferenceKey, preferenceKeys, historyTrips, reviewCandidates, addAgain, unchangedRow, guardedRemoval, ShoppingChoices, localShoppingRecords } from "./shopping.mjs";
+import { DAY, itemKey, preferenceKey, preferenceKeys, historyTrips, reviewCandidates, addAgain, unchangedRow, guardedRemoval, suggestionNames, ShoppingChoices, localShoppingRecords } from "./shopping.mjs";
 import { deleteShopDialog } from "./history-delete.mjs";
 import { shoppingStatsSection } from "./shopping-stats.mjs";
 import { palettes, readPalette, writePalette, backgroundStyles, readBackgroundStyle, writeBackgroundStyle, readCompactMode, writeCompactMode } from "./appearance.mjs";
@@ -141,10 +141,15 @@ const brandCollage = (kind = "", artwork = null) => el("div", {
   ...["secondary", "tertiary", "paper", "primary"].map((role) => el("span", { class: `collage-${role}` })));
 const loadingAppearance = () => el("div", { class: "loading-appearance", role: "status" },
   brandCollage("loading-collage"), paragraph("loading", "helper"));
-/** `action` is an optional [label, handler] pair, such as Undo. */
+/**
+ * `action` is an optional [label, handler] pair, such as Undo. An open dialog covers the page and makes it inert,
+ * so the notice moves into it, and closeDialog returns it.
+ */
 function notice(key, error = false, values = {}, action = null) {
-  const node = $("notice");
-  node.replaceChildren(t(key, values), ...(action ? [" ", button(action[0], action[1], "text-button")] : []));
+  const node = $("notice"), dialog = $("dialog");
+  if (dialog.open) dialog.prepend(node);
+  node.replaceChildren(t(key, values), ...(action ? [" ", button(action[0], action[1], "text-button")] : []),
+    " ", button(t("notificationDismiss"), clearNotice, "text-button"));
   node.classList.toggle("error", error);
   node.hidden = false;
 }
@@ -162,6 +167,7 @@ function failure(error) {
 async function act(action, { rerender = true } = {}) {
   if (busy) return;
   busy = true;
+  if ($("notice").parentElement === $("dialog")) clearNotice();
   const own = generation;
   try {
     await action();
@@ -259,6 +265,7 @@ function closeDialog(restoreFocus = true) {
   cleanup?.();
   $("dialog").close();
   $("dialog-content").replaceChildren();
+  if ($("notice").parentElement === $("dialog")) document.querySelector(".topbar").after($("notice"));
   if (restoreFocus) {
     const fallback = screen === "lists" && captureInput.isConnected ? captureInput : document.querySelector(".nav-button.active");
     dialogFocus.restore(fallback, selected);
@@ -448,6 +455,7 @@ async function languageDialog() {
           await localeLoad(code, active);
           if (!active()) return;
           try { localStorage.setItem("usuals-language", code); } catch {}
+          clearNotice();
           closeDialog();
           await render();
         } catch (e) { if (active()) failure(e); }
@@ -555,10 +563,10 @@ async function render() {
     if (n.dataset.view === view) n.setAttribute("aria-current", "page");
     else n.removeAttribute("aria-current");
   }
-  let adminButton = document.querySelector('[data-view="admin"]');
+  let adminButton = document.querySelector('.nav-button[data-view="admin"]');
   if (account?.user.admin && !adminButton) {
-    adminButton = el("button", { type: "button", class: "nav-button", "data-view": "admin", "data-i18n": "admin" },
-      el("span", { class: "nav-icon" }, "✧"), t("admin"));
+    adminButton = el("button", { type: "button", class: "nav-button", "data-view": "admin" },
+      el("span", { class: "nav-icon", "aria-hidden": "true" }, "✧"), el("span", { "data-i18n": "admin" }, t("admin")));
     $("navigation").append(adminButton);
   }
   if (!account?.user.admin) adminButton?.remove();
@@ -868,14 +876,18 @@ function listPickerDialog() {
     archivedArea(archived),
     el("div", { class: "button-row" }, button(t("close"), closeDialog), button(t("newList"), newListDialog, "primary"))));
 }
-/** Shows what the server recorded for this change: a conflict or a rejection, in the projection's own terms. */
-function report(reply) {
-  const issue = problem(reply);
-  if (issue) notice(dictionary[issue] ? issue : "conflict_stale", true);
-  else clearNotice();
+/**
+ * Shows what the server recorded for this change: a conflict or a rejection, in the projection's own terms.
+ * `line` is the error text of the form that sent it: while that is open it says so there, instead of a notice.
+ */
+function report(reply, line = null) {
+  const issue = problem(reply), key = dictionary[issue] ? issue : "conflict_stale";
+  if (!issue) clearNotice();
+  else if (line?.isConnected) line.textContent = t(key);
+  else notice(key, true);
   return reply;
 }
-const change = async (listId, kind, payload) => report(await lists.apply(listId, kind, payload));
+const change = async (listId, kind, payload, line = null) => report(await lists.apply(listId, kind, payload), line);
 function storeFilter(listId, items) {
   const stores = [...new Set(items.map((row) => row.facts.store).filter(Boolean))].sort((a, b) => a.localeCompare(b, locale));
   if (!stores.length && !storeFilters.get(listId)) return null;
@@ -985,7 +997,7 @@ function historyDialog(listId, query = "", target = null) {
                 const info = await api("/v1/capabilities", { status: [200, 404] });
                 if (!info.historyDeletion) return "unsupported";
                 requireThat(current(), "not_found");
-                const reply = await change(listId, "delete_trip", { tripId: trip.id });
+                const reply = await lists.apply(listId, "delete_trip", { tripId: trip.id });
                 return problem(reply) ? "failed" : "deleted";
               } }), "danger", { id: `trip-delete-${trip.id}` })));
       }
@@ -1075,6 +1087,11 @@ function reviewDialog(listId, resume = null) {
       (target && !target.disabled ? target : $("review-back"))?.focus({ preventScroll: true });
     }
   }
+  async function send(kind, payload) {
+    const reply = await lists.apply(listId, kind, payload);
+    // While it is open, this dialog explains a problem itself.
+    return active && problem(reply) ? reply : report(reply);
+  }
   async function run(action, option) {
     if (busy || session.busy) return;
     const candidate = queue[session.cursor];
@@ -1091,7 +1108,7 @@ function reviewDialog(listId, resume = null) {
           if (last.row) {
             const row = unchangedRow(current.projection, last.row);
             if (!row) { session.last = null; session.problem = "reviewUndoChanged"; return; }
-            const reply = await change(listId, "delete", guardedRemoval(row, Date.now()));
+            const reply = await send("delete", guardedRemoval(row, Date.now()));
             if (problem(reply)) { session.last = null; session.problem = "reviewUndoChanged"; return; }
             session.added--;
           }
@@ -1116,7 +1133,7 @@ function reviewDialog(listId, resume = null) {
             const [payload] = addAgain(current.projection,
               [{ name: fresh.name, key: fresh.key, gtin: fresh.gtin, ...option }], Date.now(), true);
             if (!payload) return;
-            const reply = await change(listId, supportsPack ? "pack" : "reuse", { ...payload, fromSuggestion: true });
+            const reply = await send(supportsPack ? "pack" : "reuse", { ...payload, fromSuggestion: true });
             const issue = problem(reply);
             if (issue) { session.problem = dictionary[issue] ? issue : "serverUnavailable"; return; }
             const row = reply.list.projection.rows[payload.proposedId];
@@ -1127,7 +1144,7 @@ function reviewDialog(listId, resume = null) {
         }
       } catch (error) {
         session.problem = dictionary[error?.code] ? error.code : "serverUnavailable";
-        throw error;
+        if (!active || error?.code === "unauthenticated") throw error;
       } finally {
         session.busy = false; draw();
         if (active && actionFocus) ($(actionFocus) ?? $("review-back"))?.focus({ preventScroll: true });
@@ -1197,8 +1214,8 @@ function favoritesDialog(listId) {
   function filter() {
     if (!hidden.open) { matches.replaceChildren(); return; }
     const query = normalize(input.value);
-    matches.replaceChildren(...[...suggestions].filter(([, names]) => names.some(name => name.includes(query)))
-      .map(([key]) => button(t("restoreNamed", { name: key }), () => act(() => {
+    matches.replaceChildren(...[...suggestions].filter(([, { terms }]) => terms.some(term => term.includes(query)))
+      .map(([key, { name }]) => button(t("restoreNamed", { name }), () => act(() => {
         choices(listId).write(value => ({ ...value, muted: value.muted.filter(item => canonical(item, aliases) !== key) }));
         draw();
         if (hidden.isConnected) input.focus();
@@ -1209,12 +1226,10 @@ function favoritesDialog(listId) {
     const saved = choices(listId).read(), list = store.lists.get(listId);
     const editing = document.activeElement === input;
     aliases = list?.projection.aliases ?? {};
-    suggestions = new Map(saved.muted.map(item => {
-      const key = canonical(item, aliases);
-      return [key, [normalize(key)]];
-    }));
+    suggestions = new Map([...suggestionNames(list?.projection, saved.muted)]
+      .map(([key, name]) => [key, { name, terms: [normalize(key), normalize(name)] }]));
     if (suggestions.size) for (const alias of Object.keys(aliases))
-      suggestions.get(canonical(alias, aliases))?.push(normalize(alias));
+      suggestions.get(canonical(alias, aliases))?.terms.push(normalize(alias));
     const present = new Set(list ? listRows(list.projection).filter((row) => !isChecked(row)).map((row) => itemKey(row.facts, list.projection.aliases)) : []);
     replace(content, el("h2", { id: "dialog-heading" }, t("favoritesTitle")), paragraph("favoritesHelp", "helper"),
       ...(saved.favorites.length ? saved.favorites.map((item) => {
@@ -1262,7 +1277,7 @@ function shareTextDialog(listId) {
   };
   openDialog(el("div", {}, el("h2", {}, t("shareText")), scope, el("label", { class: "check-row" }, details, t("shareIncludeDetails")), field, status,
     el("div", { class: "button-row" }, button(t("close"), closeDialog), button(t("copyText"), copy),
-      ...(navigator.share ? [button(t("share"), async () => { try { await navigator.share({ title: listName(list), text: field.value }); } catch { status.textContent = t("copyManually"); field.focus(); field.select(); } })] : []),
+      ...(navigator.share ? [button(t("share"), async () => { try { await navigator.share({ title: listName(list), text: field.value }); } catch (error) { if (error?.name === "AbortError") return; status.textContent = t("copyManually"); field.focus(); field.select(); } })] : []),
       button(t("selectText"), () => { field.focus(); field.select(); }))));
 }
 function transferDialog(listId, row) {
@@ -1339,6 +1354,9 @@ function queueCheck(listId, row, checked) {
     if (own !== generation) return;
     if (screen === "lists" && selected === listId) renderLists();
     dialogRefresh?.();
+    // The row is drawn again, and in shopping mode it is one labelled button, so its own text is never announced.
+    if (checks.failed(listId, row.id)) $("announcement").textContent = t("checkFailedNamed", { name: row.facts.name });
+    else if (checks.pending(listId, row.id)) $("announcement").textContent = "";
   });
 }
 function itemNode(listId, row) {
@@ -1346,16 +1364,16 @@ function itemNode(listId, row) {
   const metadata = [row.facts.store, row.facts.note].filter(Boolean);
   const amount = row.facts.quantity == null ? "" : quantityText(row.facts);
   const label = t(checked ? "uncheckItem" : "checkItem", { name: row.facts.name });
-  const description = "details-" + row.id;
+  const description = "details-" + row.id, failed = checks.failed(listId, row.id) && "failed-" + row.id;
   const info = el("span", { class: "item-info" },
     el("span", { class: "item-name" }, displayName(row.facts.name)),
     metadata.length ? el("span", { class: "item-meta", id: description }, metadata.join(" · ")) : null,
-    checks.failed(listId, row.id) ? el("span", { class: "dialog-error", role: "status" }, t("checkFailed")) : null);
+    failed ? el("span", { class: "dialog-error", id: failed }, t("checkFailed")) : null);
   const badge = amount ? el("span", { class: "quantity-badge", id: "amount-" + row.id }, amount) : null;
   const shopping = shoppingModes.has(listId);
   const toggle = el("button", { type: "button", class: shopping ? "check row-check" : "check", role: "checkbox",
     id: "check-" + row.id, "aria-checked": checked, "aria-label": label,
-    "aria-describedby": [badge?.id, metadata.length && description].filter(Boolean).join(" ") || null,
+    "aria-describedby": [failed, badge?.id, metadata.length && description].filter(Boolean).join(" ") || null,
     disabled: pending || null, "aria-busy": pending, onclick: () => queueCheck(listId, row, !checked) },
     el("span", { class: "check-ring", "aria-hidden": "true" }, pending ? "…" : checked ? icon("check", 18) : null),
     shopping ? [info, badge].filter(Boolean) : []);
@@ -1425,8 +1443,8 @@ function editDialog(listId, row) {
               payload.aliasDelta = { [barcode]: changes.key };
               payload.expectedAliasRevision = projection.aliasRevision ?? null;
             }
-            const reply = await change(listId, "edit", payload);
-            if (problem(reply)) { error.textContent = t(problem(reply)); return; }
+            const reply = await change(listId, "edit", payload, error);
+            if (problem(reply)) return;
             row = reply.list.projection.rows[row.id];
             itemSaved = true;
           }
@@ -1440,13 +1458,13 @@ function editDialog(listId, row) {
           if (category.value !== savedCategory) shared.category = category.value || null;
           if (Object.keys(shared).length) {
             const expected = savedRevisions.get(key) ?? projection.preferences?.[key]?.revision ?? null;
-            const reply = await change(listId, "preference", { key, expected, changes: shared });
-            if (problem(reply)) { error.textContent = t(itemSaved ? "editPartial" : problem(reply)); return; }
+            const reply = await change(listId, "preference", { key, expected, changes: shared }, error);
+            if (problem(reply)) { if (itemSaved) error.textContent = t("editPartial"); return; }
             savedRevisions.set(key, reply.list.projection.preferences?.[key]?.revision);
           }
           if (moveRepeat && key !== prefKey) {
             const cleared = await change(listId, "preference", { key: prefKey, expected: preference.revision ?? null,
-              changes: { repeatEveryDays: null } });
+              changes: { repeatEveryDays: null } }, error);
             if (problem(cleared)) { error.textContent = t("editPartial"); return; }
           }
           if (form.isConnected) {
@@ -1479,7 +1497,7 @@ function editDialog(listId, row) {
   el("details", { class: "edit-actions" }, el("summary", {}, t("quietItemActions")),
     button(t("favoriteSave"), savedAction(() => act(() => {
       try { saveFavorite(listId, row); }
-      catch (issue) { error.textContent = t(issue.code ?? "invalid"); throw issue; }
+      catch (issue) { error.textContent = t(issue.code ?? "invalid"); }
     }))),
     button(t("transferTitle"), savedAction(() => transferDialog(listId, row))),
     button(t("remove"), () => messageDialog("quietRemoveItemTitle", "quietRemoveItemHelp",
@@ -1636,9 +1654,9 @@ function openImport(listId) {
     const sendImport = importSender({ lists, listId, projection, occasionPacks: instance.occasionPacks === true });
     importDialog({ el, button, t, quantityText, paused: () => pausedKeys(listId), openDialog, closeDialog, dialog: $("dialog"), packs, origins: modelConfig.origins,
       server: instance.ai ? { csrf: account.csrfToken } : null, projection,
-      capture: async (items, progress) => report(await sendImport(items, progress)),
-      setTotal: async payload => !problem(await change(listId, "edit", payload)),
-      valid: () => projection() !== null, finished: () => render() });
+      capture: sendImport,
+      setTotal: async payload => !problem(await lists.apply(listId, "edit", payload)),
+      valid: () => projection() !== null, finished: () => { clearNotice(); return render(); } });
   }, { rerender: false });
 }
 function variantDialog(listId) {
@@ -1838,8 +1856,12 @@ async function renderConnectionApproval(own, id) {
   const compare = el("input", { type: "checkbox", required: true });
   $("content").replaceChildren(title("connectionTitle", "connectionCompare"),
     el("form", { class: "paper panel-body", onsubmit: event => { event.preventDefault(); act(async () => {
-      requireThat(compare.checked && Date.now() < ticket.expiresAt);
-      await api("/api/connect/" + id + "/approve", { method: "POST", csrf: account.csrfToken });
+      requireThat(compare.checked);
+      try { await api("/api/connect/" + id + "/approve", { method: "POST", csrf: account.csrfToken }); }
+      catch (error) {
+        if (error.code !== "not_found") throw error;
+        clearConnectionRequest(); notice("connectExpired", true); return;
+      }
       clearConnectionRequest(); connectionDone = true;
     }); } }, el("p", { class: "server-address" }, location.origin),
       el("p", { class: "pair-code", "aria-label": t("connectionCodeLabel") }, spaced(connectionCode(ticket.fingerprint))),
@@ -1870,21 +1892,20 @@ async function connectPhoneDialog() {
   const again = button(t("connectNewCode"), () => { closeDialog(); act(connectPhoneDialog, { rerender: false }); });
   again.hidden = true;
   let closed = false, polling = false;
-  const stop = () => { closed = true; clearInterval(poller); clearTimeout(expiry); qr.remove(); };
+  const stop = () => { closed = true; clearInterval(poller); qr.remove(); };
   const end = (key, retry = false) => { stop(); status.textContent = t(key); again.hidden = !retry; };
   const poll = async () => {
     if (closed || polling) return;
-    if (Date.now() >= offer.expiresAt) { end("connectExpired", true); return; }
     polling = true;
     try {
       const found = await api("/api/connect/offers/" + offer.id).catch(e => { if (e.code === "not_found") return null; throw e; });
       if (closed) return;
       if (found?.ticket) end("connectionApproved");
-      else if (!found || Date.now() >= offer.expiresAt) end("connectExpired", true);
+      // Only the server knows when the code ends: this device's clock may be wrong.
+      else if (!found) end("connectExpired", true);
     } catch { if (!closed) status.textContent = t("connectTrouble"); } finally { polling = false; }
   };
   const poller = setInterval(poll, 2000);
-  const expiry = setTimeout(() => end("connectExpired", true), Math.max(0, offer.expiresAt - Date.now()));
   const heading = el("h2", { tabindex: -1 }, t("connectionAddPhone"));
   openDialog(el("div", { class: "pair-device" }, heading, paragraph("connectPhoneIntro"),
     el("p", { class: "server-address" }, location.origin),
@@ -1916,8 +1937,7 @@ async function serverSettingsDialog() {
     button(t("serverAiDefault"), () => act(async () => { await api("/v1/ai/settings", { method: "POST", csrf: account.csrfToken, body: {} }); closeDialog(); })),
     el("label", { class: "label" }, t("serverAiPersonal"), key), paragraph("serverAiKeyHelp", "helper"),
     ...settings.profiles.map(p => button(p.label + " · " + p.model, () => act(async () => {
-      const draft = key.value; key.value = "";
-      await api("/v1/ai/settings", { method: "POST", csrf: account.csrfToken, body: { profile: p.id, ...(draft ? { key: draft } : {}) } }); closeDialog();
+      await api("/v1/ai/settings", { method: "POST", csrf: account.csrfToken, body: { profile: p.id, ...(key.value ? { key: key.value } : {}) } }); closeDialog();
     }))));
   openDialog(el("div", {}, el("h2", {}, t("serverAiTitle")),
     selected ? el("section", {}, paragraph("serverAiConfigured"), el("p", {}, selected.label),
@@ -2058,6 +2078,12 @@ $("dialog").addEventListener("cancel", (event) => {
   event.preventDefault();
   if (tutorialActive) finishTutorial();
   else dialogCancellation.invoke(closeDialog);
+});
+// Chrome closes a dialog on the next Escape after a refused one, without asking again.
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || event.isComposing || !$("dialog").open || !dialogCancellation.handler) return;
+  event.preventDefault();
+  dialogCancellation.invoke(closeDialog);
 });
 $("preferences").addEventListener("click", preferencesDialog);
 async function bootstrap() {

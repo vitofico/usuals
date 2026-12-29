@@ -13,12 +13,14 @@ data class StorageSample(val databaseBytes: Long, val listBytes: Long, val queue
 
 class RelayMetrics(private val db: Database,
     private val clock: () -> Long = System::nanoTime,
+    build: String? = null,
     private val storageProbe: () -> StorageSample = { db.transaction { c ->
         c.query("SELECT pg_database_size(current_database()),coalesce((SELECT sum(octet_length(projection)) FROM list),0),(SELECT count(*) FROM email_invitation WHERE delivery='queued')") {
             StorageSample(it.getLong(1), it.getLong(2), it.getLong(3))
         }.single()
     } },
 ) {
+    private val build = build?.takeIf { Regex("[A-Za-z0-9._+-]{1,100}").matches(it) } ?: "unknown"
     val active = AtomicLong()
     /** Idle feed waits only, after the initial read releases its request slot. */
     val waiting = AtomicLong()
@@ -55,6 +57,7 @@ class RelayMetrics(private val db: Database,
         if (status >= 500) serverErrors.incrementAndGet()
     }
     fun render(): String = buildString {
+        appendLine("usuals_build_info{version=\"$build\"} 1")
         appendLine("usuals_requests_total ${requests.count.get()}")
         appendLine("usuals_request_client_errors_total ${clientErrors.get()}")
         appendLine("usuals_request_server_errors_total ${serverErrors.get()}")

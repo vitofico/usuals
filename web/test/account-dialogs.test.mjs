@@ -3,24 +3,31 @@ import assert from "node:assert/strict";
 import { accountDialogs } from "../src/account-dialogs.mjs";
 import { requireThat } from "../src/wire.mjs";
 
-function fixture(transport) {
-  let form, cleanup, generation = 1, loaded = 0, left = 0;
-  const el = (tag, attributes = {}, ...children) => ({ tag, ...attributes, children: children.flat(Infinity).filter(Boolean) });
-  const button = (label, onclick) => el("button", { onclick }, label);
+function fixture(transport, { load = async () => {} } = {}) {
+  let form, cleanup, cancel, generation = 1, loaded = 0;
+  const left = [], notices = [];
+  const el = (tag, attributes = {}, ...children) => ({ tag, ...attributes, children: children.flat(Infinity).filter(Boolean),
+    setAttribute(name, value) { this[name] = value; }, focus() {}, select() { this.selected = true; } });
+  const button = (label, onclick, kind, attributes) => el("button", { onclick, label, ...attributes }, label);
   const forms = accountDialogs({ el, button, t: key => key, paragraph: key => el("p", {}, key), api: transport,
-    openDialog: (content, dispose) => { cleanup?.(); form = content; cleanup = dispose; }, closeDialog: () => { cleanup?.(); },
-    getGeneration: () => generation, getAccount: () => ({ csrfToken: "csrf" }), getDictionary: () => ({}),
-    loadAccount: async () => { loaded++; }, leaveAccount: async () => { left++; generation++; },
-    render: async () => {}, clearNotice() {}, notice() {}, requireThat, date: String });
+    openDialog: (content, dispose, _refresh, escape) => { cleanup?.(); form = content; cleanup = dispose; cancel = escape; },
+    closeDialog: () => { const dispose = cleanup; cleanup = null; dispose?.(); },
+    getGeneration: () => generation, getAccount: () => ({ csrfToken: "csrf" }),
+    getDictionary: () => ({ currentPasswordWrong: "text", unauthenticated: "text" }),
+    loadAccount: async () => { loaded++; await load(); }, leaveAccount: async reason => { left.push(reason); generation++; },
+    render: async () => {}, clearNotice() { notices.length = 0; }, notice: (...values) => { notices.push(values); }, requireThat, date: String });
   const nodes = node => [node, ...(node.children ?? []).flatMap(child => typeof child === "object" ? nodes(child) : [])];
   return { ...forms, find: id => nodes(form).find(node => node.id === id),
-    submit: () => form.onsubmit({ preventDefault() {} }), close: () => cleanup?.(),
-    loaded: () => loaded, left: () => left };
+    labelled: label => nodes(form).find(node => node.label === label), role: role => nodes(form).find(node => node.role === role),
+    text: () => nodes(form).flatMap(node => (node.children ?? []).filter(child => typeof child === "string")).join(" "),
+    submit: () => form.onsubmit({ preventDefault() {} }), close: () => cleanup?.(), escape: () => cancel(), open: () => !!cleanup,
+    loaded: () => loaded, left, notices };
 }
 
 test("sign-in completes through the injected account lifecycle", async () => {
   const calls = [];
-  const ui = fixture(async path => { calls.push(path); return { expiresAt: Date.now() + 100000, csrfToken: "challenge" }; });
+  // The server decides when a challenge ends: this device's clock may be hours ahead.
+  const ui = fixture(async path => { calls.push(path); return { expiresAt: Date.now() - 1200000, csrfToken: "challenge" }; });
   ui.localAuthDialog();
   ui.find("local-username").value = "alice";
   ui.find("local-password").value = "test-password";
@@ -54,5 +61,92 @@ test("password change leaves the account only after successful response", async 
   await ui.submit();
   assert.equal(calls[0].path, "/auth/local/password");
   assert.equal(calls[0].options.body.newPassword, "a new long password");
-  assert.equal(ui.left(), 1);
+  assert.deepEqual(ui.left, [undefined]);
+});
+
+test("a username is sent without the space a phone keyboard adds", async () => {
+  const bodies = [];
+  const ui = fixture(async (path, options) => { if (options) bodies.push(options.body); return { csrfToken: "challenge", user: { username: "vito" }, setupToken: "secret" }; });
+  ui.localAuthDialog();
+  assert.equal(ui.find("local-username").autocapitalize, "none");
+  ui.find("local-username").value = "Vito ";
+  ui.find("local-password").value = " kept as typed ";
+  await ui.submit();
+  ui.localUserDialog();
+  ui.find("create-username").value = " vito";
+  ui.find("create-display-name").value = "Vito";
+  await ui.submit();
+  assert.deepEqual(bodies, [{ username: "Vito", password: " kept as typed " }, { username: "vito", displayName: "Vito" }]);
+});
+
+test("a typed password can be shown, keeps its value and is hidden again on submit", async () => {
+  const ui = fixture(async () => { throw Object.assign(new Error(), { code: "unavailable" }); });
+  ui.passwordDialog();
+  const toggle = ui.labelled("showPassword"), current = ui.find("current-account-password"), next = ui.find("new-account-password");
+  current.value = "old password"; next.value = "a new long password";
+  toggle.onclick();
+  assert.deepEqual([current.type, next.type, toggle["aria-pressed"]], ["text", "text", "true"]);
+  await ui.submit();
+  assert.deepEqual([current.type, next.type, toggle["aria-pressed"]], ["password", "password", "false"]);
+  assert.equal(next.value, "a new long password");
+});
+
+test("a failure after a successful sign-in is explained and only loading is tried again", async () => {
+  let broken = true;
+  const calls = [];
+  const ui = fixture(async path => { calls.push(path); return { csrfToken: "challenge" }; }, { load: async () => { if (broken) throw new Error("offline"); } });
+  ui.localAuthDialog();
+  ui.find("local-username").value = "alice";
+  ui.find("local-password").value = "test-password";
+  await ui.submit();
+  assert.equal(ui.open(), false);
+  const [[key, isError, , [label, retry]]] = ui.notices;
+  assert.deepEqual([key, isError, label], ["serverUnavailable", true, "retry"]);
+  broken = false;
+  await retry();
+  assert.deepEqual(ui.notices, []);
+  assert.equal(ui.loaded(), 2);
+  assert.equal(calls.filter(path => path === "/auth/local/login").length, 1);
+});
+
+test("a wrong current password is told apart from an ended sign-in", async () => {
+  let signedIn = true;
+  const refused = () => { throw Object.assign(new Error(), { code: "unauthenticated" }); };
+  const ui = fixture(async path => path === "/api/me" && signedIn ? {} : refused());
+  ui.passwordDialog();
+  ui.find("current-account-password").value = "mistyped";
+  ui.find("new-account-password").value = "a new long password";
+  await ui.submit();
+  assert.equal(ui.role("alert").textContent, "currentPasswordWrong");
+  assert.deepEqual(ui.left, []);
+  signedIn = false;
+  await ui.submit();
+  assert.deepEqual(ui.left, ["unauthenticated"]);
+});
+
+test("the one-use secret names its account and stays open until it is copied or closed", async t => {
+  const copied = [];
+  let allowed = false;
+  Object.defineProperty(navigator, "clipboard", { configurable: true,
+    value: { writeText: async text => { if (!allowed) throw new Error("denied"); copied.push(text); } } });
+  t.after(() => { delete navigator.clipboard; });
+  const ui = fixture(async () => {});
+  const show = () => ui.secretDialog({ user: { username: "member" }, setupToken: "one-use", expiresAt: 1 });
+  show();
+  assert.match(ui.text(), /member/);
+  assert.equal(ui.escape(), false);
+  await ui.labelled("copyText").onclick();
+  assert.equal(ui.find("one-use-secret").selected, true);
+  assert.equal(ui.role("status").textContent, "copySelected");
+  assert.equal(ui.escape(), false);
+  assert.equal(ui.open(), true);
+  allowed = true;
+  await ui.labelled("copyText").onclick();
+  assert.deepEqual(copied, ["one-use"]);
+  assert.equal(ui.role("status").textContent, "textCopied");
+  ui.escape();
+  assert.equal(ui.open(), false);
+  show();
+  ui.labelled("close").onclick();
+  assert.equal(ui.open(), false);
 });

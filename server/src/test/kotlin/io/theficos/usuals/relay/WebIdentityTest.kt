@@ -98,6 +98,20 @@ class WebIdentityTest {
         now += 30 * RelayFixture.DAY
         denied("unauthenticated") { web.me(fresh) }
     }
+    @Test fun theLastAdministratorCannotDisableThemselves() {
+        val administrator = login("admin-subject"); val self = web.me(administrator).user.id
+        denied("last_administrator") { web.update(caller(administrator), self, WebUserUpdate(true)) }
+        assertThat(web.me(administrator).user.disabled).isFalse()
+        // A configured administrator who never signed in still can, so this one may leave.
+        val both = provider.config(admins = setOf("admin-subject", "second-admin"))
+        web = WebIdentity(both, db, auth, OidcClient(both, provider.transport) { now }) { now }
+        assertThat(web.update(caller(administrator), self, WebUserUpdate(true)).disabled).isTrue()
+        val second = login("second-admin")
+        denied("last_administrator") { web.update(caller(second), web.me(second).user.id, WebUserUpdate(true)) }
+        web.update(caller(second), self, WebUserUpdate(false))
+        assertThat(web.update(caller(second), web.me(second).user.id, WebUserUpdate(true)).disabled).isTrue()
+        denied("last_administrator") { login("admin-subject").let { web.update(caller(it), self, WebUserUpdate(true)) } }
+    }
     @Test fun aTwentyFirstSignInRetiresTheLeastRecentlyUsedSession() {
         val oldest = login(); now += 60000
         val others = (1..19).map { login().also { now += 60000 } }

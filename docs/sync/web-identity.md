@@ -172,6 +172,8 @@ message delivery. Secrets stay out of URLs, browser history and query strings.
 Each replacement invalidates the previous setup secret, old password and all
 account sessions. Activation consumes the new secret atomically with setting
 the password and issuing a fresh session. Disabled accounts remain disabled.
+The last enabled administrator cannot disable their own account (409
+`last_administrator`).
 Changing a password requires the current password and signs out all sessions,
 including the initiating browser.
 

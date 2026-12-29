@@ -90,8 +90,9 @@ SHA-256 (`POST /api/connect/offers` with `{"secretHash": b64url}`). The QR encod
 `https://<origin>/connect#1.<b64url(offerId16 || secret32)>`, exactly 48 bytes
 after the version; the secret is zeroed after drawing. The dialog polls
 `GET /api/connect/offers/{id}` every 2 s and shows the phone as connected once a
-`ticket` appears; 404 or the offer's `expiresAt` ends it. The QR is generated
-locally, without uploads or an external service.
+`ticket` appears; 404 ends it. The browser never compares `expiresAt` with its own
+clock, which may be wrong. The QR is generated locally, without uploads or an
+external service.
 
 The served `/connect` page reads the fragment into memory, removes it from the
 address bar and offers **Open in Usuals** (`usuals://connect#<b64url(link)>`).

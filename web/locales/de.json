@@ -595,5 +595,11 @@
   "signInCancelled": "Die Anmeldung wurde abgebrochen.",
   "signInExpired": "Diese Anmeldung hat zu lange gedauert oder konnte nicht bestätigt werden. Versuche es erneut.",
   "signInUnavailable": "Die Anmeldung ist gerade nicht möglich. Versuche es gleich noch einmal.",
-  "username_taken": "Dieser Benutzername ist bereits vergeben. Wähle einen anderen."
+  "username_taken": "Dieser Benutzername ist bereits vergeben. Wähle einen anderen.",
+  "retry": "Erneut versuchen",
+  "showPassword": "Passwort anzeigen",
+  "currentPasswordWrong": "Das aktuelle Passwort ist nicht richtig. Versuche es erneut.",
+  "copySelected": "Kopiere den markierten Text.",
+  "checkFailedNamed": "{name}: Häkchen konnte nicht gespeichert werden. Erneut versuchen.",
+  "last_administrator": "Das letzte Administratorkonto kann nicht deaktiviert werden. Aktiviere oder erstelle zuerst ein anderes."
 }

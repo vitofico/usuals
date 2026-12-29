@@ -73,7 +73,7 @@ private fun launch(args: Array<String>) {
         // Lists are stored encrypted: the server does not start without the key that opens them.
         val cipher = ListCipher.fromEnvironment().also { it.check(db) }
         val relay = Relay(db, identity, auth, cipher)
-        val operations = RelayMetrics(db); val failures = FailureLog()
+        val operations = RelayMetrics(db, build = environment["USUALS_BUILD"]); val failures = FailureLog()
         val invitations = MailConfiguration.fromEnvironment(origin)?.let { mail ->
             require(identityConfig?.oidc != null) { "email_invitations_require_oidc" }
             Invitations(relay, identityConfig, SmtpInvitationMailer(mail), mail, operations, failures)

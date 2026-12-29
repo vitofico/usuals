@@ -595,5 +595,11 @@
   "signInCancelled": "La connexion a été annulée.",
   "signInExpired": "Cette connexion a pris trop de temps ou n’a pas pu être confirmée. Réessayez.",
   "signInUnavailable": "La connexion est impossible pour le moment. Réessayez dans un instant.",
-  "username_taken": "Cet identifiant est déjà utilisé. Choisissez-en un autre."
+  "username_taken": "Cet identifiant est déjà utilisé. Choisissez-en un autre.",
+  "retry": "Réessayer",
+  "showPassword": "Afficher le mot de passe",
+  "currentPasswordWrong": "Le mot de passe actuel est incorrect. Réessayez.",
+  "copySelected": "Copiez le texte sélectionné.",
+  "checkFailedNamed": "{name} : impossible d’enregistrer la coche. Réessayez.",
+  "last_administrator": "Le dernier compte administrateur ne peut pas être désactivé. Activez ou créez-en d’abord un autre."
 }

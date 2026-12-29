@@ -68,16 +68,18 @@ default, and the list routes exist only when one of them is enabled.
 | `USUALS_JDBC_URL` | Dedicated PostgreSQL JDBC URL |
 | `USUALS_DB_USER` | Dedicated database role |
 | `USUALS_DB_PASSWORD_FILE` | Read-only mounted password file |
-| `USUALS_ORIGIN` | Exact canonical public HTTPS origin |
+| `USUALS_ORIGIN` | Exact canonical public HTTPS origin. With HTTPS, browsers are told to refuse plain HTTP to this host for a year after each visit |
 | `USUALS_OPS_BIND` / `USUALS_OPS_PORT` | Private aggregate metrics listener, default 127.0.0.1:9090; never public ingress |
 | `USUALS_TRUSTED_PROXY_CIDRS` | Explicit immediate trusted ingress peer CIDRs; unset ignores forwarded headers |
+| `USUALS_BUILD` | Name of this build in `usuals_build_info`; the image sets it from the `USUALS_BUILD` build argument |
 | `PORT` | Listener port, default 8080 |
 | `USUALS_LOCAL_ONLY` | Explicit `true` permits HTTP loopback/emulator origins and binds loopback for local development |
 
 `USUALS_ORIGIN` is the only origin accepted on browser mutations. Reverse-proxy headers do
 not control it. Forwarded IP headers from untrusted peers are ignored. An explicitly configured
-trusted single ingress hop contributes only its final appended client address. Production TLS is
-terminated by the approved ingress; no public deployment is configured here.
+trusted single ingress hop contributes only its final appended client address. Per-client limits
+count an IPv6 /64 network as one client. Production TLS is terminated by the approved ingress; no
+public deployment is configured here.
 
 ## Guarantees and limits
 

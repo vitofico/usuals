@@ -10,6 +10,7 @@ class TrustedIngress(cidrs: List<String> = emptyList()) {
         require(bits in 1..address.size * 8)
         address to bits
     }.also { require(it.size <= 20) }
+    /** The key for per-client limits: an IPv4 address, or an IPv6 /64 network, since one client owns all addresses in it. */
     fun client(peer: String, forwarded: List<String>): String {
         val remote = address(peer) ?: return "unknown-peer"
         val trusted = networks.any { (network, bits) ->
@@ -20,14 +21,16 @@ class TrustedIngress(cidrs: List<String> = emptyList()) {
         }
         if (trusted && forwarded.size == 1 && forwarded.single().length <= 2048) {
             val hops = forwarded.single().split(',')
-            if (hops.size <= 16) address(hops.last().trim())?.let { return InetAddress.getByAddress(it).hostAddress }
+            if (hops.size <= 16) address(hops.last().trim())?.let { return limitKey(it) }
         }
-        return InetAddress.getByAddress(remote).hostAddress
+        return limitKey(remote)
     }
     companion object {
         fun fromEnvironment(environment: Map<String, String> = System.getenv()) = setting("USUALS_TRUSTED_PROXY_CIDRS") {
             TrustedIngress(environment["USUALS_TRUSTED_PROXY_CIDRS"]?.split(',')?.map(String::trim)?.filter(String::isNotEmpty).orEmpty())
         }
+        private fun limitKey(address: ByteArray) =
+            InetAddress.getByAddress(if (address.size == 16) address.copyOf(8).copyOf(16) else address).hostAddress
         private fun address(value: String): ByteArray? {
             if (value.length !in 2..45 || value.any { it !in "0123456789abcdefABCDEF:." }) return null
             if (':' !in value && (value.split('.').size != 4 || value.split('.').any { it.toIntOrNull() !in 0..255 })) return null

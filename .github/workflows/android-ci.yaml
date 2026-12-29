@@ -188,7 +188,7 @@ jobs:
         if: github.ref == 'refs/heads/main' && github.event_name == 'push'
         run: |
           image="usuals-relay:build-$GITHUB_SHA"
-          docker build --network=none --platform linux/amd64 --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$image" -f server/Dockerfile server/build/install/usuals-relay
+          docker build --network=none --platform linux/amd64 --label "org.opencontainers.image.revision=$GITHUB_SHA" --build-arg "USUALS_BUILD=$GITHUB_SHA" -t "$image" -f server/Dockerfile server/build/install/usuals-relay
           id="$(docker image inspect "$image" --format '{{.Id}}')"
           tag="usuals-relay:sha256-${id#sha256:}"
           docker tag "$image" "$tag"

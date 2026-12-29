@@ -34,6 +34,12 @@ class RelayMetricsTest {
         assertThat(metrics.render()).contains("usuals_storage_sample_age_seconds 0.0")
     }
 
+    @Test fun theBuildIsNamedAndCannotBreakTheMetricsText() {
+        fun render(build: String?) = RelayMetrics(unavailable, storageProbe = { StorageSample(0, 0, 0) }, build = build).render()
+        assertThat(render("v2026.12.29.1")).contains("usuals_build_info{version=\"v2026.12.29.1\"} 1\n")
+        for (unusable in listOf(null, "", "a\"} 1\nother 2")) assertThat(render(unusable)).contains("usuals_build_info{version=\"unknown\"} 1\n")
+    }
+
     @Test fun slowWriteAndQueueAreSeparateFromFastFeedWithFixedLabels() {
         val metrics = RelayMetrics(unavailable, storageProbe = { StorageSample(0, 0, 0) })
         metrics.finished(200, 2_000_000_000, OperationFamily.LIST_WRITE)
