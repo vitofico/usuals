@@ -11,6 +11,7 @@ const packs = readdirSync(packFolder).filter(name => name.endsWith(".properties"
     .map(line => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)])));
 const t = (key, values = {}) => dictionary[key]?.replace(/\{([a-z]+)\}/g, (_, name) => values[name]) ?? key;
 
+const page = { activeElement: null, body: {} };
 // A small element fixture exercises the real dialog callbacks without a browser or transport.
 function el(tag, attributes = {}, ...children) {
   return {
@@ -23,7 +24,8 @@ function el(tag, attributes = {}, ...children) {
     removeAttribute(name) { delete this[name]; },
     addEventListener(name, callback) { this.listeners.set(name, callback); },
     removeEventListener(name) { this.listeners.delete(name); },
-    focus() {},
+    ownerDocument: page, isConnected: true,
+    focus() { page.activeElement = this; },
     querySelectorAll(selector) {
       const selectors = selector.split(", ");
       return descendants(this).filter(node => selectors.some(part => part === node.tag ||
@@ -123,15 +125,19 @@ test("mixed import outcomes retain only unresolved selections and corrections fo
   const batches = [];
   const ui = fixture(null, { capture: async (items, progress) => {
     batches.push(items);
+    page.activeElement = page.body;
     const results = items.map((_, index) => ({ index, outcome: batches.length === 1 && index === 1 ? "rejected" : "applied" }));
     progress(results);
     return { results };
   } });
   ui.find(node => node.id === "import-markdown").value = "Carrots\nApples";
   await ui.click(t("importReview"));
-  await ui.click(t("importAdd", { count: 2 }));
+  const add = ui.find(node => node.textContent === t("importAdd", { count: 2 }));
+  add.focus();
+  await add.onclick();
   assert.equal(ui.isClosed(), false);
   assert.equal(ui.find(node => node.class === "dialog-error").textContent, t("importFailed"));
+  assert.equal(page.activeElement, add);
   await ui.click(t("importAdd", { count: 1 }));
   assert.equal(ui.isClosed(), true);
   assert.deepEqual(batches.map(items => items.map(item => item.name)), [["Carrots", "Apples"], ["Apples"]]);

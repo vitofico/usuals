@@ -20,6 +20,30 @@ export class DialogFocus {
   }
 }
 
+/**
+ * Disabling the focused control drops focus to the page. The returned function gives it back once the control works
+ * again, unless it has moved on by itself.
+ */
+export function keepFocus({ ownerDocument: page }) {
+  const held = page.activeElement;
+  return () => {
+    if (held?.isConnected && [null, held, page.body].includes(page.activeElement)) held.focus({ preventScroll: true });
+  };
+}
+
+/** Goes to the field an error is about and ties the text to it. Without a field, the marks of an earlier error go. */
+export function markInvalid(fields, error, invalid = null) {
+  error.id ||= "dialog-error";
+  for (const field of fields) {
+    if (field === invalid) {
+      field.setAttribute("aria-invalid", "true");
+      field.setAttribute("aria-describedby", error.id);
+    } else for (const name of ["aria-invalid", "aria-describedby"]) field.removeAttribute(name);
+  }
+  invalid?.closest("details")?.setAttribute("open", "");
+  invalid?.focus();
+}
+
 /** Native Escape uses the current dialog's cancel action, and never a previous dialog's. */
 export class DialogCancellation {
   handler = null;

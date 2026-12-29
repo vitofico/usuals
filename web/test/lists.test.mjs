@@ -363,9 +363,10 @@ test("activity pages reach observers even when a mutation already stored the sam
 for (const observer of ["onPage", "onUpdate", "onStatus"]) {
   test("a failed " + observer + " observer never replays a page or reports offline", async () => {
     const h = feedHarness([page("1.2", { reset: true, lists: [shared("a", 2)] }), page("1.2"), "hang"]);
-    let failed = false, notices = 0;
+    let failed = false;
+    const notices = [];
     const original = h.feed[observer];
-    h.feed.onDisplayError = () => { notices++; };
+    h.feed.onDisplayError = error => { notices.push(error.message); };
     h.feed[observer] = (...args) => {
       if (!failed) { failed = true; throw new Error("display"); }
       return original(...args);
@@ -373,7 +374,7 @@ for (const observer of ["onPage", "onUpdate", "onStatus"]) {
     h.feed.start();
     for (let i = 0; i < 10 && h.calls.length < 3; i++) await tick();
     h.feed.stop();
-    assert.equal(notices, 1);
+    assert.deepEqual(notices, ["display"]);
     assert.deepEqual(h.calls.map(c => c.query.get("cursor")), [null, "1.2", "1.2"]);
     assert.equal(h.store.lists.get("a").seq, 2);
     assert.equal(h.events.filter(action => action === "update").length, 1);

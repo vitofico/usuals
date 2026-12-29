@@ -5,23 +5,24 @@ import { requireThat } from "../src/wire.mjs";
 
 function fixture(transport, { load = async () => {} } = {}) {
   let form, cleanup, cancel, generation = 1, loaded = 0;
-  const left = [], notices = [];
+  const left = [], notices = [], created = [], page = { activeElement: null, body: {} };
   const el = (tag, attributes = {}, ...children) => ({ tag, ...attributes, children: children.flat(Infinity).filter(Boolean),
-    setAttribute(name, value) { this[name] = value; }, focus() {}, select() { this.selected = true; } });
+    ownerDocument: page, isConnected: true, closest: () => null, focus() { page.activeElement = this; },
+    setAttribute(name, value) { this[name] = value; }, removeAttribute(name) { delete this[name]; }, select() { this.selected = true; } });
   const button = (label, onclick, kind, attributes) => el("button", { onclick, label, ...attributes }, label);
   const forms = accountDialogs({ el, button, t: key => key, paragraph: key => el("p", {}, key), api: transport,
     openDialog: (content, dispose, _refresh, escape) => { cleanup?.(); form = content; cleanup = dispose; cancel = escape; },
     closeDialog: () => { const dispose = cleanup; cleanup = null; dispose?.(); },
     getGeneration: () => generation, getAccount: () => ({ csrfToken: "csrf" }),
-    getDictionary: () => ({ currentPasswordWrong: "text", unauthenticated: "text" }),
+    getDictionary: () => ({ currentPasswordWrong: "text", unauthenticated: "text", unavailable: "text", username_taken: "text", invalidUsername: "text" }),
     loadAccount: async () => { loaded++; await load(); }, leaveAccount: async reason => { left.push(reason); generation++; },
-    render: async () => {}, clearNotice() { notices.length = 0; }, notice: (...values) => { notices.push(values); }, requireThat, date: String });
+    showNewUser: async user => { created.push(user); }, clearNotice() { notices.length = 0; }, notice: (...values) => { notices.push(values); }, requireThat, date: String });
   const nodes = node => [node, ...(node.children ?? []).flatMap(child => typeof child === "object" ? nodes(child) : [])];
-  return { ...forms, find: id => nodes(form).find(node => node.id === id),
+  return { ...forms, nodes: () => nodes(form), find: id => nodes(form).find(node => node.id === id),
     labelled: label => nodes(form).find(node => node.label === label), role: role => nodes(form).find(node => node.role === role),
     text: () => nodes(form).flatMap(node => (node.children ?? []).filter(child => typeof child === "string")).join(" "),
     submit: () => form.onsubmit({ preventDefault() {} }), close: () => cleanup?.(), escape: () => cancel(), open: () => !!cleanup,
-    loaded: () => loaded, left, notices };
+    loaded: () => loaded, left, notices, created, page };
 }
 
 test("sign-in completes through the injected account lifecycle", async () => {
@@ -77,6 +78,7 @@ test("a username is sent without the space a phone keyboard adds", async () => {
   ui.find("create-display-name").value = "Vito";
   await ui.submit();
   assert.deepEqual(bodies, [{ username: "Vito", password: " kept as typed " }, { username: "vito", displayName: "Vito" }]);
+  assert.deepEqual(ui.created, [{ username: "vito" }]);
 });
 
 test("a typed password can be shown, keeps its value and is hidden again on submit", async () => {
@@ -107,6 +109,28 @@ test("a failure after a successful sign-in is explained and only loading is trie
   assert.deepEqual(ui.notices, []);
   assert.equal(ui.loaded(), 2);
   assert.equal(calls.filter(path => path === "/auth/local/login").length, 1);
+});
+
+test("a failed sign-in returns focus to its button, and an error about one field goes to that field", async () => {
+  let ui;
+  const fail = code => async () => { ui.page.activeElement = ui.page.body; throw Object.assign(new Error(), { code }); };
+  ui = fixture(fail("unavailable"));
+  ui.localAuthDialog();
+  ui.find("local-username").value = "alice";
+  ui.find("local-password").value = "test-password";
+  const submit = ui.nodes().find(node => node.type === "submit");
+  submit.focus();
+  await ui.submit();
+  assert.equal(ui.role("alert").textContent, "unavailable");
+  assert.equal(ui.page.activeElement, submit);
+
+  ui = fixture(fail("username_taken"));
+  ui.localUserDialog();
+  const username = ui.find("create-username");
+  username.value = "taken"; ui.find("create-display-name").value = "Taken";
+  await ui.submit();
+  assert.equal(ui.page.activeElement, username);
+  assert.equal(username["aria-describedby"], ui.role("alert").id);
 });
 
 test("a wrong current password is told apart from an ended sign-in", async () => {

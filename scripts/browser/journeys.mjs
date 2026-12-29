@@ -4,6 +4,7 @@ import { readFile, readdir, mkdir, writeFile } from "node:fs/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
 import assert from "node:assert/strict";
+import { pageJourney } from "./pages.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const engine = process.env.BROWSER_ENGINE ?? "chromium";
@@ -35,6 +36,8 @@ try {
   const playwright = await import(process.env.PLAYWRIGHT_MODULE ? pathToFileURL(process.env.PLAYWRIGHT_MODULE).href : "playwright");
   evidence.stage = "launch";
   browser = await playwright[engine].launch({ headless: true, ...(process.env.BROWSER_EXECUTABLE ? { executablePath: process.env.BROWSER_EXECUTABLE } : {}) });
+  evidence.stage = "pages";
+  const pageChecks = await pageJourney(browser, origin);
   for (const width of [390, 1280]) {
     const checks = [], accessibilityScans = [];
     Object.assign(evidence, { stage: "journey", width, checks });
@@ -342,7 +345,7 @@ try {
     await peerContext?.close();
     await context.close();
   }
-  console.log(JSON.stringify({ engine, scenarios: reports.length, checks: reports.reduce((sum, report) => sum + report.checks.length, 0), accessibilityViolations: reports.map(report => report.accessibility?.length ?? null), output }));
+  console.log(JSON.stringify({ engine, scenarios: reports.length, checks: reports.reduce((sum, report) => sum + report.checks.length, pageChecks.length), accessibilityViolations: reports.map(report => report.accessibility?.length ?? null), output }));
 } catch (error) {
   await writeFile(path.join(output, "failure.json"), JSON.stringify(evidence, null, 2));
   throw error;

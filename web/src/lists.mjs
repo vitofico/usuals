@@ -88,8 +88,8 @@ export class ListFeed {
   }
   #display(observer) {
     try { observer(); return true; }
-    catch {
-      try { this.onDisplayError(); } catch { /* The error display may be unavailable too. */ }
+    catch (error) {
+      try { this.onDisplayError(error); } catch { /* The error display may be unavailable too. */ }
       return false;
     }
   }

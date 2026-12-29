@@ -46,6 +46,12 @@ const allowedCodes = new Set([
   "ai_credentials_unavailable",
   "ai_configuration_changed",
 ]);
+/** The text for an error. One without a text is a network failure or a fault in the code, so the console keeps its cause. */
+export function problemKey(error, texts) {
+  if (texts[error?.code]) return error.code;
+  if (error?.name !== "AbortError" && error?.code !== "locked") console.error(error);
+  return "serverUnavailable";
+}
 /** Same-origin JSON with the session cookie, no redirects and a bounded body. `status` is the expected answer or answers. */
 export async function request(
   path,

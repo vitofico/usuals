@@ -1,5 +1,8 @@
+import { problemKey } from "./client.mjs";
+import { keepFocus, markInvalid } from "./dialog-focus.mjs";
+
 /** Account forms use explicit lifecycle callbacks and never retain the signed-in account. */
-export function accountDialogs({ el, button, t, paragraph, api, openDialog: showDialog, closeDialog, getGeneration, getAccount, getDictionary, loadAccount, leaveAccount, render, clearNotice, notice, requireThat, date }) {
+export function accountDialogs({ el, button, t, paragraph, api, openDialog: showDialog, closeDialog, getGeneration, getAccount, getDictionary, loadAccount, leaveAccount, showNewUser, clearNotice, notice, requireThat, date }) {
   let serial = 0, active = null;
   const ticket = () => ({ generation: getGeneration(), serial: ++serial });
   const alive = own => own.generation === getGeneration() && own.serial === active;
@@ -44,6 +47,7 @@ export function accountDialogs({ el, button, t, paragraph, api, openDialog: show
       onsubmit: async (event) => {
         event.preventDefault();
         if (submit.disabled) return;
+        const restoreFocus = keepFocus(submit);
         submit.disabled = true;
         shown.hide();
         try {
@@ -65,9 +69,11 @@ export function accountDialogs({ el, button, t, paragraph, api, openDialog: show
           await openAccount();
         } catch (e) {
           if (!alive(own)) return;
-          error.textContent = t(e.code === "unauthenticated" ? "localLoginFailed" : getDictionary()[e.code] ? e.code : "serverUnavailable");
+          error.textContent = t(e.code === "unauthenticated" ? "localLoginFailed" : problemKey(e, getDictionary()));
+          markInvalid([username, password], error, { invalidUsername: username, invalidPassword: password }[e.code]);
         } finally {
           submit.disabled = false;
+          restoreFocus();
         }
       },
     },
@@ -94,6 +100,7 @@ export function accountDialogs({ el, button, t, paragraph, api, openDialog: show
       onsubmit: async (event) => {
         event.preventDefault();
         if (submit.disabled) return;
+        const restoreFocus = keepFocus(submit);
         submit.disabled = true;
         shown.hide();
         try {
@@ -110,15 +117,18 @@ export function accountDialogs({ el, button, t, paragraph, api, openDialog: show
           await leaveAccount();
           notice("passwordChanged");
         } catch (e) {
-          let code = e.code;
+          let problem = e;
           // The server answers a wrong current password and an ended sign-in alike.
-          if (code === "unauthenticated" && alive(own)) {
-            code = await api("/api/me").then(() => "currentPasswordWrong", (ended) => ended.code);
-            if (code === "unauthenticated" && alive(own)) { await leaveAccount(code); return; }
+          if (e.code === "unauthenticated" && alive(own)) {
+            problem = await api("/api/me").then(() => ({ code: "currentPasswordWrong" }), (ended) => ended);
+            if (problem.code === "unauthenticated" && alive(own)) { await leaveAccount(problem.code); return; }
           }
-          if (alive(own)) error.textContent = t(getDictionary()[code] ? code : "serverUnavailable");
+          if (!alive(own)) return;
+          error.textContent = t(problemKey(problem, getDictionary()));
+          markInvalid([current, next], error, { currentPasswordWrong: current, invalidPassword: next }[problem.code]);
         } finally {
           submit.disabled = false;
+          restoreFocus();
         }
       },
     },
@@ -142,6 +152,7 @@ export function accountDialogs({ el, button, t, paragraph, api, openDialog: show
       onsubmit: async (event) => {
         event.preventDefault();
         if (submit.disabled) return;
+        const restoreFocus = keepFocus(submit);
         submit.disabled = true;
         try {
           const login = username.value.trim();
@@ -154,12 +165,15 @@ export function accountDialogs({ el, button, t, paragraph, api, openDialog: show
           });
           if (!alive(own)) return;
           closeDialog();
-          await render();
+          await showNewUser(result.user);
           if (own.generation === getGeneration() && own.serial === serial) secretDialog(result);
         } catch (e) {
-          if (alive(own)) error.textContent = t(getDictionary()[e.code] ? e.code : "serverUnavailable");
+          if (!alive(own)) return;
+          error.textContent = t(problemKey(e, getDictionary()));
+          markInvalid([username], error, { invalidUsername: username, username_taken: username }[e.code]);
         } finally {
           submit.disabled = false;
+          restoreFocus();
         }
       },
     },

@@ -140,7 +140,7 @@ and [provider guide](../docs/providers.md).
 ## Guided tour
 
 A six-step tour (welcome, your list, Replay, import, shopping and sharing) opens on the first visit to this
-browser. **Skip tour** closes it, and **Preferences > Guided tour** reopens
+browser, but not over a phone sign-in request. **Skip tour** closes it, and **Preferences > Guided tour** reopens
 it. Completion is remembered in this browser's local storage, so the tour may
 appear again if that storage is cleared.
 

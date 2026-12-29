@@ -6,6 +6,7 @@ import { normalize } from "./identity.mjs";
 import { markdownDocument, ingredient, combineIngredient, shortfall } from "./import.mjs";
 import { ServerModel } from "./server-model.mjs";
 import { ImageModel } from "./image-model.mjs";
+import { keepFocus } from "./dialog-focus.mjs";
 import { preparePhoto, photoBlob, visionChallenge, PhotoCamera } from "./photo.mjs";
 
 /** `projection` reads the destination list as the server last sent it; `capture` sends the confirmed items to it. */
@@ -53,9 +54,10 @@ export function importDialog({ el, button, t, paused = () => [], quantityText = 
   }
   async function run(action) {
     if (busy || !current()) return;
+    const restoreFocus = keepFocus(root);
     busy = true; error.textContent = ""; update();
     try { await action(); } catch (problem) { if (current()) fail(problem); }
-    finally { busy = false; if (current()) update(); }
+    finally { busy = false; if (current()) { update(); restoreFocus(); } }
   }
   function update() {
     const reviewing = rows.length > 0 || !review.hidden;
