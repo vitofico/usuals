@@ -1,5 +1,5 @@
 import { isUnit } from "./units.mjs";
-import { validatePacks } from "./occasion-packs.mjs";
+import { packCheck, validatePacks } from "./occasion-packs.mjs";
 import { canonical, rows, captures, isChecked } from "./intents.mjs";
 import { normalize } from "./identity.mjs";
 
@@ -36,15 +36,21 @@ export function suggestionNames(p, keys) {
   const written = key => Object.keys(aliases).find(alias => !alias.startsWith("gtin:") && canonical(alias, aliases) === key);
   return new Map([...names].map(([key, found]) => [key, found?.name ?? (key.startsWith("gtin:") && written(key) || key)]));
 }
+// Every keystroke searches the same purchases. The feed replaces a changed list, so its purchases are new objects.
+const searchNames = new WeakMap();
+function searchName(purchase) {
+  if (!searchNames.has(purchase)) searchNames.set(purchase, normalize(purchase.name));
+  return searchNames.get(purchase);
+}
 export function historyTrips(p, query = "") {
   const needle = normalize(query);
   const grouped = new Map();
   if (!needle) for (const id of Object.keys(p.trips ?? {})) grouped.set(id, []);
-  for (const purchase of purchases(p)) {
-    if (needle && !normalize(purchase.name).includes(needle)) continue;
-    const group = grouped.get(purchase.tripId) ?? [];
-    group.push(purchase);
-    grouped.set(purchase.tripId, group);
+  for (const [id, value] of Object.entries(p.purchases ?? {})) {
+    if (needle && !searchName(value).includes(needle)) continue;
+    const group = grouped.get(value.tripId) ?? [];
+    group.push({ ...value, id });
+    grouped.set(value.tripId, group);
   }
   return [...grouped].map(([id, items]) => ({ id,
     closedAt: p.trips?.[id]?.closedAt ?? Math.max(...items.map((item) => item.boughtAt)),
@@ -145,8 +151,9 @@ export class ShoppingChoices {
     const packs = [];
     if (value.packs != null) {
       if (!Array.isArray(value.packs)) damaged = true;
-      else for (const pack of value.packs) {
-        try { validatePacks([...packs, pack]); packs.push(pack); } catch { damaged = true; }
+      else {
+        const check = packCheck();
+        for (const pack of value.packs) try { check(pack); packs.push(pack); } catch { damaged = true; }
       }
     }
     damaged ||= value.favorites != null && (!Array.isArray(value.favorites) || favorites.length !== value.favorites.length) ||

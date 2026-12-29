@@ -8,12 +8,20 @@ function canonicalGtin(value) {
   return /^0+$/.test(code) || [...code].reduce((sum, digit, index) => sum + Number(digit) * (index % 2 ? 3 : 1), 0) % 10 ? null : code;
 }
 export function validatePacks(packs) {
-  if (!Array.isArray(packs) || packs.length > 100 || packs.reduce((sum, pack) => sum + (pack?.items?.length ?? 0), 0) > 2000) throw new Error("invalid packs");
+  if (!Array.isArray(packs)) throw new Error("invalid packs");
+  const check = packCheck();
+  packs.forEach(check);
+  return packs;
+}
+/** Checks packs one after another. One that throws does not count for those after it. */
+export function packCheck() {
   const ids = new Set();
-  for (const pack of packs) {
+  let total = 0;
+  return pack => {
+    if (ids.size === 100 || total + (pack?.items?.length ?? 0) > 2000) throw new Error("invalid packs");
     if (typeof pack?.id !== "string" || !pack.id.trim() || pack.id.length > 100 || ids.has(pack.id) ||
         typeof pack.name !== "string" || !pack.name.trim() || pack.name.length > 100 || !Array.isArray(pack.items) || pack.items.length > 200) throw new Error("invalid pack");
-    ids.add(pack.id); const rows = new Set();
+    const rows = new Set();
     for (const item of pack.items) {
       if (typeof item?.id !== "string" || !item.id.trim() || item.id.length > 100 || rows.has(item.id) ||
           typeof item.name !== "string" || !normalize(item.name) || item.name.length > 500 ||
@@ -24,8 +32,9 @@ export function validatePacks(packs) {
           item.gtin != null && !canonicalGtin(item.gtin)) throw new Error("invalid pack item");
       rows.add(item.id);
     }
-  }
-  return packs;
+    ids.add(pack.id);
+    total += pack.items.length;
+  };
 }
 export function packFacts(item) {
   return { ...item, ...(item.gtin != null ? { gtin: canonicalGtin(item.gtin) } : {}), quantity: item.amount == null ? null : decimal(item.amount) };

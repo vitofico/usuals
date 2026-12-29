@@ -25,27 +25,33 @@ export class ListStore {
   }
   /** The feed discards reads begun before a local removal, then catches up from its unchanged cursor. */
   drop(id) { this.lists.delete(id); this.removalGeneration++; }
+  /** Returns true when the lists themselves changed: which there are, their names or an archived one. Else the ids of the changed lists. */
   apply(page) {
     // A reset (first read, or a server restored from a backup) starts a fresh sequence, so earlier ones no longer compare.
-    let changed = this.cursor === null || page.reset;
+    let all = this.cursor === null || page.reset;
+    const changed = new Set();
     // Before the first page, mutation replies already belong to this feed's epoch. Preserve them too.
     if (page.reset && this.cursor !== null) { this.#seqs.clear(); this.#returned = new Set(); }
     const entries = [...page.lists.map((l) => [l.id, l.seq, l]), ...page.removed.map((r) => [r.id, r.seq, null])]
       .sort((a, b) => a[1] - b[1]);
     for (const [id, seq, list] of entries) {
-      changed = this.#take(id, seq, list) || changed;
+      const before = this.lists.get(id);
+      if (this.#take(id, seq, list)) {
+        changed.add(id);
+        all ||= !before || !list || before.archived || list.archived || before.projection.name !== list.projection.name;
+      }
       if (this.lists.has(id)) this.#returned?.add(id);
       else this.#returned?.delete(id);
     }
-    changed ||= this.hasMore && !page.hasMore;
+    all ||= this.hasMore && !page.hasMore;
     this.hasMore = page.hasMore;
     this.cursor = page.cursor;
     if (this.#returned && !page.hasMore) {
-      changed = true;
+      all = true;
       for (const id of [...this.lists.keys()]) if (!this.#returned.has(id)) this.lists.delete(id);
       this.#returned = null;
     }
-    return changed;
+    return all || changed;
   }
 }
 
@@ -118,7 +124,8 @@ export class ListFeed {
         current = !page.hasMore;
         this.#display(() => this.onPage(page, { live }));
         this.#display(() => this.onStatus(current ? "synced" : "syncing"));
-        if (changed || repaint) repaint = !this.#display(() => this.onUpdate());
+        // A failed drawing may have missed any list, so the next one covers them all.
+        if (repaint || changed === true || changed.size) repaint = !this.#display(() => this.onUpdate(repaint || changed));
       } catch (error) {
         if (own !== this.#generation || !scope.valid) continue;
         if (error?.code === "unauthenticated") {

@@ -73,6 +73,33 @@ test("a stale removal in a reset cannot erase a newer mutation reply", () => {
   assert.equal(store.lists.get("rejoined").seq, 3);
 });
 
+test("a page names the lists that changed, or everything when the lists themselves did", () => {
+  const store = new ListStore();
+  assert.equal(store.apply(page("1.2", { reset: true, hasMore: true, lists: [shared("a", 1), shared("b", 2)] })), true);
+  assert.equal(store.apply(page("1.2")), true, "the last page of a reset ends the loading state");
+  const change = (seq, options, id = "b") => store.apply(page("1." + seq, { lists: [shared(id, seq, options)] }));
+  assert.deepEqual(change(3), new Set(["b"]));
+  store.put(shared("a", 4));
+  assert.deepEqual(change(4, {}, "a"), new Set(), "a reply already brought it");
+  assert.equal(change(5, { name: "Renamed" }), true);
+  assert.equal(change(6, { name: "Renamed", archived: true }), true);
+  assert.equal(change(7, { name: "Renamed", archived: true, archivedByOwner: true }), true);
+  assert.equal(change(8, { name: "Renamed" }), true);
+  assert.equal(change(9, {}, "c"), true);
+  assert.equal(store.apply(page("1.10", { removed: [{ id: "c", seq: 10 }] })), true);
+});
+
+test("after a failed drawing the next one covers every list", async () => {
+  const h = feedHarness([page("1.2", { reset: true, lists: [shared("a", 1), shared("b", 2)] }), page("1.3", { lists: [shared("a", 3)] }),
+    page("1.4", { lists: [shared("b", 4)] }), page("1.5", { lists: [shared("b", 5)] }), "hang"]);
+  const drawn = [];
+  h.feed.onUpdate = changed => { drawn.push(changed); if (drawn.length === 2) throw new Error("display"); };
+  h.feed.start();
+  for (let i = 0; i < 20 && h.calls.length < 5; i++) await tick();
+  h.feed.stop();
+  assert.deepEqual(drawn, [true, new Set(["a"]), true, new Set(["b"])]);
+});
+
 function feedHarness(responses) {
   const calls = [], delays = [];
   let visible = true;

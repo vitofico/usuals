@@ -266,9 +266,10 @@ function startLists() {
   lists = new ListsApi({ store, csrf: () => account.csrfToken, transport: api });
   feed = new ListFeed({
     store,
-    onUpdate: () => {
+    onUpdate: (changed) => {
       dialogRefresh?.();
-      if (screen === "lists") renderLists();
+      // A change in another list shows nowhere on this page.
+      if (screen === "lists" && (changed === true || changed.has(selected))) renderLists();
       if (screen === "whats-new") updateWhatsNewCompactAction();
     },
     onPage: (page, { live }) => {
@@ -1120,14 +1121,15 @@ function historyDialog(listId, query = "", target = null) {
   const owner = account?.user.id;
   const current = () => account?.user.id === owner ? store?.lists.get(listId) : null;
   const stats = shoppingStatsSection({ el, t, locale }), expanded = new Set();
-  let first = true, limit = 30;
+  let first = true, limit = 30, shown;
   const search = el("input", { id: "history-search", class: "field", type: "search", value: query, placeholder: t("historySearch"), oninput: () => { limit = 30; draw(); } });
   const results = el("div", { class: "history-trips" });
   const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium" });
   function draw() {
     const focusId = document.activeElement?.id;
     const list = current();
-    stats.update(list?.projection ?? {}, Date.now());
+    if (!shown || shown !== list?.projection) stats.update(list?.projection ?? {}, Date.now());
+    shown = list?.projection;
     const trips = list ? historyTrips(list.projection, search.value) : [];
     if (first && trips.length) {
       const index = Math.max(0, trips.findIndex(trip => trip.id === target));
@@ -1176,7 +1178,7 @@ function historyDialog(listId, query = "", target = null) {
     el("label", { for: search.id, class: "label" }, t("historySearch")), search, results,
     el("div", { class: "button-row" }, status, button(t("exportCsv"), () => {
       if (current()) downloadPurchases(current().projection, listName(current()));
-    }, "text-button"), button(t("close"), closeDialog))), null, draw);
+    }, "text-button"), button(t("close"), closeDialog))), null, () => { if (current()?.projection !== shown) draw(); });
   draw();
   if (target) $("trip-" + target)?.focus();
 }
