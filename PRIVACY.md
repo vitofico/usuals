@@ -23,6 +23,10 @@ service, preferring on-device recognition when available. That service may send
 audio to its provider; Usuals cannot attest its processing. Keyboard entry works
 without microphone access. Optional shopping reminders use local notifications.
 
+If you enable alerts for items added to shared lists, Android notifications can
+show item names. Usuals asks Android to hide these notifications on the lock
+screen. You can turn off item alerts in **Settings > Notifications**.
+
 ## Requests you choose
 
 - Product lookup is off by default. Enabling Open Food Facts lookup sends the

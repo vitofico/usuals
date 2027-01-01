@@ -15,12 +15,18 @@ Activity is bounded, encrypted at rest and contains no item text. Clients work
 with older servers that omit activity: list sync continues, but shared alerts
 require the updated server as well as the client.
 
+Both clients show up to three names in activity order, with a count for the
+remaining additions. They match each fresh event ID to the hash of a capture,
+reuse or pack intent ID in that list’s existing snapshot. This preserves the
+original name across later edits. If the intent has expired from the snapshot,
+its addition still counts. The notification ledger stores no item names.
+
 Android groups fresh activity into one silent notification per list at the next
 existing background sync, normally around 15 minutes and subject to Android's
 battery scheduling. No new polling, Firebase, sounds, vibration or permission
-prompt on launch. Permission is requested only when enabling alerts. Notification
-text contains no list, person or item names. Tapping one opens its list. Opening
-the app clears shared alerts.
+prompt on launch. Permission is requested only when enabling alerts. Android hides
+the notification on the lock screen. Tapping one opens its list. Opening the
+app clears shared alerts.
 
 The browser offers dismissible in-app activity for other lists while its tab is
 open and visible. It keeps the existing connection policy. It does not promise

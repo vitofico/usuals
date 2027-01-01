@@ -2,13 +2,18 @@
 <resources>
     <string name="notifications_title">Notifiche</string>
     <string name="notifications_shared">Notifiche delle liste condivise</string>
-    <string name="notifications_items">Articoli aggiunti</string>
+    <string name="notifications_items">Articoli aggiunti (mostra i nomi)</string>
     <string name="notifications_shops">Spese concluse</string>
     <string name="notifications_help">Disattivate inizialmente. Aggiornamenti silenziosi di altre persone, raggruppati durante la sincronizzazione in background, di solito ogni 15 minuti. Android può ritardarli. Nessun avviso mentre Usuals è aperto. Le scelte restano su questo telefono e account.</string>
     <string name="notifications_sign_in">Accedi per attivare le notifiche delle liste condivise.</string>
     <string name="notifications_channel">Attività delle liste condivise</string>
     <string name="notifications_activity_title">Lista condivisa aggiornata</string>
-    <string name="notifications_mixed_body">Sono stati aggiunti articoli ed è stata conclusa una spesa.</string>
+    <string name="notifications_added">Aggiunte alla lista: %1$s.</string>
+    <plurals name="notifications_added_more">
+        <item quantity="one">Aggiunte alla lista: %1$s e %2$d altro articolo.</item>
+        <item quantity="many">Aggiunte alla lista: %1$s e altri %2$d.</item>
+        <item quantity="other">Aggiunte alla lista: %1$s e altri %2$d.</item>
+    </plurals>
     <plurals name="notifications_items_body">
         <item quantity="one">Un’altra persona ha aggiunto %d articolo.</item>
         <item quantity="many">Altre persone hanno aggiunto %d articoli.</item>

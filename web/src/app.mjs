@@ -15,7 +15,7 @@ import { DAY, itemKey, preferenceKey, preferenceKeys, historyTrips, reviewCandid
 import { deleteShopDialog } from "./history-delete.mjs";
 import { shoppingStatsSection } from "./shopping-stats.mjs";
 import { palettes, readPalette, writePalette, backgroundStyles, readBackgroundStyle, writeBackgroundStyle, readCompactMode, writeCompactMode } from "./appearance.mjs";
-import { BrowserActivity, NotificationChoices } from "./notifications.mjs";
+import { activityText, BrowserActivity, NotificationChoices } from "./notifications.mjs";
 import { ScreenAwake, readKeepAwake, writeKeepAwake } from "./keep-awake.mjs";
 import { tutorialCompleted, completeTutorial } from "./tutorial.mjs";
 import { WhatsNewStatus, compactModeUpdate, latestUpdate } from "./whats-new.mjs";
@@ -494,15 +494,18 @@ function renderWhatsNew() {
     entry(null, "whatsNewNotificationsTitle", "whatsNewNotificationsBody")));
   updateWhatsNewCompactAction();
 }
+let activityVersion = 0;
 function clearActivity() {
+  activityVersion++;
   $("activity-notice").hidden = true;
   $("activity-notice").replaceChildren();
 }
-function showActivity(summary) {
-  const messages = [];
-  if (summary.items) messages.push(t(summary.items === 1 ? "notificationItemsOne" : "notificationItems", { count: summary.items }));
-  if (summary.shops) messages.push(t(summary.shops === 1 ? "notificationShopsOne" : "notificationShops", { count: summary.shops }));
-  $("activity-notice").replaceChildren(el("span", {}, messages.join(" ")),
+async function showActivity(summary) {
+  const version = ++activityVersion;
+  const message = await activityText(summary, t);
+  // A dismissal, sign-out or newer notice can supersede an in-flight lookup.
+  if (version !== activityVersion) return;
+  $("activity-notice").replaceChildren(el("span", {}, message),
     button(t("notificationDismiss"), clearActivity, "text-button"));
   $("activity-notice").hidden = false;
 }

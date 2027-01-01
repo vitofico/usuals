@@ -245,6 +245,7 @@ invitations. Account and invitation options depend on the server you choose.
 
 Shared-list notifications start off. On Android, open **Settings > Notifications**
 to choose silent alerts for items added and shops finished by other people.
+Item alerts show up to three names and how many more items were added.
 Each type can be switched off, or disable shared alerts together. Delivery follows
 background sync, usually around 15 minutes and sometimes delayed by Android.
 There are no alerts while Usuals is open. The browser offers optional quiet

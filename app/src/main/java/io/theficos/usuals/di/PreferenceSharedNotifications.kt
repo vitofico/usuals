@@ -16,6 +16,7 @@ import io.theficos.usuals.MainActivity
 import io.theficos.usuals.R
 import io.theficos.usuals.sync.ServerConnection
 import io.theficos.usuals.sync.Wire
+import io.theficos.usuals.ui.notifications.SharedActivityNotice
 import io.theficos.usuals.ui.notifications.SharedNotifications
 import io.theficos.usuals.widget.EXTRA_LIST_ID
 import io.theficos.usuals.widget.EXTRA_OPEN_LIST
@@ -47,15 +48,12 @@ fun preferenceSharedNotifications(context: Context): SharedNotifications {
                     .setData(Uri.fromParts("usuals-list", notice.list, null))
                     .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 val pending = PendingIntent.getActivity(context, 712, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-                val body = when {
-                    notice.items > 0 && notice.shops > 0 -> context.getString(R.string.notifications_mixed_body)
-                    notice.shops > 0 -> context.resources.getQuantityString(R.plurals.notifications_shops_body, notice.shops, notice.shops)
-                    else -> context.resources.getQuantityString(R.plurals.notifications_items_body, notice.items, notice.items)
-                }
+                val body = context.notificationBody(notice)
                 val notification = NotificationCompat.Builder(context, SHARED_LIST_CHANNEL)
                     .setSmallIcon(R.drawable.ic_notification)
                     .setContentTitle(context.getString(R.string.notifications_activity_title))
-                    .setContentText(body).setContentIntent(pending).setAutoCancel(true)
+                    .setContentText(body).setStyle(NotificationCompat.BigTextStyle().bigText(body))
+                    .setContentIntent(pending).setAutoCancel(true)
                     .setSilent(true).setOnlyAlertOnce(true).setVisibility(NotificationCompat.VISIBILITY_SECRET)
                     .setTimeoutAfter(24 * 60 * 60 * 1000L).build()
                 try { NotificationManagerCompat.from(context).notify(TAG + notice.list, 0, notification) } catch (_: SecurityException) { }
@@ -63,3 +61,16 @@ fun preferenceSharedNotifications(context: Context): SharedNotifications {
         },
     )
 }
+
+private fun Context.notificationBody(notice: SharedActivityNotice): String = buildList {
+    if (notice.items > 0) {
+        val names = notice.names.joinToString(", ")
+        val more = notice.items - notice.names.size
+        add(when {
+            names.isEmpty() -> resources.getQuantityString(R.plurals.notifications_items_body, notice.items, notice.items)
+            more > 0 -> resources.getQuantityString(R.plurals.notifications_added_more, more, names, more)
+            else -> getString(R.string.notifications_added, names)
+        })
+    }
+    if (notice.shops > 0) add(resources.getQuantityString(R.plurals.notifications_shops_body, notice.shops, notice.shops))
+}.joinToString(" ")
