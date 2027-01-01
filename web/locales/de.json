@@ -473,6 +473,8 @@
   "notificationsItems": "Hinzugefügte Artikel",
   "notificationsShops": "Abgeschlossene Einkäufe",
   "notificationsHelp": "Standardmäßig ausgeschaltet. Dezente Hinweise zu Änderungen anderer Personen auf anderen Listen, während dieser Browser geöffnet ist. Kein Ton, keine Berechtigungsabfragen und keine Hintergrundmeldungen. Die Einstellungen gelten für dieses Konto in diesem Browser.",
+  "notificationAdded": "Hinzugefügt: {names}.",
+  "notificationAddedMore": "Hinzugefügt: {names} und {count} mehr.",
   "notificationItemsOne": "{count} Artikel auf einer anderen geteilten Liste hinzugefügt.",
   "notificationItems": "{count} Artikel auf anderen geteilten Listen hinzugefügt.",
   "notificationShopsOne": "{count} Einkauf auf einer anderen geteilten Liste abgeschlossen.",

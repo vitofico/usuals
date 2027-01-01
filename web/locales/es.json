@@ -473,6 +473,8 @@
   "notificationsItems": "Artículos añadidos",
   "notificationsShops": "Compras finalizadas",
   "notificationsHelp": "Desactivadas de inicio. Avisos discretos de cambios de otras personas en otras listas mientras este navegador está abierto. Sin sonido, solicitudes de permiso ni avisos en segundo plano. Las preferencias se guardan para esta cuenta en este navegador.",
+  "notificationAdded": "Se añadió lo siguiente: {names}.",
+  "notificationAddedMore": "Se añadió lo siguiente: {names} y {count} más.",
   "notificationItemsOne": "{count} artículo añadido en otra lista compartida.",
   "notificationItems": "{count} artículos añadidos en otras listas compartidas.",
   "notificationShopsOne": "{count} compra finalizada en otra lista compartida.",

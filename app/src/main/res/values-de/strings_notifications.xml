@@ -2,13 +2,17 @@
 <resources>
     <string name="notifications_title">Benachrichtigungen</string>
     <string name="notifications_shared">Benachrichtigungen für geteilte Listen</string>
-    <string name="notifications_items">Hinzugefügte Artikel</string>
+    <string name="notifications_items">Hinzugefügte Artikel (mit Namen)</string>
     <string name="notifications_shops">Abgeschlossene Einkäufe</string>
     <string name="notifications_help">Anfangs ausgeschaltet. Stille Updates anderer Personen, gebündelt bei der Hintergrundsynchronisierung, meist etwa alle 15 Minuten. Android kann sie verzögern. Keine Hinweise, solange Usuals geöffnet ist. Die Auswahl gilt für dieses Telefon und Konto.</string>
     <string name="notifications_sign_in">Melde dich an, um Benachrichtigungen für geteilte Listen zu aktivieren.</string>
     <string name="notifications_channel">Aktivität geteilter Listen</string>
     <string name="notifications_activity_title">Geteilte Liste aktualisiert</string>
-    <string name="notifications_mixed_body">Artikel wurden hinzugefügt und ein Einkauf abgeschlossen.</string>
+    <string name="notifications_added">Hinzugefügt: %1$s.</string>
+    <plurals name="notifications_added_more">
+        <item quantity="one">Hinzugefügt: %1$s und %2$d weiterer Artikel.</item>
+        <item quantity="other">Hinzugefügt: %1$s und %2$d weitere.</item>
+    </plurals>
     <plurals name="notifications_items_body">
         <item quantity="one">Eine andere Person hat %d Artikel hinzugefügt.</item>
         <item quantity="other">Andere Personen haben %d Artikel hinzugefügt.</item>

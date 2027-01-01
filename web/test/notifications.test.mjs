@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { BrowserActivity, NotificationChoices } from "../src/notifications.mjs";
+import { readFile } from "node:fs/promises";
+import { hash, utf8 } from "../src/wire.mjs";
+import { activityText, BrowserActivity, NotificationChoices } from "../src/notifications.mjs";
 
 const DAY = 24 * 60 * 60 * 1000;
 const empty = { items: 0, shops: 0 };
@@ -99,4 +101,29 @@ test("muting items preserves an in-flight shop notification", () => {
   h.advance();
   h.choices.configure({ itemsAdded: false });
   assert.deepEqual(h.consume([list(2, [shop])]), { items: 0, shops: 1 });
+});
+
+test("previews match fresh additions per list in activity order and keep the shop summary", async () => {
+  const english = JSON.parse(await readFile(new URL("../locales/en.json", import.meta.url), "utf8"));
+  const t = (key, values) => english[key].replace(/\{(\w+)\}/g, (_, field) => values[field]);
+  const h = harness();
+  h.choices.configure({ enabled: true });
+  h.advance();
+  const added = async id => event(await hash(utf8.encode(id)), h.now());
+  const intent = (id, name, kind = "capture") => ({ id, kind, payload: { name, note: "Private" } });
+  const old = await added("old");
+  h.consume([list(1, [old]), list(1, [], { id: "second" })]);
+  const a = await added("a"), b = await added("b"), c = await added("c");
+  const first = list(2, [old, a, b, await added("missing")], { projection: { seen: {
+    mine: intent("mine", "Mine"), old: intent("old", "Old"), b: intent("b", "Bread", "reuse"),
+    a: intent("a", " Oat\n  milk "), c: intent("c", "Wrong list"),
+  } } });
+  const second = list(2, [c, await added("d"), event("shop", h.now(), "shop_finished")], {
+    id: "second", projection: { seen: { c: intent("c", "🍏".repeat(49), "pack"), d: intent("d", "Fourth") } },
+  });
+  assert.equal(await activityText(h.consume([first, second]), t),
+    "Added Oat milk, Bread, " + "🍏".repeat(48) + "… and 2 more. 1 shop finished on another shared list.");
+  assert.deepEqual(h.consume([first, second]), empty);
+  assert.equal(await activityText(h.consume([list(3, [await added("gone")], { projection: { seen: {} } })]), t),
+    "1 item added on another shared list.");
 });

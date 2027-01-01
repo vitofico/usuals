@@ -473,6 +473,8 @@
   "notificationsItems": "Items added",
   "notificationsShops": "Shops finished",
   "notificationsHelp": "Off by default. Quiet notices for changes by other people on other lists, while this browser is open. No sound, permission prompts or background alerts. These choices stay with this account in this browser.",
+  "notificationAdded": "Added {names}.",
+  "notificationAddedMore": "Added {names} and {count} more.",
   "notificationItemsOne": "{count} item added on another shared list.",
   "notificationItems": "{count} items added on other shared lists.",
   "notificationShopsOne": "{count} shop finished on another shared list.",

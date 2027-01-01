@@ -1,5 +1,6 @@
 // Page chrome, account pages and slow or failing requests, on synthetic answers this file can hold back or refuse.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 
 const phoneId = "00000000-0000-4000-8000-00000000abcd";
 export async function pageJourney(browser, origin) {
@@ -80,6 +81,27 @@ export async function pageJourney(browser, origin) {
   const clean = ({ state }) => assert.deepEqual(state.errors, []);
   const done = async (ui, check) => { clean(ui); await ui.page.context().close(); checks.push(check); };
   try {
+    {
+      const other = { id: "other", seq: 1, role: "owner", archived: false, projection: { name: "Zoo", rows: {}, tombstones: {}, aliases: {} } };
+      const ui = await open("/?list=list", {
+        storage: { "usuals-notifications-v1:me": JSON.stringify({ enabled: true, itemsAdded: true, shopsFinished: true, since: 0 }) },
+        before: state => { other.members = state.members; other.owner = state.members[0]; state.others = [other]; },
+      });
+      const { page } = ui;
+      await page.locator("#check-milk").waitFor();
+      await page.setViewportSize({ width: 390, height: 900 });
+      const name = "<b>Tea</b> " + "x".repeat(36);
+      other.projection.seen = { tea: { id: "tea", kind: "capture", payload: { name } } };
+      other.activity = [{ id: createHash("sha256").update("tea").digest("base64url"), kind: "items_added", at: Date.now(), count: 1 }];
+      other.seq++;
+      const notice = page.locator("#activity-notice");
+      await waitText(notice, "Added " + name + ".");
+      assert.equal(await notice.locator("b").count(), 0);
+      assert.equal(await notice.evaluate(node => node.scrollWidth <= node.clientWidth), true);
+      await notice.getByRole("button", { name: "Dismiss" }).click();
+      await notice.waitFor({ state: "hidden" });
+      await done(ui, "item previews render as plain text, wrap on a phone and can be dismissed");
+    }
     {
       // Ticks in a row, and a change in another list.
       const other = { id: "other", seq: 1, role: "owner", owner: { id: "me", name: "Me" }, members: [{ id: "me", name: "Me", role: "owner" }], archived: false,

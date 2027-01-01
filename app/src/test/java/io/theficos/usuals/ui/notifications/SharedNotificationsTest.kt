@@ -2,6 +2,8 @@ package io.theficos.usuals.ui.notifications
 
 import com.google.common.truth.Truth.assertThat
 import io.theficos.usuals.sync.*
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.Test
 
 class SharedNotificationsTest {
@@ -45,6 +47,31 @@ class SharedNotificationsTest {
         c.receive("account", update, false)
         assertThat(notices).containsExactly(SharedActivityNotice("list", 3, 1))
         controller().receive("account", update, false)
+        assertThat(notices).hasSize(1)
+    }
+
+    @Test fun namesComeOnlyFromFreshAdditionsInActivityOrderAndNeverEnterTheLedger() {
+        val c = enabled()
+        fun addition(id: String, kind: String, name: String) =
+            Intent(id, "list", kind, buildJsonObject { put("name", name); put("note", "Private") })
+        fun added(id: String) = event(Wire.hash(id.toByteArray()))
+        val seen = listOf(
+            addition("mine", "capture", "Mine"),
+            addition("old", "capture", "Already shown"),
+            addition("c", "pack", "🍏".repeat(49)),
+            addition("b", "reuse", "Bread"),
+            addition("a", "capture", "  Oat\n  milk  "),
+            addition("d", "capture", "Fourth"),
+        ).associateBy { it.id }
+        c.receive("account", page(list(added("old"))), true)
+        val fresh = list(added("old"), added("a"), added("b"), added("c"), added("d"), added("missing"))
+            .copy(projection = Projection(seen = seen))
+        c.receive("account", page(fresh), false)
+        assertThat(notices.single()).isEqualTo(SharedActivityNotice("list", 5, 0,
+            listOf("Oat milk", "Bread", "🍏".repeat(48) + "…")))
+        assertThat(raw).doesNotContain("milk")
+        assertThat(raw).doesNotContain("Private")
+        controller().receive("account", page(fresh), false)
         assertThat(notices).hasSize(1)
     }
 

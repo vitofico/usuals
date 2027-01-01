@@ -12,6 +12,8 @@ import io.theficos.usuals.di.preferenceSharedNotifications
 import io.theficos.usuals.sync.*
 import io.theficos.usuals.widget.EXTRA_LIST_ID
 import io.theficos.usuals.widget.EXTRA_OPEN_LIST
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -45,6 +47,18 @@ class PreferenceSharedNotificationsTest {
         assertThat(notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString()).contains("2")
         assertThat(shadowOf(notification.contentIntent).savedIntent.getBooleanExtra(EXTRA_OPEN_LIST, false)).isTrue()
         assertThat(shadowOf(notification.contentIntent).savedIntent.getStringExtra(EXTRA_LIST_ID)).isEqualTo("test")
+        val at = System.currentTimeMillis() + 1000
+        val milk = Intent("milk", "test", "capture", buildJsonObject { put("name", "Milk") })
+        val mixed = list.copy(projection = Projection(seen = mapOf(milk.id to milk)), activity = listOf(
+            ListActivity(Wire.hash(milk.id.toByteArray()), "items_added", 1, at),
+            ListActivity("unknown", "items_added", 2, at),
+            ListActivity("finish", "shop_finished", 5, at),
+        ))
+        controller.receive("synthetic-account", ListChanges("mixed", false, false, listOf(mixed), emptyList()), false)
+        val extras = manager.activeNotifications.single().notification.extras
+        val body = "Added Milk and 2 more. 1 shop finished by someone else."
+        assertThat(extras.getCharSequence(Notification.EXTRA_TEXT).toString()).isEqualTo(body)
+        assertThat(extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString()).isEqualTo(body)
         val other = ListActivity("elsewhere", "items_added", 1, System.currentTimeMillis() + 1000)
         controller.receive("synthetic-account", ListChanges("elsewhere", false, false, listOf(list.copy(id = "second", activity = listOf(other))), emptyList()), false)
         val opened = manager.activeNotifications.map { shadowOf(it.notification.contentIntent).savedIntent.getStringExtra(EXTRA_LIST_ID) }

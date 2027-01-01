@@ -1,11 +1,15 @@
 package io.theficos.usuals.ui.notifications
 
+import io.theficos.usuals.sync.ListActivity
 import io.theficos.usuals.sync.ListChanges
+import io.theficos.usuals.sync.SharedList
+import io.theficos.usuals.sync.Wire
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
 
 @Serializable
 data class SharedNotificationSettings(
@@ -23,7 +27,30 @@ private data class NotificationLedger(
     val seen: Map<String, List<String>> = emptyMap(),
 )
 
-data class SharedActivityNotice(val list: String, val items: Int, val shops: Int)
+data class SharedActivityNotice(val list: String, val items: Int, val shops: Int, val names: List<String> = emptyList())
+
+private val previewWhitespace = Regex("[\\s\\p{Z}\\p{Cc}\\u202A-\\u202E\\u2066-\\u2069]+")
+
+// The server identifies each addition by the hash of its intent ID. Use the original
+// name even if a later edit or a finished shop has already changed the row.
+private fun SharedList.addedNames(additions: List<ListActivity>): List<String> {
+    if (additions.isEmpty()) return emptyList()
+    val pending = additions.mapTo(mutableSetOf()) { it.id }
+    val names = mutableMapOf<String, String>()
+    for (intent in projection.seen.values.toList().asReversed()) {
+        if (intent.kind != "capture" && intent.kind != "reuse" && intent.kind != "pack") continue
+        val id = Wire.hash(intent.id.toByteArray())
+        if (!pending.remove(id)) continue
+        val name = intent.payload["name"] as? JsonPrimitive
+        if (name != null && name.isString) {
+            val text = name.content.replace(previewWhitespace, " ").trim()
+            if (text.isNotEmpty()) names[id] = if (text.codePointCount(0, text.length) <= 48) text
+                else text.substring(0, text.offsetByCodePoints(0, 48)) + "…"
+        }
+        if (pending.isEmpty()) break
+    }
+    return additions.mapNotNull { names[it.id] }.take(3)
+}
 
 /** Consumes before delivery: losing a notice is preferable to replaying shopping activity. */
 class SharedNotifications(
@@ -86,9 +113,10 @@ class SharedNotifications(
             seen[list.id] = list.activity.takeLast(64).map { it.id }
             if (baseline || page.reset || previous == null || visible || !settings.enabled || list.archived || list.members.size < 2) continue
             val fresh = list.activity.filter { it.id !in previous && it.at <= now + 5 * 60 * 1000L && it.at > now - MAX_AGE && it.count > 0 }
-            val items = if (settings.itemsAdded) fresh.filter { it.kind == "items_added" && it.at > settings.itemsSince }.sumOf { it.count.coerceAtMost(100) } else 0
+            val additions = fresh.filter { settings.itemsAdded && it.kind == "items_added" && it.at > settings.itemsSince }
+            val items = additions.sumOf { it.count.coerceAtMost(100) }
             val shops = if (settings.shopsFinished) fresh.count { it.kind == "shop_finished" && it.at > settings.shopsSince } else 0
-            if (items > 0 || shops > 0) notices += SharedActivityNotice(list.id, items, shops)
+            if (items > 0 || shops > 0) notices += SharedActivityNotice(list.id, items, shops, list.addedNames(additions))
         }
         page.removed.forEach { seen.remove(it.id) }
         // Bound storage even after years of lists being shared and removed between feed resets.
